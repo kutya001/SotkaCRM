@@ -62,3 +62,67 @@ export function planSelectOptions(plans: LeadPlanOption[], currentPlanId?: strin
     .filter((p) => p.is_active || p.plan_id === currentPlanId)
     .sort((a, b) => Number(a.price) - Number(b.price) || a.plan_name.localeCompare(b.plan_name, 'ru'));
 }
+
+export type LeadProfileValues = Record<LeadProfileField, string | null>;
+
+/** Короткие подписи для записи в истории комментариев */
+const PROFILE_SHORT_LABELS: Record<LeadProfileField, string> = {
+  point_name: 'точка',
+  owner_name: 'владелец',
+  address: 'адрес',
+  preferred_plan_id: 'тариф',
+};
+
+/** Значение поля анкеты: обрезанная строка, пустое — null */
+export function normalizeProfileValue(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const text = String(value).trim();
+  return text === '' ? null : text;
+}
+
+/** Анкета лида из строки (поля, которых нет, — null) */
+export function pickLeadProfile(row: Partial<Record<LeadProfileField, unknown>> | null | undefined): LeadProfileValues {
+  return Object.fromEntries(LEAD_PROFILE_FIELDS.map((f) => [f, normalizeProfileValue(row?.[f])])) as LeadProfileValues;
+}
+
+/**
+ * Изменившиеся поля анкеты: учитываются только поля, присланные в `next`;
+ * сравнение — после обрезки пробелов, пустое значение равно null.
+ */
+export function diffLeadProfile(
+  before: Partial<Record<LeadProfileField, unknown>> | null | undefined,
+  next: Partial<Record<LeadProfileField, unknown>>
+): Partial<LeadProfileValues> {
+  const changes: Partial<LeadProfileValues> = {};
+  for (const field of LEAD_PROFILE_FIELDS) {
+    if (!(field in next) || next[field] === undefined) continue;
+    const value = normalizeProfileValue(next[field]);
+    if (value !== normalizeProfileValue(before?.[field])) changes[field] = value;
+  }
+  return changes;
+}
+
+/**
+ * Запись об уточнении анкеты для истории комментариев:
+ * «Уточнено: точка «Береке», адрес «Ленина 5», тариф «Премиум»»; очищенное поле — «владелец: —».
+ * planName — название тарифа по коду (иначе выводится код).
+ */
+export function describeProfileChanges(
+  changes: Partial<LeadProfileValues>,
+  planName?: (planId: string) => string | null | undefined
+): string | null {
+  const parts: string[] = [];
+  for (const field of LEAD_PROFILE_FIELDS) {
+    if (!(field in changes)) continue;
+    const value = changes[field];
+    const label = PROFILE_SHORT_LABELS[field];
+    if (!value) {
+      parts.push(`${label}: —`);
+      continue;
+    }
+    const shown = field === 'preferred_plan_id' ? planName?.(value) || value : value;
+    parts.push(`${label} «${shown}»`);
+  }
+  return parts.length ? `Уточнено: ${parts.join(', ')}` : null;
+}
+

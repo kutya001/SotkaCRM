@@ -15,6 +15,8 @@ import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { missingColumnName } from '@/lib/supabase/missing';
 import { STATUS_NOTE_MAX_LENGTH, buildStatusComment } from '@/lib/leads/status-comment';
 import { addLeadComment } from '@/lib/services/lead-comments';
+import { LeadProfileUpdateSchema } from '@/lib/validations';
+import { LEAD_PROFILE_FIELDS, describeProfileChanges, diffLeadProfile } from '@/lib/leads/profile';
 import type { LeadStatus } from '@/types/database.types';
 
 export async function PATCH(
@@ -73,12 +75,50 @@ export async function PATCH(
       updated_at: new Date().toISOString(),
     };
     const dateField = statusDateField(status);
+
+    // Уточнение анкеты клиента (052) — только при назначении или переносе встречи и звонка;
+    // право — то же, что на статус (полное редактирование лида не нужно), имя клиента и телефон не меняются
+    const profileInput = Object.fromEntries(
+      LEAD_PROFILE_FIELDS.filter((f) => body?.[f] !== undefined).map((f) => [f, body[f]])
+    );
+    let profileNote: string | null = null;
+    if (Object.keys(profileInput).length > 0) {
+      if (!dateField) {
+        return apiError('Уточнить данные клиента можно при назначении встречи или звонка', 'PROFILE_NOT_ALLOWED', 422);
+      }
+      const parsedProfile = LeadProfileUpdateSchema.safeParse(profileInput);
+      if (!parsedProfile.success) {
+        return apiError(parsedProfile.error.issues[0]?.message || 'Ошибка в данных клиента', 'VALIDATION_ERROR', 422, parsedProfile.error.issues);
+      }
+      const { data: currentProfile, error: profileError } = await admin
+        .from('leads')
+        .select('point_name, owner_name, address, preferred_plan_id')
+        .eq('lead_id', id)
+        .single();
+      if (profileError) throw profileError;
+      const changes = diffLeadProfile(currentProfile, parsedProfile.data);
+
+      let planName: string | null = null;
+      if (changes.preferred_plan_id) {
+        const { data: plan } = await admin
+          .from('plans')
+          .select('plan_id, plan_name')
+          .eq('plan_id', changes.preferred_plan_id)
+          .maybeSingle();
+        if (!plan) return apiError('Тариф не найден в справочнике', 'PLAN_NOT_FOUND', 422);
+        planName = plan.plan_name;
+      }
+      Object.assign(updatePayload, changes);
+      profileNote = describeProfileChanges(changes, () => planName);
+    }
+
     const historyText = buildStatusComment({
       status,
       comment,
       date: dateField ? (built.updates[dateField] as string) : null,
       cancelReason: (built.updates.cancel_reason as string | undefined) ?? null,
       reschedule,
+      profileNote,
     });
 
     // Запись сервисным клиентом: права уже проверены правилами выше,

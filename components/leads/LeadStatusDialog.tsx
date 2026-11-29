@@ -1,11 +1,20 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowRightLeft, CalendarClock, PhoneCall } from 'lucide-react';
+import { ArrowRightLeft, CalendarClock, ChevronDown, ClipboardList, PhoneCall } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
-import { FormField, Input, Textarea } from '@/components/ui/Field';
+import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { statusDateField } from '@/lib/leads/status-rules';
 import { STATUS_NOTE_MAX_LENGTH, STATUS_QUICK_NOTES, appendQuickNote } from '@/lib/leads/status-comment';
+import {
+  LEAD_PROFILE_FIELDS,
+  LEAD_PROFILE_MAX,
+  diffLeadProfile,
+  planOptionLabel,
+  planSelectOptions,
+  type LeadPlanOption,
+  type LeadProfileValues,
+} from '@/lib/leads/profile';
 import { cn } from '@/lib/utils/cn';
 
 export interface LeadStatusDialogState {
@@ -17,6 +26,11 @@ export interface LeadStatusDialogState {
   reschedule: boolean;
   /** Текущая дата (при переносе) */
   initial?: string | null;
+  /**
+   * Анкета клиента для уточнения при встрече или звонке (один лид, миграция 052):
+   * точка, владелец, адрес, желаемый тариф. Без нее раздел «Уточнить данные клиента» не показывается.
+   */
+  profile?: LeadProfileValues | null;
   onDone?: () => void;
 }
 
@@ -25,13 +39,19 @@ export interface LeadStatusDialogResult {
   date: string | null;
   /** Комментарий (может быть пустым) */
   comment: string;
+  /** Изменившиеся поля анкеты клиента (пусто — ничего не уточняли) */
+  profile: Partial<LeadProfileValues>;
 }
 
 interface LeadStatusDialogProps {
   state: LeadStatusDialogState | null;
   onClose: () => void;
   onConfirm: (result: LeadStatusDialogResult) => Promise<void>;
+  /** Тарифы справочника для поля «Желаемый тариф» */
+  planOptions?: LeadPlanOption[];
 }
+
+const EMPTY_PROFILE: LeadProfileValues = { point_name: null, owner_name: null, address: null, preferred_plan_id: null };
 
 /** Значение для <input type="datetime-local"> в часовом поясе браузера: «ГГГГ-ММ-ДДTчч:мм» */
 export function toLocalInputValue(date: Date): string {
@@ -66,15 +86,21 @@ const chipClass = (active: boolean) =>
  * «Перезвонить» — еще дата с быстрыми вариантами. То же окно переносит дату без смены статуса и
  * работает для нескольких лидов сразу.
  */
-export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialogProps) {
+export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }: LeadStatusDialogProps) {
   const [value, setValue] = React.useState('');
   const [comment, setComment] = React.useState('');
+  // Уточнение анкеты клиента: черновик полей и раскрыт ли раздел
+  const [profile, setProfile] = React.useState<LeadProfileValues>(EMPTY_PROFILE);
+  const [profileOpen, setProfileOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!state) return;
     // Новая встреча или звонок — по умолчанию завтра в 12:00; при переносе — текущая дата
     setValue(toLocalInputValue(state.initial ? new Date(state.initial) : at(1, LEAD_DATE_PRESET_HOURS[0])));
     setComment('');
+    setProfile({ ...EMPTY_PROFILE, ...(state.profile || {}) });
+    // При новой встрече или звонке раздел раскрыт, при переносе даты — свернут
+    setProfileOpen(!state.reschedule);
   }, [state]);
 
   const status = state?.status || '';
@@ -87,6 +113,14 @@ export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialog
   const parsed = value ? new Date(value) : null;
   const dateValid = Boolean(parsed && !Number.isNaN(parsed.getTime()));
   const valid = !dated || dateValid;
+  // Раздел уточнения — только для встречи и звонка одного лида
+  const canClarify = dated && !many && Boolean(state?.profile);
+  const filledCount = LEAD_PROFILE_FIELDS.filter((f) => (profile[f] || '').trim() !== '').length;
+  const planChoices = React.useMemo(
+    () => planSelectOptions(planOptions, state?.profile?.preferred_plan_id ?? null),
+    [planOptions, state]
+  );
+  const setProfileField = (field: keyof LeadProfileValues, v: string) => setProfile((prev) => ({ ...prev, [field]: v }));
 
   const title = isMeeting
     ? reschedule
@@ -116,7 +150,11 @@ export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialog
       onClose={onClose}
       onConfirm={async () => {
         if (!valid) return;
-        await onConfirm({ date: dated && parsed ? parsed.toISOString() : null, comment: comment.trim() });
+        await onConfirm({
+          date: dated && parsed ? parsed.toISOString() : null,
+          comment: comment.trim(),
+          profile: canClarify ? diffLeadProfile(state?.profile, profile) : {},
+        });
       }}
       title={title}
       subtitle={state?.clientName}
@@ -185,6 +223,78 @@ export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialog
             />
           </div>
         </FormField>
+
+        {canClarify && (
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-900/40">
+            <button
+              type="button"
+              onClick={() => setProfileOpen((v) => !v)}
+              aria-expanded={profileOpen}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left"
+            >
+              <span className="flex items-center gap-2 min-w-0">
+                <ClipboardList className="w-4 h-4 text-blue-500 flex-shrink-0" strokeWidth={1.75} />
+                <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 whitespace-nowrap">Уточнить данные клиента</span>
+                <span className="hidden sm:inline text-[11px] text-zinc-400">необязательно</span>
+              </span>
+              <span className="flex items-center gap-2 flex-shrink-0">
+                <span className="text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
+                  <span className="hidden sm:inline">Заполнено </span>
+                  {filledCount} из 4
+                </span>
+                <ChevronDown className={cn('w-4 h-4 text-zinc-400 transition-transform', profileOpen && 'rotate-180')} strokeWidth={2} />
+              </span>
+            </button>
+            {profileOpen && (
+              <div className="px-3 pb-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <FormField label="Название точки" htmlFor="lead-status-point">
+                  <Input
+                    id="lead-status-point"
+                    value={profile.point_name || ''}
+                    maxLength={LEAD_PROFILE_MAX.point_name}
+                    onChange={(e) => setProfileField('point_name', e.target.value)}
+                    placeholder="Например: Магазин «Береке»"
+                  />
+                </FormField>
+                <FormField label="Имя владельца" htmlFor="lead-status-owner">
+                  <Input
+                    id="lead-status-owner"
+                    value={profile.owner_name || ''}
+                    maxLength={LEAD_PROFILE_MAX.owner_name}
+                    onChange={(e) => setProfileField('owner_name', e.target.value)}
+                    placeholder="Если не тот, с кем общаетесь"
+                  />
+                </FormField>
+                <FormField label="Адрес" htmlFor="lead-status-address" className="sm:col-span-2">
+                  <Input
+                    id="lead-status-address"
+                    value={profile.address || ''}
+                    maxLength={LEAD_PROFILE_MAX.address}
+                    onChange={(e) => setProfileField('address', e.target.value)}
+                    placeholder="Город, улица, дом, ориентир"
+                  />
+                </FormField>
+                <FormField label="Желаемый тариф" htmlFor="lead-status-plan" className="sm:col-span-2">
+                  <Select
+                    id="lead-status-plan"
+                    value={profile.preferred_plan_id || ''}
+                    onChange={(e) => setProfileField('preferred_plan_id', e.target.value)}
+                  >
+                    <option value="">— Не выбран —</option>
+                    {planChoices.map((p) => (
+                      <option key={p.plan_id} value={p.plan_id}>
+                        {planOptionLabel(p)}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <p className="sm:col-span-2 text-[11px] text-zinc-400">
+                  Сохранится в карточке лида; что изменилось — запишется в историю комментариев. Имя клиента и телефон здесь не меняются.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </ConfirmDialog>
   );

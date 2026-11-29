@@ -2,9 +2,9 @@
  * Комментарий при смене статуса лида: что записать в историю комментариев (lead_comments, 048).
  * Используется маршрутами /status и /batch и окном смены статуса (components/leads/LeadStatusDialog).
  *
- * Запись в историю появляется, когда сотрудник написал комментарий, а при отмене — всегда
- * (причина отмены). Без комментария смена статуса историю не трогает, и последний комментарий
- * лида в реестре остается прежним.
+ * Запись в историю появляется, когда сотрудник написал комментарий или уточнил анкету клиента
+ * (встреча, звонок), а при отмене — всегда (причина отмены). Иначе смена статуса историю не трогает,
+ * и последний комментарий лида в реестре остается прежним.
  */
 import { formatDateTime } from '../utils/format.ts';
 
@@ -21,6 +21,8 @@ export interface StatusCommentInput {
   cancelReason?: string | null;
   /** Перенос даты без смены статуса */
   reschedule?: boolean;
+  /** Уточнение анкеты клиента при встрече или звонке («Уточнено: точка «…», адрес «…»») */
+  profileNote?: string | null;
 }
 
 /** «30.11.2026 - 16:00» — без секунд, часовой пояс Бишкека */
@@ -36,8 +38,13 @@ function shortDateTime(iso: string): string {
  */
 export function buildStatusComment(input: StatusCommentInput): string | null {
   const note = (input.comment || '').trim();
+  const profileNote = (input.profileNote || '').trim();
   const when = input.date ? shortDateTime(input.date) : '';
-  const withNote = (head: string) => (note ? `${head}: ${note}` : head);
+  // Комментарий сотрудника, затем — что уточнено в анкете клиента
+  const withNote = (head: string) => {
+    const text = note ? `${head}: ${note}` : head;
+    return profileNote ? `${text.replace(/[.\s]+$/, '')}. ${profileNote}` : text;
+  };
 
   if (input.status === 'Отмена') {
     const reason = (input.cancelReason || '').trim();
@@ -45,7 +52,7 @@ export function buildStatusComment(input: StatusCommentInput): string | null {
     return note && note !== reason ? `${head}. ${note}` : head;
   }
 
-  if (!note) return null;
+  if (!note && !profileNote) return null;
 
   if (input.reschedule && when) {
     return withNote(input.status === 'Встреча' ? `Встреча перенесена на ${when}` : `Звонок перенесен на ${when}`);

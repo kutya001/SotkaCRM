@@ -3,9 +3,11 @@
  * Подстановки: {имя} — имя клиента (из лида), {менеджер} — имя сотрудника CRM.
  * Поля в [квадратных скобках] заполняются перед отправкой; тип поля задает форму выбора в окне WhatsApp:
  * [дата:…], [время:…], [интервал:…], [дата-время:…], [выбор:…|вариант|вариант], [текст] (lib/sales/fields.ts).
- * Тексты о ценах строятся из lib/sales/tariffs.ts — цены меняются только там.
+ * Это шаблоны по умолчанию: тексты о тарифах строятся из параметров тарифов (buildDefaultScripts),
+ * администратор правит, скрывает и добавляет шаблоны в шторке «Скрипты продаж» (таблица sales_scripts,
+ * миграция 053; объединение — lib/sales/catalog.ts).
  */
-import { PLATFORM_TARIFFS, formatTariffPrice, plural, tariffById } from './tariffs.ts';
+import { PLATFORM_TARIFFS, employeesText, formatTariffPrice, messagesText, pointsText, type PlatformTariff } from './tariffs.ts';
 import { applyScriptFields, fieldLabelsOf } from './fields.ts';
 
 export type SalesScriptCategory =
@@ -38,15 +40,25 @@ export interface SalesScript {
   stage: 'Открыт' | 'Обработан' | 'Назначен' | 'Подписан';
 }
 
-const basic = tariffById('basic');
-const premium = tariffById('premium');
-const business = tariffById('business');
-
-const pointsText = (n: number) => `${n} ${plural(n, 'точка', 'точки', 'точек')}`;
-const employeesText = (n: number) => `до ${n} ${plural(n, 'сотрудника', 'сотрудников', 'сотрудников')}`;
 const priceText = (t: { price: number; periodDays: number }) => `${formatTariffPrice(t.price)} за ${t.periodDays} дней`;
+/** «, 100 сообщений в месяц» — если у тарифа есть лимит */
+const messagesPart = (t: PlatformTariff) => (t.messages ? `, ${messagesText(t.messages)}` : '');
+/** Строка «• Лимит отправки сообщений — 100 в месяц» с переводом строки */
+const messagesLine = (t: PlatformTariff) => (t.messages ? `• Лимит отправки сообщений — ${t.messages} в месяц\n` : '');
 
-export const SALES_SCRIPTS: SalesScript[] = [
+/**
+ * Шаблоны по умолчанию из параметров тарифов: изменили тариф (цену, сотрудников, лимит сообщений) —
+ * поменялись все стандартные тексты о нем. Тариф, которого нет в списке, берется из PLATFORM_TARIFFS.
+ */
+export function buildDefaultScripts(tariffs: PlatformTariff[] = PLATFORM_TARIFFS): SalesScript[] {
+  const pick = (id: PlatformTariff['id']) =>
+    tariffs.find((t) => t.id === id) || (PLATFORM_TARIFFS.find((t) => t.id === id) as PlatformTariff);
+  const basic = pick('basic');
+  const premium = pick('premium');
+  const business = pick('business');
+  const list = [basic, premium, business];
+
+  return [
   // --- Знакомство ---------------------------------------------------------------------------
   {
     // Чаты из рекламы часто начинаются с «Сколько стоит подключить» — цена и вопрос об имени сразу
@@ -121,8 +133,8 @@ export const SALES_SCRIPTS: SalesScript[] = [
     title: 'Цены и тарифы — коротко',
     text:
       `У нас три тарифа, оплата за ${basic.periodDays} дней списывается с баланса:\n` +
-      PLATFORM_TARIFFS.map(
-        (t) => `• ${t.name} — ${formatTariffPrice(t.price)}: ${pointsText(t.points)}, ${employeesText(t.employees)}`
+      list.map(
+        (t) => `• ${t.name} — ${formatTariffPrice(t.price)}: ${pointsText(t.points)}, ${employeesText(t.employees)}${messagesPart(t)}`
       ).join('\n') +
       '\nПодключение бесплатное — оплачивается только подписка, в нее входит постоянная поддержка от нас. ' +
       'Точки можно добавить в любом тарифе. В «Премиум» и «Бизнес» есть модуль рассрочек с напоминаниями должникам. ' +
@@ -172,6 +184,7 @@ export const SALES_SCRIPTS: SalesScript[] = [
       '• Отдельный модуль рассрочек: учет всех рассрочек клиентов\n' +
       '• SMS-напоминания клиентам-должникам\n' +
       '• Ручное напоминание должникам через WhatsApp\n' +
+      messagesLine(premium) +
       'В «Базовом» модуля рассрочек нет, а весь основной функционал есть в обоих тарифах.',
     tags: ['премиум', 'тариф', 'рассрочка', 'смс'],
   },
@@ -185,6 +198,7 @@ export const SALES_SCRIPTS: SalesScript[] = [
       `• ${pointsText(business.points)} продаж (можно расширить), ${employeesText(business.employees)}\n` +
       `• Модули: ${business.modules.join(', ').toLowerCase()}\n` +
       '• Все из «Премиум»: модуль рассрочек, SMS-напоминания и напоминания через WhatsApp должникам\n' +
+      messagesLine(business) +
       '• Автоматическое определение модели телефона по IMEI при закупе — быстрее оформлять приход\n' +
       'Подходит для сети магазинов и большой команды.',
     tags: ['бизнес', 'тариф', 'imei', 'сеть'],
@@ -197,8 +211,8 @@ export const SALES_SCRIPTS: SalesScript[] = [
     text:
       'Основные возможности — склад, продажи, аналитика — есть во всех тарифах. Отличия:\n' +
       `• «${basic.name}» — ${pointsText(basic.points)}, ${employeesText(basic.employees)}, без модуля рассрочек\n` +
-      `• «${premium.name}» — ${pointsText(premium.points)}, ${employeesText(premium.employees)}, модуль рассрочек, SMS и WhatsApp-напоминания должникам\n` +
-      `• «${business.name}» — ${pointsText(business.points)}, ${employeesText(business.employees)}, все из «Премиум» плюс определение модели телефона по IMEI при закупе`,
+      `• «${premium.name}» — ${pointsText(premium.points)}, ${employeesText(premium.employees)}${messagesPart(premium)}, модуль рассрочек, SMS и WhatsApp-напоминания должникам\n` +
+      `• «${business.name}» — ${pointsText(business.points)}, ${employeesText(business.employees)}${messagesPart(business)}, все из «Премиум» плюс определение модели телефона по IMEI при закупе`,
     tags: ['отличия', 'сравнение', 'какой тариф'],
   },
 
@@ -221,7 +235,7 @@ export const SALES_SCRIPTS: SalesScript[] = [
     title: 'Сколько точек и сотрудников',
     text:
       'Сколько у вас торговых точек и сколько сотрудников работает с товаром и продажами? От этого зависит тариф: ' +
-      PLATFORM_TARIFFS.map((t) => `«${t.name}» — ${pointsText(t.points)} и ${employeesText(t.employees)}`).join(', ') +
+      list.map((t) => `«${t.name}» — ${pointsText(t.points)} и ${employeesText(t.employees)}`).join(', ') +
       '. Точки можно добавить в любом тарифе.',
     tags: ['точки', 'сотрудники', 'масштаб'],
   },
@@ -339,7 +353,11 @@ export const SALES_SCRIPTS: SalesScript[] = [
       'Если появятся вопросы по настройке, пишите — помогу.',
     tags: ['после подключения', 'старт', 'товары'],
   },
-];
+  ];
+}
+
+/** Шаблоны по умолчанию с тарифами из кода (до правок администратора) */
+export const SALES_SCRIPTS: SalesScript[] = buildDefaultScripts(PLATFORM_TARIFFS);
 
 export interface ScriptFillContext {
   /** Имя клиента из лида */

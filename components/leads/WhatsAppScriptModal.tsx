@@ -8,7 +8,6 @@ import { Textarea } from '@/components/ui/Field';
 import { useToast } from '@/components/ui/Toast';
 import { detectMobileOperator, formatPhoneDisplay, waHref } from '@/lib/utils/phone';
 import {
-  SALES_SCRIPTS,
   SALES_SCRIPT_CATEGORIES,
   fillScript,
   manualFieldsOf,
@@ -18,6 +17,7 @@ import {
 } from '@/lib/sales/scripts';
 import { applyScriptFields, defaultFieldValues, formatFieldValue, parseScriptFields, type ScriptField } from '@/lib/sales/fields';
 import { ScriptFieldInputs } from './ScriptFieldInputs';
+import { useSalesCatalog } from './useSalesCatalog';
 import { cn } from '@/lib/utils/cn';
 
 export interface WhatsAppTarget {
@@ -76,9 +76,14 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
     [target?.clientName, managerName]
   );
 
+  // Шаблоны с правками администратора (до загрузки — стандартные)
+  const { catalog } = useSalesCatalog(Boolean(target));
   const filtered = React.useMemo(
-    () => SALES_SCRIPTS.filter((s) => (category === 'Все' || s.category === category) && matchesScript(s, query)),
-    [category, query]
+    () =>
+      catalog.scripts.filter(
+        (s) => s.is_active && (category === 'Все' || s.category === category) && matchesScript(s, query)
+      ),
+    [catalog.scripts, category, query]
   );
   const grouped = React.useMemo(
     () =>

@@ -1,7 +1,9 @@
 // Проверка скриптов продаж (lib/sales): подстановки, тарифы в текстах, уникальность и разделы.
 // Запуск: node --experimental-strip-types scripts/verify-sales-scripts.mjs
 import assert from 'node:assert/strict';
-import { SALES_SCRIPTS, SALES_SCRIPT_CATEGORIES, fillScript, manualFieldsOf, matchesScript } from '../lib/sales/scripts.ts';
+import { SALES_SCRIPTS, SALES_SCRIPT_CATEGORIES, buildDefaultScripts, fillScript, manualFieldsOf, matchesScript } from '../lib/sales/scripts.ts';
+import { DEFAULT_SALES_CATALOG, buildSalesCatalog, mergeScripts, mergeTariffs, parseLines, parseTags } from '../lib/sales/catalog.ts';
+import { readFileSync } from 'node:fs';
 import { PLATFORM_TARIFFS, formatTariffPrice, plural } from '../lib/sales/tariffs.ts';
 import {
   applyScriptFields,
@@ -125,5 +127,101 @@ assert.ok(!/\[завтра\]|\[16:00/.test(meetingTexts), 'в скриптах �
 assert.ok(parseScriptFields(SALES_SCRIPTS.find((s) => s.id === 'meeting-confirm').text).some((f) => f.type === 'timeRange'));
 assert.ok(!/\[(дата|время|интервал|дата-время|выбор):/.test(fillScript(meetingTexts, {})), 'fillScript скрывает типы полей');
 assert.ok(/\[дата:День выезда\]/.test(fillScript(meetingTexts, { keepFieldTypes: true })));
+
+// --- Условия тарифов: Премиум — до 5 сотрудников, лимиты сообщений 100 / 300 в месяц -----------
+{
+  const premium = PLATFORM_TARIFFS.find((t) => t.id === 'premium');
+  const business = PLATFORM_TARIFFS.find((t) => t.id === 'business');
+  assert.equal(premium.employees, 5);
+  assert.equal(premium.messages, 100);
+  assert.equal(business.messages, 300);
+  assert.equal(PLATFORM_TARIFFS.find((t) => t.id === 'basic').messages, null);
+  const text = (id) => SALES_SCRIPTS.find((x) => x.id === id).text;
+  assert.match(text('tariffs-prices'), /Премиум — 2 599 сом: 2 точки, до 5 сотрудников, 100 сообщений в месяц/);
+  assert.match(text('tariffs-prices'), /Бизнес — 4 999 сом: 3 точки, до 30 сотрудников, 300 сообщений в месяц/);
+  assert.ok(!/Базовый[^\n]*сообщени/.test(text('tariffs-prices')), 'у «Базового» лимита нет');
+  assert.match(text('tariff-premium'), /до 5 сотрудников/);
+  assert.match(text('tariff-premium'), /Лимит отправки сообщений — 100 в месяц/);
+  assert.match(text('tariff-business'), /Лимит отправки сообщений — 300 в месяц/);
+  assert.match(text('tariff-difference'), /«Премиум» — 2 точки, до 5 сотрудников, 100 сообщений в месяц/);
+  for (const s of SALES_SCRIPTS) assert.ok(!/до 6 сотрудников/.test(s.text), `${s.id}: старое число сотрудников`);
+}
+
+// --- Шаблоны из параметров тарифов и правки администратора (lib/sales/catalog.ts) ---------------
+{
+  // Изменили тариф — изменились все стандартные тексты о нем
+  const changed = PLATFORM_TARIFFS.map((t) => (t.id === 'premium' ? { ...t, price: 2999, employees: 7, messages: 150 } : t));
+  const rebuilt = buildDefaultScripts(changed);
+  const premiumText = rebuilt.find((x) => x.id === 'tariff-premium').text;
+  assert.match(premiumText, /2 999 сом за 30 дней/);
+  assert.match(premiumText, /до 7 сотрудников/);
+  assert.match(premiumText, /150 в месяц/);
+  assert.match(rebuilt.find((x) => x.id === 'tariff-recommend-premium').text, /2 999 сом/);
+  assert.equal(rebuilt.length, SALES_SCRIPTS.length);
+
+  // Тарифы: правка поверх значений по умолчанию
+  const tariffs = mergeTariffs([
+    { tariff_id: 'premium', name: 'Премиум', price: '3100.00', period_days: 30, points: 2, employees: 5, messages_per_month: 120, modules: ['Склад', 'Рассрочки'], features: null },
+    { tariff_id: 'unknown', name: 'X', price: 1, period_days: 30, points: 1, employees: 1, messages_per_month: null, modules: [], features: [] },
+  ]);
+  assert.equal(tariffs.length, 3, 'неизвестный тариф не добавляется');
+  const p = tariffs.find((t) => t.id === 'premium');
+  assert.equal(p.price, 3100);
+  assert.equal(p.messages, 120);
+  assert.equal(p.edited, true);
+  assert.deepEqual(p.features, PLATFORM_TARIFFS.find((t) => t.id === 'premium').features, 'пустые features — по умолчанию');
+  assert.equal(tariffs.find((t) => t.id === 'basic').edited, false);
+
+  // Шаблоны: правка стандартного на его месте, скрытый, свой — в конце раздела
+  const rows = [
+    { script_id: 'greet-name', category: 'Знакомство', stage: 'Открыт', title: 'Приветствие (новое)', body: 'Добрый день, {имя}!', tags: ['привет'], sort_order: 0, is_active: true, is_custom: false },
+    { script_id: 'about-video', category: 'О платформе', stage: 'Открыт', title: 'Видео', body: 'Видео: ссылка', tags: [], sort_order: 0, is_active: false, is_custom: false },
+    { script_id: 'custom-ab12cd34ef', category: 'Знакомство', stage: 'Открыт', title: 'Свой шаблон', body: 'Свой текст для клиента', tags: null, sort_order: 10, is_active: true, is_custom: true },
+    { script_id: 'custom-bad', category: 'Нет такого', stage: 'Открыт', title: 'X', body: 'Y', tags: [], sort_order: 0, is_active: true, is_custom: true },
+  ];
+  const merged = mergeScripts(rows);
+  const ids = merged.map((x) => x.id);
+  const greet = merged.find((x) => x.id === 'greet-name');
+  assert.equal(greet.source, 'edited');
+  assert.equal(greet.text, 'Добрый день, {имя}!');
+  assert.equal(ids.indexOf('greet-name'), SALES_SCRIPTS.findIndex((x) => x.id === 'greet-name'), 'правка остается на месте стандартного');
+  const custom = merged.find((x) => x.id === 'custom-ab12cd34ef');
+  assert.equal(custom.source, 'custom');
+  assert.deepEqual(custom.tags, []);
+  const lastGreeting = ids.filter((id) => merged.find((x) => x.id === id).category === 'Знакомство').at(-1);
+  assert.equal(lastGreeting, 'custom-ab12cd34ef', 'свой шаблон — в конце раздела');
+  assert.ok(!ids.includes('custom-bad'), 'неизвестный раздел отбрасывается');
+  assert.equal(merged.find((x) => x.id === 'about-video').is_active, false);
+  // Сотрудники скрытых не видят, администратор — видит
+  const forStaff = buildSalesCatalog(rows, []);
+  assert.ok(!forStaff.scripts.some((x) => x.id === 'about-video'));
+  assert.ok(buildSalesCatalog(rows, [], { includeHidden: true }).scripts.some((x) => x.id === 'about-video'));
+  // Правка тарифа доходит до стандартных шаблонов, но не до измененных вручную
+  const cat = buildSalesCatalog(
+    [{ script_id: 'tariff-business', category: 'Тарифы', stage: 'Обработан', title: 'Бизнес', body: 'Свой текст о Бизнесе', tags: [], sort_order: 0, is_active: true, is_custom: false }],
+    [{ tariff_id: 'premium', name: 'Премиум', price: 2599, period_days: 30, points: 2, employees: 4, messages_per_month: 80, modules: ['Склад', 'Рассрочки'], features: [] }]
+  );
+  assert.match(cat.scripts.find((x) => x.id === 'tariff-premium').text, /до 4 сотрудников/);
+  assert.match(cat.scripts.find((x) => x.id === 'tariff-premium').text, /80 в месяц/);
+  assert.equal(cat.scripts.find((x) => x.id === 'tariff-business').text, 'Свой текст о Бизнесе');
+  assert.equal(cat.storage_ready, true);
+  assert.equal(buildSalesCatalog([], [], { storageReady: false }).storage_ready, false);
+  assert.equal(DEFAULT_SALES_CATALOG.scripts.length, SALES_SCRIPTS.length);
+
+  // Теги и строки списков
+  assert.deepEqual(parseTags(' цена, #Тариф ,, цена, премиум '), ['цена', 'тариф', 'премиум']);
+  assert.deepEqual(parseLines('• Склад\n- Продажи\n\n  Рассрочки ', 10, 40), ['Склад', 'Продажи', 'Рассрочки']);
+
+  // Миграция 053 и права: правки — только с leads.scripts_manage
+  const migration = readFileSync(new URL('../supabase/migrations/053_sales_scripts_editable.sql', import.meta.url), 'utf8');
+  for (const token of ['CREATE TABLE IF NOT EXISTS public.sales_scripts', 'CREATE TABLE IF NOT EXISTS public.sales_tariffs', 'messages_per_month', 'ENABLE ROW LEVEL SECURITY', "NOTIFY pgrst, 'reload schema'"]) {
+    assert.ok(migration.includes(token), `миграция 053: нет «${token}»`);
+  }
+  for (const cat of SALES_SCRIPT_CATEGORIES) assert.ok(migration.includes(`'${cat}'`), `миграция 053: раздел «${cat}» не разрешен`);
+  for (const f of ['app/api/v1/leads/scripts/[id]/route.ts', 'app/api/v1/leads/scripts/tariffs/[id]/route.ts']) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    assert.ok((src.match(/requirePermission\('leads\.scripts_manage'\)/g) || []).length >= 2, `${f}: изменения без права leads.scripts_manage`);
+  }
+}
 
 console.log(`verify-sales-scripts: OK (${SALES_SCRIPTS.length} скриптов)`);

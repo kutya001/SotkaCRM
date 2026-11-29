@@ -1046,6 +1046,93 @@ export type Database = {
         }
         Relationships: []
       }
+      sales_scripts: {
+        Row: {
+          script_id: string
+          category: string
+          stage: string
+          title: string
+          body: string
+          tags: string[]
+          sort_order: number
+          is_active: boolean
+          is_custom: boolean
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          script_id: string
+          category: string
+          stage?: string
+          title: string
+          body: string
+          tags?: string[]
+          sort_order?: number
+          is_active?: boolean
+          is_custom?: boolean
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          script_id?: string
+          category?: string
+          stage?: string
+          title?: string
+          body?: string
+          tags?: string[]
+          sort_order?: number
+          is_active?: boolean
+          is_custom?: boolean
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      sales_tariffs: {
+        Row: {
+          tariff_id: string
+          name: string
+          price: number
+          period_days: number
+          points: number
+          employees: number
+          messages_per_month: number | null
+          modules: string[]
+          features: string[]
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          tariff_id: string
+          name: string
+          price: number
+          period_days?: number
+          points: number
+          employees: number
+          messages_per_month?: number | null
+          modules?: string[]
+          features?: string[]
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          tariff_id?: string
+          name?: string
+          price?: number
+          period_days?: number
+          points?: number
+          employees?: number
+          messages_per_month?: number | null
+          modules?: string[]
+          features?: string[]
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       sellers: {
         Row: {
           balance: number

@@ -11,6 +11,8 @@ import {
 } from '@/lib/utils/phone';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 import { LEAD_PROFILE_LABELS, LEAD_PROFILE_MAX, type LeadProfileField } from '@/lib/leads/profile';
+import { SALES_SCRIPT_CATEGORIES } from '@/lib/sales/scripts';
+import { SALES_SCRIPT_STAGES, SCRIPT_LIMITS, TARIFF_LIMITS, parseLines, parseTags } from '@/lib/sales/catalog';
 
 export const PG_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -485,3 +487,38 @@ export const ConnectionPlanUpdateSchema = z
     note: optionalText(500),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'Нет полей для обновления' });
+
+// ---------------------------------------------------------------------------
+// Шаблоны скриптов продаж и тарифы для них (миграция 053)
+// ---------------------------------------------------------------------------
+const trimmed = (v: unknown) => (typeof v === 'string' ? v.trim() : v);
+
+export const SalesScriptSaveSchema = z.object({
+  category: z.enum(SALES_SCRIPT_CATEGORIES as [string, ...string[]], { error: 'Выберите раздел' }),
+  stage: z.enum(SALES_SCRIPT_STAGES as unknown as [string, ...string[]], { error: 'Выберите этап воронки' }).default('Открыт'),
+  title: z.preprocess(trimmed, z.string().min(2, 'Название — не короче 2 символов').max(SCRIPT_LIMITS.title, `Название — не длиннее ${SCRIPT_LIMITS.title} символов`)),
+  body: z.preprocess(
+    (v) => (typeof v === 'string' ? v.replace(/\r\n/g, '\n').trim() : v),
+    z.string().min(5, 'Текст шаблона — не короче 5 символов').max(SCRIPT_LIMITS.body, `Текст — не длиннее ${SCRIPT_LIMITS.body} символов`)
+  ),
+  tags: z.preprocess((v) => (Array.isArray(v) || typeof v === 'string' ? parseTags(v as string | string[]) : []), z.array(z.string())),
+  is_active: z.boolean().default(true),
+});
+
+const intIn = (min: number, max: number, label: string) =>
+  z.coerce.number({ error: `${label}: укажите число` }).int(`${label}: целое число`).min(min, `${label}: не меньше ${min}`).max(max, `${label}: не больше ${max}`);
+
+export const SalesTariffSaveSchema = z.object({
+  name: z.preprocess(trimmed, z.string().min(1, 'Укажите название тарифа').max(TARIFF_LIMITS.name)),
+  price: z.coerce.number({ error: 'Цена: укажите число' }).min(0, 'Цена не может быть отрицательной').max(10_000_000),
+  period_days: intIn(1, 366, 'Период'),
+  points: intIn(1, 1000, 'Точки'),
+  employees: intIn(1, 10_000, 'Сотрудники'),
+  messages_per_month: z.preprocess(
+    (v) => (v === '' || v === undefined ? null : v),
+    intIn(0, 1_000_000, 'Лимит сообщений').nullable()
+  ),
+  modules: z.preprocess((v) => parseLines((v ?? []) as string | string[], TARIFF_LIMITS.modules, TARIFF_LIMITS.module), z.array(z.string())),
+  features: z.preprocess((v) => parseLines((v ?? []) as string | string[], TARIFF_LIMITS.features, TARIFF_LIMITS.feature), z.array(z.string())),
+});
+

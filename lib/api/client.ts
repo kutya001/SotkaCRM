@@ -186,6 +186,8 @@ export interface LeadStatusExtra {
   cancel_reason_code?: string;
   meeting_at?: string;
   next_contact_at?: string;
+  /** Комментарий к смене статуса — запись в истории комментариев лида */
+  comment?: string;
 }
 
 /** Комментарий лида (lib/services/lead-comments.ts) */
@@ -443,6 +445,7 @@ export const api = {
       cancel_reason_code?: string;
       meeting_at?: string;
       next_contact_at?: string;
+      comment?: string;
       assigned_to?: string | null;
     }) => {
       const res = await request<any>('/api/v1/leads/batch', {

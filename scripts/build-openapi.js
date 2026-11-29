@@ -280,7 +280,7 @@ const openapi = {
       patch: {
         tags: ["Leads"],
         summary: "Смена статуса лида по воронке",
-        description: "Тот же статус «Встреча» / «Перезвонить» с новой датой — перенос встречи или звонка без смены статуса (право на этот статус, лид в области видимости).",
+        description: "Тот же статус «Встреча» / «Перезвонить» с новой датой — перенос встречи или звонка без смены статуса (право на этот статус, лид в области видимости). Комментарий сохраняется в историю после смены статуса; в ответе comment_saved — true, false (статус сменен, запись истории не сохранилась) или null (записывать было нечего).",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
         requestBody: {
           required: true,
@@ -298,7 +298,8 @@ const openapi = {
                   },
                   cancel_reason: { type: "string", description: "Комментарий к причине отмены (для «other» — обязателен, не менее 3 символов); без кода — свободный текст не менее 3 символов" },
                   meeting_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Встреча»" },
-                  next_contact_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Перезвонить»" }
+                  next_contact_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Перезвонить»" },
+                  comment: { type: "string", maxLength: 3000, description: "Комментарий к смене статуса — запись в истории комментариев лида с отметкой статуса и даты. Причина отмены попадает в историю всегда" }
                 }
               }
             }

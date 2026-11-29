@@ -13,6 +13,8 @@ import {
 } from '@/lib/leads/status-rules';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { missingColumnName } from '@/lib/supabase/missing';
+import { STATUS_NOTE_MAX_LENGTH, buildStatusComment } from '@/lib/leads/status-comment';
+import { addLeadComment } from '@/lib/services/lead-comments';
 import type { LeadStatus } from '@/types/database.types';
 
 export async function PATCH(
@@ -32,9 +34,14 @@ export async function PATCH(
       meeting_at?: string | null;
       next_contact_at?: string | null;
     };
+    // Комментарий к смене статуса — запись в историю комментариев лида
+    const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
 
     if (!status) {
       return apiError('Статус обязателен для заполнения', 'MISSING_STATUS', 400);
+    }
+    if (comment.length > STATUS_NOTE_MAX_LENGTH) {
+      return apiError(`Комментарий не длиннее ${STATUS_NOTE_MAX_LENGTH} символов`, 'COMMENT_TOO_LONG', 422);
     }
 
     const { data: targetLead } = await admin
@@ -65,6 +72,14 @@ export async function PATCH(
       ...built.updates,
       updated_at: new Date().toISOString(),
     };
+    const dateField = statusDateField(status);
+    const historyText = buildStatusComment({
+      status,
+      comment,
+      date: dateField ? (built.updates[dateField] as string) : null,
+      cancelReason: (built.updates.cancel_reason as string | undefined) ?? null,
+      reschedule,
+    });
 
     // Запись сервисным клиентом: права уже проверены правилами выше,
     // RLS остается страховкой для прямых запросов к БД
@@ -88,8 +103,25 @@ export async function PATCH(
       throw error;
     }
 
+    // Запись в историю после смены статуса: ее ошибка не отменяет уже сохраненный статус
+    let commentSaved: boolean | null = null;
+    if (historyText) {
+      try {
+        await addLeadComment(id, ctx.profile.user_id, historyText);
+        commentSaved = true;
+      } catch (commentError) {
+        console.error('Комментарий к смене статуса не сохранен:', commentError);
+        commentSaved = false;
+      }
+    }
+
     scheduleTelegramDispatch();
-    return apiSuccess({ id, ...updated });
+    return apiSuccess({
+      id,
+      ...updated,
+      ...(commentSaved ? { comment: historyText } : {}),
+      comment_saved: commentSaved,
+    });
   } catch (err) {
     return handleApiError(err);
   }

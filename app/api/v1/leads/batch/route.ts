@@ -13,9 +13,12 @@ import {
   isStatusDateDbError,
   leadActorFrom,
   reassignBlockReason,
+  statusDateField,
 } from '@/lib/leads/status-rules';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { missingColumnName } from '@/lib/supabase/missing';
+import { buildStatusComment } from '@/lib/leads/status-comment';
+import { addLeadCommentToMany } from '@/lib/services/lead-comments';
 
 export async function POST(req: NextRequest) {
   try {
@@ -44,6 +47,7 @@ export async function POST(req: NextRequest) {
       meeting_at: parsed.data.meeting_at ?? parsed.data.payload?.meeting_at,
       next_contact_at: parsed.data.next_contact_at ?? parsed.data.payload?.next_contact_at,
     };
+    const statusComment = String(parsed.data.comment ?? '').trim();
     const assigned_to = parsed.data.assigned_to !== undefined ? parsed.data.assigned_to : parsed.data.payload?.assigned_to;
 
     // Текущее состояние выбранных лидов: права и область видимости проверяются по каждому лиду
@@ -86,6 +90,7 @@ export async function POST(req: NextRequest) {
         ...built.updates,
         updated_at: new Date().toISOString(),
       };
+      const dateField = statusDateField(status);
 
       const ids = toChange.map((l) => l.lead_id);
       let affected: { lead_id: string; status: string }[] = [];
@@ -111,6 +116,24 @@ export async function POST(req: NextRequest) {
         affected = data || [];
       }
 
+      // Комментарий к смене статуса (и причина отмены) — запись в историю каждого измененного лида
+      const historyText = buildStatusComment({
+        status,
+        comment: statusComment,
+        date: dateField ? (built.updates[dateField] as string) : null,
+        cancelReason: (built.updates.cancel_reason as string | undefined) ?? null,
+      });
+      let commentSaved: boolean | null = null;
+      if (historyText && affected.length > 0) {
+        try {
+          await addLeadCommentToMany(affected.map((l) => l.lead_id), ctx.profile.user_id, historyText);
+          commentSaved = true;
+        } catch (commentError) {
+          console.error('Комментарий к массовой смене статуса не сохранен:', commentError);
+          commentSaved = false;
+        }
+      }
+
       scheduleTelegramDispatch();
       return apiSuccess({
         success: true,
@@ -118,6 +141,7 @@ export async function POST(req: NextRequest) {
         affected_count: affected.length,
         status,
         ids: targetLeadIds,
+        comment_saved: commentSaved,
       });
     }
 

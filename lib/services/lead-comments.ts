@@ -77,6 +77,37 @@ export async function listLeadComments(leadId: string): Promise<LeadCommentsResu
   };
 }
 
+/**
+ * Одна запись истории сразу для нескольких лидов — комментарий к массовой смене статуса.
+ * Возвращает число лидов, у которых запись сохранена.
+ */
+export async function addLeadCommentToMany(leadIds: string[], authorId: string, body: string): Promise<number> {
+  const text = body.trim();
+  if (!text || leadIds.length === 0) return 0;
+  if (text.length > LEAD_COMMENT_MAX_LENGTH) {
+    throw new Error(`Комментарий длиннее ${LEAD_COMMENT_MAX_LENGTH} символов`);
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from('lead_comments')
+    .insert(leadIds.map((lead_id) => ({ lead_id, author_id: authorId, body: text })))
+    .select('comment_id');
+
+  if (error) {
+    if (!isMissingRelationError(error)) throw error;
+    // Запасной режим до миграции 048: комментарий заменяет поле лида
+    const { data: updated, error: updateError } = await admin
+      .from('leads')
+      .update({ comment: text, updated_at: new Date().toISOString() })
+      .in('lead_id', leadIds)
+      .select('lead_id');
+    if (updateError) throw updateError;
+    return updated?.length || 0;
+  }
+  return data?.length || 0;
+}
+
 /** Новый комментарий от имени сотрудника; триггер делает его последним комментарием лида */
 export async function addLeadComment(
   leadId: string,

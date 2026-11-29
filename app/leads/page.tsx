@@ -20,7 +20,7 @@ import { ModalCallout } from '@/components/ui/Modal';
 import { FormField, Textarea } from '@/components/ui/Field';
 import { LeadNextStep } from '@/components/leads/LeadNextStep';
 import { OperatorBadge } from '@/components/ui/OperatorBadge';
-import { LeadScheduleDialog, type LeadScheduleState, type ScheduleStatus } from '@/components/leads/LeadScheduleDialog';
+import { LeadStatusDialog, type LeadStatusDialogResult, type LeadStatusDialogState } from '@/components/leads/LeadStatusDialog';
 import { CancelReasonPicker } from '@/components/leads/CancelReasonPicker';
 import { PhoneDuplicateNotice, hasDuplicates, usePhoneDuplicates } from '@/components/leads/PhoneDuplicateNotice';
 import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
@@ -199,8 +199,8 @@ function LeadsContent() {
   const closeCancelDialog = () => setCancelDialog({ isOpen: false, leadIds: [], clientName: '', reason: '', reasonCode: '' });
   const cancelReasonCheck = buildCancelReason(cancelDialog.reasonCode || null, cancelDialog.reason);
 
-  // Дата встречи («Встреча») или следующего контакта («Перезвонить»): смена статуса и перенос даты
-  const [scheduleDialog, setScheduleDialog] = React.useState<LeadScheduleState | null>(null);
+  // Окно смены статуса: комментарий в историю лида, для «Встреча» / «Перезвонить» — еще дата; перенос даты
+  const [statusDialog, setStatusDialog] = React.useState<LeadStatusDialogState | null>(null);
 
   // Проверка дубликата номера в форме лида: предупреждение, сохранить можно
   const [phoneDraft, setPhoneDraft] = React.useState<{ phone: string; country_code: string }>({ phone: '', country_code: '' });
@@ -764,33 +764,14 @@ function LeadsContent() {
       return;
     }
 
-    // «Встреча» / «Перезвонить» — одна дата на все выбранные лиды
-    if (statusDateField(status)) {
-      setScheduleDialog({
-        status: status as ScheduleStatus,
-        leadIds: [...selectedLeadIds],
-        clientName: `Выбрано лидов: ${selectedLeadIds.length}`,
-        reschedule: false,
-        onDone: clearSelection,
-      });
-      return;
-    }
-
-    setIsBatchLoading(true);
-    try {
-      await api.leads.batch({
-        lead_ids: selectedLeadIds,
-        action: 'change_status',
-        status,
-      });
-      showToast(`Статус обновлен для ${selectedLeadIds.length} лидов`, 'success');
-      clearSelection();
-      await fetchInitialData();
-    } catch (err: any) {
-      showToast(err.message || 'Ошибка массового изменения статуса', 'error');
-    } finally {
-      setIsBatchLoading(false);
-    }
+    // Остальные статусы — окно с комментарием (для «Встреча» / «Перезвонить» — одна дата на все выбранные)
+    setStatusDialog({
+      status,
+      leadIds: [...selectedLeadIds],
+      clientName: `Выбрано лидов: ${selectedLeadIds.length}`,
+      reschedule: false,
+      onDone: clearSelection,
+    });
   };
 
   const handleBatchAssign = async (assignedTo: string | null, clearSelection: () => void) => {
@@ -840,8 +821,9 @@ function LeadsContent() {
   };
 
   /**
-   * Смена статуса из реестра/карточки по единым правилам ролей.
-   * Возвращает false, если смена не выполнена (запрет или открыт диалог причины отмены).
+   * Смена статуса из реестра, карточки и канбана по единым правилам ролей.
+   * Статус меняется после подтверждения окна (комментарий, дата или причина отмены),
+   * поэтому функция возвращает false: вызывающий код не меняет статус и не показывает уведомление сам.
    */
   const changeLeadStatus = React.useCallback(
     async (lead: LeadItem, newStatus: string): Promise<boolean> => {
@@ -855,27 +837,9 @@ function LeadsContent() {
         setCancelDialog({ isOpen: true, leadIds: [lead.lead_id], clientName: lead.client_name, reason: '', reasonCode: '' });
         return false;
       }
-      // Встреча и звонок — сначала дата (окно), статус меняется после подтверждения
-      if (statusDateField(newStatus)) {
-        setScheduleDialog({ status: newStatus as ScheduleStatus, leadIds: [lead.lead_id], clientName: lead.client_name, reschedule: false });
-        return false;
-      }
-
-      const res = await api.leads.updateStatus(lead.lead_id, newStatus);
-      setLeads((prev) =>
-        prev.map((item) =>
-          item.lead_id === lead.lead_id
-            ? { ...item, status: newStatus as LeadStatus, cancel_reason: null, cancelled_at: null, ...(res || {}) }
-            : item
-        )
-      );
-      setModalState((prev) =>
-        prev.selectedLead?.lead_id === lead.lead_id
-          ? { ...prev, selectedLead: { ...prev.selectedLead, status: newStatus as LeadStatus, cancel_reason: null, cancelled_at: null } }
-          : prev
-      );
-      getLeadsStats().then(setStats);
-      return true;
+      // Остальные статусы — окно с комментарием, для встречи и звонка — еще и дата
+      setStatusDialog({ status: newStatus, leadIds: [lead.lead_id], clientName: lead.client_name, reschedule: false });
+      return false;
     },
     [leadActor, showToast]
   );
@@ -976,45 +940,71 @@ function LeadsContent() {
     }
   };
 
-  const handleConfirmSchedule = async (iso: string) => {
-    const dialog = scheduleDialog;
+  /** Подтверждение окна смены статуса: новый статус (или перенос даты), дата и комментарий */
+  const handleConfirmStatus = async ({ date, comment }: LeadStatusDialogResult) => {
+    const dialog = statusDialog;
     if (!dialog) return;
-    const field = dialog.status === 'Встреча' ? 'meeting_at' : 'next_contact_at';
+    const status = dialog.status as LeadStatus;
+    const field = statusDateField(status);
+    const extra = {
+      ...(field && date ? { [field]: date } : {}),
+      ...(comment ? { comment } : {}),
+    };
     try {
-      if (dialog.leadIds.length === 1) {
-        await api.leads.updateStatus(dialog.leadIds[0], dialog.status, { [field]: iso });
+      let commentSaved: boolean | null = null;
+      const single = dialog.leadIds.length === 1;
+      if (single) {
+        const leadId = dialog.leadIds[0];
+        const res = await api.leads.updateStatus(leadId, status, extra);
+        const { id: _id, comment_saved, ...row } = (res || {}) as Record<string, any>;
+        commentSaved = comment_saved ?? null;
+        if (commentSaved && typeof row.comment === 'string') latestCommentRef.current[leadId] = row.comment;
+        // Строка и открытая карточка получают новый статус, дату и последний комментарий
+        const patch = (item: LeadItem): LeadItem => ({ ...item, status, cancel_reason: null, cancelled_at: null, ...row });
+        setLeads((prev) => prev.map((item) => (item.lead_id === leadId ? patch(item) : item)));
+        setModalState((prev) =>
+          prev.selectedLead?.lead_id === leadId ? { ...prev, selectedLead: patch(prev.selectedLead) } : prev
+        );
       } else {
-        await api.leads.batch({ lead_ids: dialog.leadIds, action: 'change_status', status: dialog.status, [field]: iso });
+        const res = await api.leads.batch({ lead_ids: dialog.leadIds, action: 'change_status', status, ...extra });
+        commentSaved = res?.comment_saved ?? null;
       }
-      const verb = dialog.reschedule ? 'перенесен' : dialog.status === 'Встреча' ? 'назначена' : 'запланирован';
-      showToast(
-        dialog.status === 'Встреча' ? `Встреча ${dialog.reschedule ? 'перенесена' : verb}` : `Звонок ${verb}`,
-        'success'
-      );
+
+      const done = dialog.reschedule
+        ? status === 'Встреча'
+          ? 'Встреча перенесена'
+          : 'Звонок перенесен'
+        : status === 'Встреча'
+        ? 'Встреча назначена'
+        : status === 'Перезвонить'
+        ? 'Звонок запланирован'
+        : single
+        ? `Статус изменен на «${status}»`
+        : `Статус «${status}» — лидов: ${dialog.leadIds.length}`;
+      if (commentSaved === false) {
+        showToast(`${done}, но комментарий не сохранился — добавьте его в «Комментарии»`, 'error');
+      } else {
+        showToast(commentSaved ? `${done}, комментарий сохранен` : done, 'success');
+      }
       dialog.onDone?.();
-      setScheduleDialog(null);
-      // Открытая карточка лида получает новый статус и дату
-      setModalState((prev) =>
-        prev.selectedLead && dialog.leadIds.includes(prev.selectedLead.lead_id)
-          ? { ...prev, selectedLead: { ...prev.selectedLead, status: dialog.status as LeadStatus, [field]: iso } }
-          : prev
-      );
-      await fetchInitialData();
+      setStatusDialog(null);
+      if (single) getLeadsStats().then(setStats);
+      else await fetchInitialData();
     } catch (err: any) {
-      showToast(err.message || 'Не удалось сохранить дату', 'error');
+      showToast(err.message || 'Не удалось сменить статус', 'error');
     }
   };
 
   /** Перенос даты встречи или звонка без смены статуса */
   const openReschedule = React.useCallback(
     (lead: LeadItem) => {
-      const status = lead.status as ScheduleStatus;
+      const status = lead.status;
       const check = canRescheduleLead(leadActor, lead);
       if (!check.ok) {
         showToast(check.reason, 'error');
         return;
       }
-      setScheduleDialog({
+      setStatusDialog({
         status,
         leadIds: [lead.lead_id],
         clientName: lead.client_name,
@@ -1347,7 +1337,7 @@ function LeadsContent() {
     waTarget !== null ||
     commentsTarget !== null ||
     cancelDialog.isOpen ||
-    scheduleDialog !== null ||
+    statusDialog !== null ||
     leadToDelete !== null;
   // Имя для подстановки {менеджер} в скрипты (заглушка профиля — не имя)
   const scriptManagerName = userName && userName !== 'Сотрудник CRM' ? userName : null;
@@ -1616,8 +1606,8 @@ function LeadsContent() {
           level={2}
           description={
             user.can('leads.rollback')
-              ? 'Вернуть лид из статуса «Отмена» может сотрудник с правом отката статуса.'
-              : 'После отмены вернуть лид в работу сможет только сотрудник с правом отката статуса.'
+              ? 'Причина сохранится в истории комментариев лида. Вернуть лид из статуса «Отмена» может сотрудник с правом отката статуса.'
+              : 'Причина сохранится в истории комментариев лида. После отмены вернуть лид в работу сможет только сотрудник с правом отката статуса.'
           }
         >
           <CancelReasonPicker
@@ -1627,8 +1617,8 @@ function LeadsContent() {
           />
         </ConfirmDialog>
 
-        {/* 6б. Дата встречи / следующего контакта и перенос даты */}
-        <LeadScheduleDialog state={scheduleDialog} onClose={() => setScheduleDialog(null)} onConfirm={handleConfirmSchedule} />
+        {/* 6б. Смена статуса с комментарием, дата встречи / следующего контакта и перенос даты */}
+        <LeadStatusDialog state={statusDialog} onClose={() => setStatusDialog(null)} onConfirm={handleConfirmStatus} />
 
         {/* 7. Модальное окно ручного связывания Лид -> Продавец */}
         {mappingModal.isOpen && (

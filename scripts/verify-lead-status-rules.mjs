@@ -27,6 +27,8 @@ import {
 import { hasPermission, legacyPermissionsForRole } from '../lib/auth/permissions.ts';
 import { CANCEL_REASONS, buildCancelReason, cancelReasonLabel } from '../lib/leads/cancel-reasons.ts';
 import { allowedTaskTransitions, canAssignTask, canDeleteTask, canEditTaskFields, canManageTasks } from '../lib/tasks/rules.ts';
+import { STATUS_NOTE_MAX_LENGTH, STATUS_QUICK_NOTES, appendQuickNote, buildStatusComment } from '../lib/leads/status-comment.ts';
+import { readFileSync } from 'node:fs';
 
 const ME = 'user-me';
 const OTHER = 'user-other';
@@ -200,5 +202,65 @@ assert.equal(canEditTaskFields(actor('consultant'), task('Открыт', { creat
 assert.equal(canDeleteTask(actor('consultant'), task('Открыт', { created_by: ME })), true);
 assert.equal(canDeleteTask(actor('consultant'), task('Открыт')), false);
 assert.equal(canDeleteTask(actor('admin'), task('Открыт')), true);
+
+// --- Комментарий при смене статуса: запись в историю комментариев лида (lib/leads/status-comment.ts) ---
+assert.equal(buildStatusComment({ status: 'Нет ответа', comment: '  Не берет трубку ' }), 'Статус «Нет ответа»: Не берет трубку');
+assert.equal(buildStatusComment({ status: 'Обработан', comment: '' }), null, 'без комментария истории нет');
+assert.equal(buildStatusComment({ status: 'Встреча', comment: '   ', date: '2026-11-30T10:00:00Z' }), null);
+// Дата — по Бишкеку (UTC+6), без секунд
+assert.equal(
+  buildStatusComment({ status: 'Встреча', comment: 'Адрес: Ала-Арча, 5 этаж', date: '2026-11-30T10:00:00Z' }),
+  'Статус «Встреча» (30.11.2026 - 16:00): Адрес: Ала-Арча, 5 этаж'
+);
+assert.equal(
+  buildStatusComment({ status: 'Перезвонить', comment: 'Думает', date: '2026-12-02T04:00:00.000Z' }),
+  'Статус «Перезвонить» (02.12.2026 - 10:00): Думает'
+);
+assert.equal(
+  buildStatusComment({ status: 'Встреча', comment: 'Клиент попросил', date: '2026-12-01T04:00:00Z', reschedule: true }),
+  'Встреча перенесена на 01.12.2026 - 10:00: Клиент попросил'
+);
+assert.equal(
+  buildStatusComment({ status: 'Перезвонить', comment: 'Занят', date: '2026-12-01T04:00:00Z', reschedule: true }),
+  'Звонок перенесен на 01.12.2026 - 10:00: Занят'
+);
+assert.equal(buildStatusComment({ status: 'Перезвонить', date: '2026-12-01T04:00:00Z', reschedule: true }), null);
+assert.equal(buildStatusComment({ status: 'Встреча', comment: 'x', date: 'мусор' }), 'Статус «Встреча»: x', 'кривая дата не выводится');
+// Отмена записывается всегда — причина из окна отмены
+const expensive = buildCancelReason('too_expensive', 'сравнивает с 1С');
+assert.ok(expensive.ok);
+assert.equal(
+  buildStatusComment({ status: 'Отмена', cancelReason: expensive.text }),
+  `Статус «Отмена». Причина — ${expensive.text}`
+);
+assert.equal(buildStatusComment({ status: 'Отмена' }), 'Статус «Отмена»');
+assert.equal(buildStatusComment({ status: 'Отмена', cancelReason: 'Дорого', comment: 'Дорого' }), 'Статус «Отмена». Причина — Дорого');
+assert.equal(
+  buildStatusComment({ status: 'Отмена', cancelReason: 'Дорого', comment: 'Вернуться весной' }),
+  'Статус «Отмена». Причина — Дорого. Вернуться весной'
+);
+// Вся запись помещается в лимит истории (4000)
+const longNote = 'а'.repeat(STATUS_NOTE_MAX_LENGTH);
+assert.ok(buildStatusComment({ status: 'Перезвонить', comment: longNote, date: '2026-12-01T04:00:00Z' }).length <= 4000);
+// Быстрые фразы добавляются через точку и не повторяются
+assert.equal(appendQuickNote('', 'Думает'), 'Думает');
+assert.equal(appendQuickNote('Думает', 'Обсудит с партнером'), 'Думает. Обсудит с партнером');
+assert.equal(appendQuickNote('Звонил дважды. ', 'Написал в WhatsApp'), 'Звонил дважды. Написал в WhatsApp');
+assert.equal(appendQuickNote('Думает.', 'Думает'), 'Думает.', 'повтор не добавляется');
+for (const [status, notes] of Object.entries(STATUS_QUICK_NOTES)) {
+  assert.ok(LEAD_STATUSES.includes(status), `фразы для неизвестного статуса «${status}»`);
+  assert.ok(status !== 'Отмена' && status !== 'Подписан', `у «${status}» свое окно`);
+  assert.ok(notes.length > 0);
+}
+// Маршруты сохраняют комментарий, страница лидов открывает окно смены статуса
+const statusRoute = readFileSync(new URL('../app/api/v1/leads/[id]/status/route.ts', import.meta.url), 'utf8');
+assert.match(statusRoute, /buildStatusComment\(/);
+assert.match(statusRoute, /addLeadComment\(/);
+const batchRoute = readFileSync(new URL('../app/api/v1/leads/batch/route.ts', import.meta.url), 'utf8');
+assert.match(batchRoute, /buildStatusComment\(/);
+assert.match(batchRoute, /addLeadCommentToMany\(/);
+const leadsPage = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
+assert.match(leadsPage, /<LeadStatusDialog /);
+assert.ok(!/api\.leads\.updateStatus\(lead\.lead_id, newStatus\)/.test(leadsPage), 'смена статуса без окна комментария');
 
 console.log('verify-lead-status-rules: все проверки пройдены');

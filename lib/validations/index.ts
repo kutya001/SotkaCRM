@@ -9,6 +9,7 @@ import {
   splitFullNumber,
   toFullDigits,
 } from '@/lib/utils/phone';
+import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 
 export const PG_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -172,6 +173,8 @@ export const LeadsBatchActionSchema = z.object({
   cancel_reason_code: z.string().optional().nullable(),
   meeting_at: z.string().optional().nullable(),
   next_contact_at: z.string().optional().nullable(),
+  /** Комментарий к смене статуса — одна запись истории у каждого измененного лида */
+  comment: z.string().max(STATUS_NOTE_MAX_LENGTH, `Комментарий не длиннее ${STATUS_NOTE_MAX_LENGTH} символов`).optional().nullable(),
   assigned_to: z.string().regex(PG_UUID_REGEX, 'Некорректный идентификатор сотрудника').nullable().optional(),
   payload: z.any().optional(),
 }).refine((data) => (data.ids && data.ids.length > 0) || (data.lead_ids && data.lead_ids.length > 0), {

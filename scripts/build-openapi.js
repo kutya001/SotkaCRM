@@ -622,10 +622,11 @@ const openapi = {
       get: {
         tags: ["Leads"],
         summary: "Скрипты продаж и тарифы платформы",
-        description: "Скрипты в порядке диалога. Подстановки в тексте: {имя} — имя клиента, {менеджер} — имя сотрудника. Поля в квадратных скобках заполняются перед отправкой; тип поля задает форму выбора: [дата:Подпись], [время:Подпись], [интервал:Подпись], [дата-время:Подпись], [выбор:Подпись|вариант|вариант], [Подпись] — текст (lib/sales/fields.ts).",
+        description: "Шаблоны с правками администратора (миграция 053): стандартные строятся из итоговых тарифов, правки и свои шаблоны — из sales_scripts, тарифы — из sales_tariffs поверх значений по умолчанию. Право leads.scripts. Скрипты в порядке диалога. Подстановки в тексте: {имя} — имя клиента, {менеджер} — имя сотрудника. Поля в квадратных скобках заполняются перед отправкой; тип поля задает форму выбора: [дата:Подпись], [время:Подпись], [интервал:Подпись], [дата-время:Подпись], [выбор:Подпись|вариант|вариант], [Подпись] — текст (lib/sales/fields.ts).",
         parameters: [
           { name: "stage", in: "query", required: false, schema: { type: "string", enum: ["Все", "Открыт", "Обработан", "Назначен", "Подписан"] } },
-          { name: "category", in: "query", required: false, schema: { type: "string", enum: ["Знакомство", "О платформе", "Тарифы", "Квалификация", "Возражения", "Встреча", "Оплата и запуск"] } }
+          { name: "category", in: "query", required: false, schema: { type: "string", enum: ["Знакомство", "О платформе", "Тарифы", "Квалификация", "Возражения", "Встреча", "Оплата и запуск"] } },
+          { name: "include_hidden", in: "query", required: false, schema: { type: "string", enum: ["1"] }, description: "Со скрытыми шаблонами — только при праве leads.scripts_manage" }
         ],
         responses: {
           200: {
@@ -645,7 +646,10 @@ const openapi = {
                           stage: { type: "string" },
                           title: { type: "string" },
                           text: { type: "string" },
-                          tags: { type: "array", items: { type: "string" } }
+                          tags: { type: "array", items: { type: "string" } },
+                          source: { type: "string", enum: ["default", "edited", "custom"], description: "Стандартный, измененный администратором или свой" },
+                          is_active: { type: "boolean" },
+                          updated_at: { type: "string", format: "date-time", nullable: true }
                         }
                       }
                     },
@@ -662,17 +666,104 @@ const openapi = {
                           periodDays: { type: "integer" },
                           points: { type: "integer" },
                           employees: { type: "integer" },
+                          messages: { type: "integer", nullable: true, description: "Лимит отправки сообщений в месяц" },
                           modules: { type: "array", items: { type: "string" } },
-                          features: { type: "array", items: { type: "string" } }
+                          features: { type: "array", items: { type: "string" } },
+                          edited: { type: "boolean" }
                         }
                       }
-                    }
+                    },
+                    storage_ready: { type: "boolean", description: "false — миграция 053 не применена, правки недоступны" },
+                    can_manage: { type: "boolean", description: "Есть право leads.scripts_manage" }
                   }
                 }
               }
             }
           }
         }
+      },
+      post: {
+        tags: ["Leads"],
+        summary: "Новый свой шаблон скрипта",
+        description: "Право leads.scripts_manage. Шаблон получает id «custom-…» и встает в конец раздела.",
+        requestBody: { required: true, content: { "application/json": { schema: {
+                      type: "object",
+                      required: ["category", "title", "body"],
+                      properties: {
+                        category: { type: "string", enum: ["Знакомство", "О платформе", "Тарифы", "Квалификация", "Возражения", "Встреча", "Оплата и запуск"] },
+                        stage: { type: "string", enum: ["Открыт", "Обработан", "Назначен", "Подписан"], default: "Открыт" },
+                        title: { type: "string", minLength: 2, maxLength: 200 },
+                        body: { type: "string", minLength: 5, maxLength: 4000, description: "Текст с подстановками {имя}, {менеджер} и полями [тип:Подпись]" },
+                        tags: { oneOf: [{ type: "array", items: { type: "string" } }, { type: "string", description: "Через запятую" }] },
+                        is_active: { type: "boolean", default: true, description: "false — шаблон скрыт от сотрудников" }
+                      }
+                    } } } },
+        responses: { 201: { description: "Создан: { id }" }, 503: { description: "Миграция 053 не применена" } }
+      }
+    },
+    "/api/v1/leads/scripts/{id}": {
+      patch: {
+        tags: ["Leads"],
+        summary: "Сохранить шаблон скрипта",
+        description: "Право leads.scripts_manage. Стандартный шаблон сохраняется правкой с тем же id, свой — по id.",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", pattern: "^[a-z0-9-]{2,80}$" } }],
+        requestBody: { required: true, content: { "application/json": { schema: {
+                      type: "object",
+                      required: ["category", "title", "body"],
+                      properties: {
+                        category: { type: "string", enum: ["Знакомство", "О платформе", "Тарифы", "Квалификация", "Возражения", "Встреча", "Оплата и запуск"] },
+                        stage: { type: "string", enum: ["Открыт", "Обработан", "Назначен", "Подписан"], default: "Открыт" },
+                        title: { type: "string", minLength: 2, maxLength: 200 },
+                        body: { type: "string", minLength: 5, maxLength: 4000, description: "Текст с подстановками {имя}, {менеджер} и полями [тип:Подпись]" },
+                        tags: { oneOf: [{ type: "array", items: { type: "string" } }, { type: "string", description: "Через запятую" }] },
+                        is_active: { type: "boolean", default: true, description: "false — шаблон скрыт от сотрудников" }
+                      }
+                    } } } },
+        responses: { 200: { description: "Сохранен" }, 404: { description: "Свой шаблон не найден" } }
+      },
+      delete: {
+        tags: ["Leads"],
+        summary: "Вернуть стандартный шаблон или удалить свой",
+        description: "Право leads.scripts_manage.",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Готово" } }
+      }
+    },
+    "/api/v1/leads/scripts/tariffs/{id}": {
+      put: {
+        tags: ["Leads"],
+        summary: "Параметры тарифа для скриптов и шпаргалки",
+        description: "Право leads.scripts_manage. Стандартные шаблоны о тарифах пересобираются из этих значений; измененные вручную остаются как есть.",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", enum: ["basic", "premium", "business"] } }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["name", "price", "period_days", "points", "employees"],
+                properties: {
+                  name: { type: "string", maxLength: 60 },
+                  price: { type: "number", minimum: 0 },
+                  period_days: { type: "integer", minimum: 1, maximum: 366 },
+                  points: { type: "integer", minimum: 1 },
+                  employees: { type: "integer", minimum: 1 },
+                  messages_per_month: { type: "integer", nullable: true, minimum: 0, description: "Лимит отправки сообщений в месяц; null — не упоминать" },
+                  modules: { type: "array", items: { type: "string" } },
+                  features: { type: "array", items: { type: "string" } }
+                }
+              }
+            }
+          }
+        },
+        responses: { 200: { description: "Сохранен" } }
+      },
+      delete: {
+        tags: ["Leads"],
+        summary: "Вернуть тариф к значениям по умолчанию",
+        description: "Право leads.scripts_manage.",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", enum: ["basic", "premium", "business"] } }],
+        responses: { 200: { description: "Готово" } }
       }
     },
 

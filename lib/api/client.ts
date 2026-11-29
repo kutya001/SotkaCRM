@@ -5,6 +5,30 @@
  */
 import type { LeadPlanOption } from '@/lib/leads/profile';
 import type { LeadStatusMatrix } from '@/lib/leads/matrix';
+import type { SalesCatalog } from '@/lib/sales/catalog';
+
+/** Каталог скриптов продаж с флагом права на редактирование */
+export type SalesCatalogDto = SalesCatalog & { can_manage: boolean };
+
+export interface SalesScriptPayload {
+  category: string;
+  stage: string;
+  title: string;
+  body: string;
+  tags: string[] | string;
+  is_active: boolean;
+}
+
+export interface SalesTariffPayload {
+  name: string;
+  price: number;
+  period_days: number;
+  points: number;
+  employees: number;
+  messages_per_month: number | null;
+  modules: string[];
+  features: string[];
+}
 
 export interface ApiResponse<T = any> {
   data?: T;
@@ -471,11 +495,44 @@ export const api = {
       invalidateNamespaces('leads', 'dashboard', 'analytics');
       return res;
     },
-    getScripts: (stage?: string, options?: { bypassCache?: boolean }) =>
-      request<any>(`/api/v1/leads/scripts${buildQuery({ stage })}`, {
+    /** Шаблоны скриптов продаж и тарифы с правками администратора; includeHidden — со скрытыми (для редактора) */
+    getScriptCatalog: (options?: { includeHidden?: boolean; bypassCache?: boolean }) =>
+      request<SalesCatalogDto>(`/api/v1/leads/scripts${buildQuery({ include_hidden: options?.includeHidden ? '1' : undefined })}`, {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
+    createScript: async (data: SalesScriptPayload) => {
+      const res = await request<{ id: string }>('/api/v1/leads/scripts', { method: 'POST', body: JSON.stringify(data) });
+      invalidateNamespaces('scripts');
+      return res;
+    },
+    saveScript: async (id: string, data: SalesScriptPayload) => {
+      const res = await request<{ id: string }>(`/api/v1/leads/scripts/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      });
+      invalidateNamespaces('scripts');
+      return res;
+    },
+    /** Вернуть стандартный шаблон к исходному тексту или удалить свой */
+    resetScript: async (id: string) => {
+      const res = await request<{ id: string }>(`/api/v1/leads/scripts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      invalidateNamespaces('scripts');
+      return res;
+    },
+    saveScriptTariff: async (id: string, data: SalesTariffPayload) => {
+      const res = await request<{ id: string }>(`/api/v1/leads/scripts/tariffs/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      });
+      invalidateNamespaces('scripts');
+      return res;
+    },
+    resetScriptTariff: async (id: string) => {
+      const res = await request<{ id: string }>(`/api/v1/leads/scripts/tariffs/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      invalidateNamespaces('scripts');
+      return res;
+    },
     getWhatsAppLink: (id: string) =>
       request<{ phone: string; client_name: string; direct_url: string }>(
         `/api/v1/leads/${encodeURIComponent(id)}/whatsapp`,

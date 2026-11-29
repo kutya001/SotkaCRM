@@ -55,6 +55,7 @@ export const PERMISSION_MODULES: PermissionModule[] = [
       { key: 'leads.delete', label: 'Удалять лиды' },
       { key: 'leads.bulk', label: 'Массовые действия', hint: 'Выбор строк: смена статуса, назначение, удаление' },
       { key: 'leads.scripts', label: 'Открывать скрипты продаж' },
+      { key: 'leads.scripts_manage', label: 'Редактировать шаблоны скриптов и тарифы', hint: 'Тексты скриптов продаж и окна WhatsApp, свои шаблоны, параметры тарифов в шпаргалке' },
     ],
   },
   {

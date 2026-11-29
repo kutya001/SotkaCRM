@@ -28,6 +28,7 @@ import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
+import { type LeadPlanOption, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
 import {
   LEAD_STATUSES,
   LINK_ONLY_STATUS,
@@ -97,6 +98,7 @@ import {
   CalendarClock,
   PhoneCall,
   BellRing,
+  MapPin,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/components/auth/AuthProvider';
@@ -136,6 +138,11 @@ function LeadsContent() {
     (status: string) => statusSchemaReady || !(['Нет ответа', 'Встреча', 'Перезвонить'] as string[]).includes(status),
     [statusSchemaReady]
   );
+
+  // Анкета лида (052): точка, владелец, адрес, желаемый тариф; до миграции поля скрыты
+  const [profileSchemaReady, setProfileSchemaReady] = React.useState(true);
+  const [planOptions, setPlanOptions] = React.useState<LeadPlanOption[]>([]);
+  const planById = React.useMemo(() => new Map(planOptions.map((p) => [p.plan_id, p])), [planOptions]);
 
   // Список консультантов для назначения
   const [consultants, setConsultants] = React.useState<
@@ -278,10 +285,12 @@ function LeadsContent() {
     const bypassCache = Boolean(opts?.bypassCache);
     setIsLoading(true);
     try {
-      const [leadsRes, statsRes, consultantsRes] = await Promise.all([
+      const [leadsRes, statsRes, consultantsRes, plansRes] = await Promise.all([
         api.leads.getAll({ page: 1, limit: 100, bypassCache }),
         getLeadsStats(),
         getConsultantsList(),
+        // Справочник тарифов нужен только для поля «Желаемый тариф» — его ошибка не ломает реестр
+        api.leads.getPlanOptions().catch(() => ({ items: [] as LeadPlanOption[] })),
       ]);
 
       // Весь реестр загружается постранично: вкладки и фильтры работают на клиенте
@@ -295,6 +304,8 @@ function LeadsContent() {
 
       setLeads(items);
       setStatusSchemaReady(leadsRes.status_schema_ready !== false);
+      setProfileSchemaReady(leadsRes.profile_schema_ready !== false);
+      setPlanOptions(plansRes.items || []);
       setTotalCount(total);
       setStats(statsRes);
       setConsultants(consultantsRes);
@@ -335,6 +346,14 @@ function LeadsContent() {
     }
     return consultants[0]?.user_id || '';
   }, [canAssignLeads, currentUserId, consultants]);
+
+  // Фильтры из ссылки (?status=…&assigned=<id|unassigned>) — переход из сводки «Лиды по сотрудникам» на главной
+  React.useEffect(() => {
+    const status = searchParams.get('status');
+    const assigned = searchParams.get('assigned');
+    if (status) setFilterStatus(status);
+    if (assigned) setFilterConsultant(assigned);
+  }, [searchParams]);
 
   // Автоматическое открытие формы создания при переходе по ?action=create (кнопка FAB)
   React.useEffect(() => {
@@ -399,6 +418,12 @@ function LeadsContent() {
             <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
               {row.client_name}
             </p>
+            {row.point_name && (
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 truncate">
+                <Store className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={1.75} />
+                <span className="truncate">{row.point_name}</span>
+              </p>
+            )}
             {row.instagram && (
               <p className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
                 <Instagram className="w-3 h-3 text-pink-500 flex-shrink-0" strokeWidth={1.75} />
@@ -421,7 +446,7 @@ function LeadsContent() {
           const others = duplicateCount(row);
           return (
             <span className="inline-flex items-center gap-1.5 min-w-0">
-              <span className="font-mono text-zinc-800 dark:text-zinc-200 truncate">{formatPhoneDisplay(row.phone, row.country_code)}</span>
+              <span className="tabular-nums text-zinc-800 dark:text-zinc-200 truncate">{formatPhoneDisplay(row.phone, row.country_code)}</span>
               <OperatorBadge phone={row.phone} countryCode={row.country_code} />
               {others > 0 && (
                 <span
@@ -522,6 +547,59 @@ function LeadsContent() {
           );
         },
       },
+      // Анкета лида (052): после миграции
+      ...(profileSchemaReady
+        ? ([
+            {
+              key: 'preferred_plan_id',
+              label: 'Желаемый тариф',
+              width: 170,
+              minWidth: 140,
+              sortable: false,
+              filterable: true,
+              filterType: 'select',
+              filterOptions: [
+                { value: '', label: '— Не выбран —' },
+                ...planOptions.map((p) => ({ value: p.plan_id, label: p.plan_name })),
+              ],
+              renderCell: (row) => {
+                const plan = row.preferred_plan_id ? planById.get(row.preferred_plan_id) : null;
+                if (!row.preferred_plan_id) return <span className="text-zinc-400">—</span>;
+                return (
+                  <span className="inline-flex flex-col min-w-0">
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">{plan?.plan_name || row.preferred_plan_id}</span>
+                    {plan && <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums truncate">{planPriceLabel(plan)}</span>}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'owner_name',
+              label: 'Владелец',
+              width: 160,
+              minWidth: 120,
+              sortable: true,
+              filterable: true,
+            },
+            {
+              key: 'address',
+              label: 'Адрес',
+              width: 220,
+              minWidth: 150,
+              sortable: true,
+              filterable: true,
+              renderCell: (row) =>
+                row.address ? (
+                  <span className="inline-flex items-center gap-1 min-w-0" title={row.address}>
+                    <MapPin className="w-3 h-3 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+                    <span className="truncate">{row.address}</span>
+                  </span>
+                ) : (
+                  <span className="text-zinc-400">—</span>
+                ),
+            },
+          ] as ColumnDef<LeadItem>[])
+        : []),
       {
         key: 'created_at',
         label: 'Поступил',
@@ -531,7 +609,7 @@ function LeadsContent() {
         sortable: true,
         filterable: true,
         renderCell: (row) => (
-          <span className="text-zinc-500 dark:text-zinc-400 font-mono text-[11px]">
+          <span className="text-zinc-500 dark:text-zinc-400 tabular-nums">
             <FormattedDate date={row.created_at} type="dateTime" />
           </span>
         ),
@@ -550,7 +628,7 @@ function LeadsContent() {
         ),
       },
     ],
-    [canAssignLeads, consultants, fetchInitialData, showToast, duplicateCount]
+    [canAssignLeads, consultants, fetchInitialData, showToast, duplicateCount, profileSchemaReady, planOptions, planById]
   );
 
   // Конфигурация полей EntityModal (мемоизирована для предотвращения сброса формы при ререндере)
@@ -571,10 +649,57 @@ function LeadsContent() {
       },
       {
         name: 'client_name',
-        label: 'Имя клиента или название точки',
+        label: profileSchemaReady ? 'Имя клиента' : 'Имя клиента или название точки',
         required: true,
         immutable: !canEditFullLead,
-        placeholder: 'Например: Айбек (Магазин Береке)',
+        placeholder: profileSchemaReady ? 'Например: Айбек' : 'Например: Айбек (Магазин Береке)',
+      },
+      // Анкета лида (052): до миграции поля скрыты
+      {
+        name: 'point_name',
+        label: 'Название точки',
+        immutable: !canEditFullLead,
+        hidden: () => !profileSchemaReady,
+        placeholder: 'Например: Магазин «Береке»',
+      },
+      {
+        name: 'owner_name',
+        label: 'Имя владельца',
+        immutable: !canEditFullLead,
+        hidden: () => !profileSchemaReady,
+        placeholder: 'Если владелец — не тот, с кем общаетесь',
+      },
+      {
+        name: 'address',
+        label: 'Адрес',
+        immutable: !canEditFullLead,
+        hidden: () => !profileSchemaReady,
+        placeholder: 'Город, улица, дом, ориентир',
+      },
+      {
+        name: 'preferred_plan_id',
+        label: 'Желаемый тариф',
+        type: 'select',
+        immutable: !canEditFullLead,
+        disabled: !canEditFullLead,
+        hidden: () => !profileSchemaReady,
+        helperText: 'Предварительно — какой тариф интересует клиента. Тарифы — из справочника «Тарифы»',
+        options: [
+          { value: '', label: '— Не выбран —' },
+          ...planSelectOptions(planOptions, null).map((p) => ({ value: p.plan_id, label: planOptionLabel(p) })),
+          // Выбранный ранее тариф, который больше не действует, остается в списке
+          ...planOptions
+            .filter((p) => !p.is_active)
+            .map((p) => ({ value: p.plan_id, label: planOptionLabel(p) })),
+        ],
+        renderCustomView: (_val, lead) => {
+          const plan = lead.preferred_plan_id ? planById.get(lead.preferred_plan_id) : null;
+          return lead.preferred_plan_id ? (
+            <span>{plan ? planOptionLabel(plan) : lead.preferred_plan_id}</span>
+          ) : (
+            <span className="text-zinc-400">— Не выбран —</span>
+          );
+        },
       },
       {
         name: 'phone',
@@ -687,7 +812,7 @@ function LeadsContent() {
         hidden: (lead) => !isCancelStatus(lead.status),
       },
     ],
-    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canViewAllLeads, modalState.mode, openComments]
+    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById]
   );
 
   // Права на редактирование полей текущего лида в EntityModal (единые правила по правам роли)
@@ -850,6 +975,14 @@ function LeadsContent() {
   );
 
   // Обработчики формы EntityModal (статус через форму не меняется — только панель быстрых действий)
+  /** Анкета лида для сохранения: пустые поля — null (сервер очистит) */
+  const leadProfilePayload = (lead: Partial<LeadItem>) => ({
+    point_name: lead.point_name?.trim() || null,
+    owner_name: lead.owner_name?.trim() || null,
+    address: lead.address?.trim() || null,
+    preferred_plan_id: lead.preferred_plan_id || null,
+  });
+
   const handleSaveLead = async (updated: LeadItem) => {
     try {
       // Только поля, которые роль может менять: иначе сервер отклоняет все сохранение (403)
@@ -860,6 +993,7 @@ function LeadsContent() {
               phone: updated.phone,
               country_code: updated.country_code,
               instagram: updated.instagram,
+              ...(profileSchemaReady ? leadProfilePayload(updated) : {}),
             }
           : {}),
         ...(canAssignLeads ? { assigned_to: updated.assigned_to || null } : {}),
@@ -890,6 +1024,7 @@ function LeadsContent() {
         instagram: newLeadData.instagram || undefined,
         comment: newLeadData.comment || undefined,
         assigned_to: assignedConsultant,
+        ...(profileSchemaReady ? leadProfilePayload(newLeadData) : {}),
       });
       await fetchInitialData();
     } catch (err: any) {
@@ -1186,8 +1321,14 @@ function LeadsContent() {
           <div className="min-w-0 space-y-2 pr-4">
             <div className="min-w-0">
               <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{name || phone}</div>
+              {row.point_name && (
+                <div className="mt-0.5 flex items-center gap-1 min-w-0 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <Store className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={1.75} />
+                  <span className="truncate">{row.point_name}</span>
+                </div>
+              )}
               {name && (
-                <div className="mt-0.5 flex items-center gap-1.5 min-w-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                <div className="mt-0.5 flex items-center gap-1.5 min-w-0 tabular-nums text-[11px] text-zinc-500 dark:text-zinc-400">
                   <span className="truncate">{phone}</span>
                   <OperatorBadge phone={row.phone} countryCode={row.country_code} />
                 </div>

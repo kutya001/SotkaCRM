@@ -13,6 +13,9 @@ import {
 import { countPhoneKeys, leadPhoneKey } from '../lib/leads/duplicates.ts';
 import { LEAD_STATUSES } from '../lib/leads/status-rules.ts';
 import { missingColumnName, missingEnumValue, schemaMismatchMessage } from '../lib/supabase/missing.ts';
+import { buildLeadStatusMatrix, leadMatrixHref, UNASSIGNED_LABEL, REMOVED_EMPLOYEE_LABEL } from '../lib/leads/matrix.ts';
+import { LEAD_PROFILE_FIELDS, isLeadProfileColumn, planOptionLabel, planPriceLabel, planSelectOptions } from '../lib/leads/profile.ts';
+import { readFileSync } from 'node:fs';
 
 // Каждому статусу — свой счетчик
 for (const s of LEAD_STATUSES) assert.ok(STATUS_COUNT_KEY[s], `нет счетчика для «${s}»`);
@@ -75,5 +78,85 @@ assert.equal(missingColumnName({ code: '23505', message: 'duplicate key value vi
 assert.equal(missingEnumValue({ code: '22P02', message: 'invalid input value for enum lead_status: "Перезвонить"' }), 'Перезвонить');
 assert.match(schemaMismatchMessage(cacheErr), /нет колонки «next_contact_at».*миграции/);
 assert.equal(schemaMismatchMessage({ message: 'other' }), null);
+
+// --- Сводка «сотрудник × статус» на главной (lib/leads/matrix.ts) -------------------------
+{
+  const employees = [
+    { user_id: 'u1', full_name: 'Айбек', color: '#f00', is_active: true },
+    { user_id: 'u2', full_name: 'Нурлан', is_active: true },
+    { user_id: 'u3', full_name: 'Ушедший', is_active: false },
+    { user_id: 'u4', full_name: 'Бакыт', is_active: true },
+  ];
+  const m = buildLeadStatusMatrix(
+    [
+      { assigned_to: 'u1', status: 'Открыт' },
+      { assigned_to: 'u1', status: 'Встреча' },
+      { assigned_to: 'u1', status: 'Подписан' },
+      { assigned_to: 'u2', status: 'Отмена' },
+      { assigned_to: 'u3', status: 'Перезвонить' },
+      { assigned_to: 'gone', status: 'Открыт' },
+      { assigned_to: null, status: 'Открыт' },
+      { assigned_to: null, status: 'Нет ответа' },
+    ],
+    employees
+  );
+  assert.deepEqual(m.statuses, [...LEAD_STATUSES]);
+  assert.equal(m.total, 8);
+  assert.equal(m.in_work, 6, 'в работе — без «Подписан» и «Отмена»');
+  assert.equal(m.totals['Открыт'], 3);
+  const byName = Object.fromEntries(m.rows.map((r) => [r.full_name, r]));
+  assert.equal(byName['Айбек'].total, 3);
+  assert.equal(byName['Айбек'].in_work, 2);
+  assert.equal(byName['Айбек'].counts['Встреча'], 1);
+  assert.equal(byName['Нурлан'].in_work, 0);
+  assert.ok(byName['Ушедший'], 'отключенный с лидами остается');
+  assert.equal(byName['Ушедший'].is_active, false);
+  assert.ok(byName[REMOVED_EMPLOYEE_LABEL], 'лиды удаленного сотрудника не теряются');
+  assert.ok(byName['Бакыт'] && byName['Бакыт'].total === 0, 'действующий без лидов — строка с нулями');
+  assert.equal(m.rows[0].full_name, 'Айбек', 'сначала — у кого больше лидов');
+  assert.equal(m.rows.at(-1).full_name, UNASSIGNED_LABEL, '«Без ответственного» — последней');
+  assert.equal(m.rows.at(-1).user_id, null);
+  // Сумма по строкам совпадает с итогами
+  for (const s of LEAD_STATUSES) assert.equal(m.rows.reduce((n, r) => n + r.counts[s], 0), m.totals[s], s);
+  // Отключенный без лидов не показывается, «Без ответственного» без лидов — тоже
+  const m2 = buildLeadStatusMatrix([{ assigned_to: 'u1', status: 'Открыт' }], employees);
+  assert.ok(!m2.rows.some((r) => r.full_name === 'Ушедший' || r.user_id === null));
+  assert.equal(leadMatrixHref('u1', 'Нет ответа'), '/leads?status=%D0%9D%D0%B5%D1%82+%D0%BE%D1%82%D0%B2%D0%B5%D1%82%D0%B0&assigned=u1');
+  assert.equal(leadMatrixHref(null), '/leads?assigned=unassigned');
+}
+
+// --- Анкета лида: точка, владелец, адрес, желаемый тариф (lib/leads/profile.ts, 052) -------
+{
+  assert.deepEqual([...LEAD_PROFILE_FIELDS], ['point_name', 'owner_name', 'address', 'preferred_plan_id']);
+  assert.equal(isLeadProfileColumn('preferred_plan_id'), true);
+  assert.equal(isLeadProfileColumn('meeting_at'), false);
+  assert.equal(isLeadProfileColumn(null), false);
+  assert.equal(planPriceLabel({ price: 1499, billing_period: 'Месяц' }), '1 499 сом в месяц');
+  assert.equal(planPriceLabel({ price: '4999.00', billing_period: 'Год' }), '4 999 сом в год');
+  const plans = [
+    { plan_id: 'PLN-BIZ', plan_name: 'Бизнес', price: 4999, billing_period: 'Месяц', is_active: true },
+    { plan_id: 'PLN-OLD', plan_name: 'Старый', price: 999, billing_period: 'Месяц', is_active: false },
+    { plan_id: 'PLN-BASE', plan_name: 'Базовый', price: 1499, billing_period: 'Месяц', is_active: true },
+  ];
+  assert.deepEqual(planSelectOptions(plans).map((p) => p.plan_id), ['PLN-BASE', 'PLN-BIZ'], 'действующие по цене');
+  assert.deepEqual(planSelectOptions(plans, 'PLN-OLD').map((p) => p.plan_id), ['PLN-OLD', 'PLN-BASE', 'PLN-BIZ']);
+  assert.equal(planOptionLabel(plans[1]), 'Старый — 999 сом в месяц (не действует)');
+  // Миграция 052: колонки, ссылка на справочник тарифов и сброс кэша схемы
+  const migration = readFileSync(new URL('../supabase/migrations/052_lead_point_owner_address_plan.sql', import.meta.url), 'utf8');
+  for (const f of LEAD_PROFILE_FIELDS) assert.match(migration, new RegExp(`ADD COLUMN IF NOT EXISTS ${f} `));
+  assert.match(migration, /REFERENCES public\.plans\(plan_id\)/);
+  assert.match(migration, /NOTIFY pgrst, 'reload schema'/);
+  // Список лидов до миграции 052 повторяет запрос без анкеты
+  const listRoute = readFileSync(new URL('../app/api/v1/leads/route.ts', import.meta.url), 'utf8');
+  assert.match(listRoute, /isLeadProfileColumn\(missingColumnName\(error\)\)/);
+  assert.match(listRoute, /profile_schema_ready/);
+}
+
+// --- Быстрые даты встречи и звонка: завтра 12:00 (по умолчанию), 15:00, 16:00, 18:00 --------
+{
+  const dialog = readFileSync(new URL('../components/leads/LeadStatusDialog.tsx', import.meta.url), 'utf8');
+  assert.match(dialog, /LEAD_DATE_PRESET_HOURS = \[12, 15, 16, 18\]/);
+  assert.match(dialog, /at\(1, LEAD_DATE_PRESET_HOURS\[0\]\)/, 'по умолчанию — завтра в 12:00');
+}
 
 console.log('verify-lead-funnel: OK');

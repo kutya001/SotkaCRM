@@ -48,6 +48,11 @@ export interface LeadItem {
   meeting_at?: string | null;
   /** Дата следующего контакта — статус «Перезвонить» (051) */
   next_contact_at?: string | null;
+  /** Анкета лида (052): название точки, владелец, адрес, желаемый тариф из справочника plans */
+  point_name?: string | null;
+  owner_name?: string | null;
+  address?: string | null;
+  preferred_plan_id?: string | null;
   assigned_user?: {
     user_id: string;
     full_name: string;

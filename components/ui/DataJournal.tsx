@@ -676,17 +676,17 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
         }
       }}
       title={rowTone?.label}
-      className={`group transition-colors ${
+      className={`group transition-colors ${TABLE_ROW_GRID} ${
         isSelected
-          ? 'bg-blue-500/10 dark:bg-blue-500/15 hover:bg-blue-500/15 dark:hover:bg-blue-500/20'
+          ? 'bg-blue-50 hover:bg-blue-100 dark:bg-[#172036] dark:hover:bg-[#1c2843]'
           : rowTone
-          ? 'bg-amber-500/[0.07] hover:bg-amber-500/15 shadow-[inset_3px_0_0_0_rgb(245,158,11)]'
-          : 'hover:bg-zinc-100/50 dark:hover:bg-zinc-800/40'
+          ? 'bg-amber-50 hover:bg-amber-100 dark:bg-[#271f13] dark:hover:bg-[#302616] [&>td:first-child]:shadow-[inset_3px_0_0_0_rgb(245,158,11)]'
+          : 'bg-white hover:bg-zinc-50 dark:bg-zinc-900 dark:hover:bg-zinc-800'
       }`}
     >
       {enableSelection && (
         <td
-          className="w-10 px-3 py-3 sticky left-0 z-20 backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 shadow-[2px_0_8px_rgba(0,0,0,0.03)] text-center"
+          className="w-10 px-3 py-3 sticky left-0 z-20 bg-inherit text-center"
           onClick={(e) => e.stopPropagation()}
         >
           <input
@@ -700,8 +700,9 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
       {orderedColumns.map((col, colIndex) => {
         const val = row[col.key];
         const isFirstCol = colIndex === 0;
+        // Первая колонка закреплена и берет фон строки — выделение и подсветка идут через всю строку
         const stickyFirstColClass = isFirstCol
-          ? 'sticky left-0 z-10 backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 shadow-[4px_0_12px_rgba(0,0,0,0.03)] dark:shadow-[4px_0_12px_rgba(0,0,0,0.2)] group-hover:bg-zinc-50/95 dark:group-hover:bg-zinc-800/95'
+          ? `sticky z-10 bg-inherit ${enableSelection ? 'left-10' : 'left-0'}`
           : '';
 
         if (col.renderCell) {
@@ -848,7 +849,7 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
             <td key={col.key} className={`px-4 py-3 truncate ${stickyFirstColClass}`}>
               <span
                 onClick={() => handleCopy(phoneStr, `${rowKey}_${col.key}`)}
-                className="inline-flex items-center gap-1.5 cursor-pointer font-mono hover:text-zinc-900 dark:hover:text-white"
+                className="inline-flex items-center gap-1.5 cursor-pointer tabular-nums hover:text-zinc-900 dark:hover:text-white"
                 title="Нажмите для копирования"
               >
                 <span>{phoneStr || '—'}</span>
@@ -909,6 +910,13 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
     </tr>
   );
 };
+
+/** Сетка таблицы: границы у каждой ячейки (снизу и справа), у последней колонки — только снизу */
+const TABLE_ROW_GRID =
+  '[&>td]:border-b [&>td]:border-r [&>td:last-child]:border-r-0 [&>td]:border-zinc-200/80 dark:[&>td]:border-zinc-800';
+/** Шапка: сплошной светло-серый фон, та же сетка, чуть заметнее нижняя граница */
+const TABLE_HEAD_GRID =
+  '[&>th]:bg-zinc-50 dark:[&>th]:bg-zinc-800 [&>th]:border-b [&>th]:border-r [&>th:last-child]:border-r-0 [&>th]:border-zinc-200 dark:[&>th]:border-zinc-700/80';
 
 /**
  * Компаратор свойств строки таблицы для React.memo
@@ -1095,7 +1103,7 @@ const DataJournalCardInner = <T extends Record<string, any>>({
             {cardTitle}
           </h3>
           {cardSubtitle && (
-            <p className="mt-0.5 flex items-center gap-1.5 min-w-0 text-xs font-mono text-zinc-500 dark:text-zinc-400">
+            <p className="mt-0.5 flex items-center gap-1.5 min-w-0 text-xs tabular-nums text-zinc-500 dark:text-zinc-400">
               <span className="truncate">{cardSubtitle}</span>
               <OperatorBadge phone={rawPhone} />
             </p>
@@ -3092,17 +3100,18 @@ export function DataJournal<T extends Record<string, any>>({
         />
       ) : isClient && viewMode === 'table' ? (
         /* ТАБЛИЧНЫЙ ВИД (TABLE VIEW) */
-        <div className="relative z-10 w-full overflow-hidden rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm flex flex-col min-h-[360px]">
+        <div className="relative z-10 w-full overflow-hidden rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-sm flex flex-col min-h-[360px]">
           <div
             ref={tableContainerRef}
             className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-280px)] min-h-[320px] flex-1"
           >
-            <table className="w-full min-w-full text-left border-collapse">
+            {/* border-separate: границы ячеек остаются на месте у закрепленных шапки и первой колонки */}
+            <table className="w-full min-w-full text-left border-separate border-spacing-0">
               {/* Sticky-шапка */}
-              <thead className="sticky top-0 z-20 backdrop-blur-2xl bg-zinc-100/90 dark:bg-zinc-900/95 border-b border-zinc-200/80 dark:border-zinc-800">
-                <tr>
+              <thead className="sticky top-0 z-30">
+                <tr className={TABLE_HEAD_GRID}>
                   {enableSelection && (
-                    <th className="w-10 px-3 py-3 sticky left-0 z-30 backdrop-blur-2xl bg-zinc-100/95 dark:bg-zinc-900/95 text-center select-none border-r border-zinc-200/50 dark:border-zinc-800/50">
+                    <th className="w-10 px-3 py-3 sticky left-0 z-30 text-center select-none">
                       <input
                         type="checkbox"
                         checked={
@@ -3145,9 +3154,7 @@ export function DataJournal<T extends Record<string, any>>({
                         onDragOver={handleDragOver}
                         onDrop={(e) => handleDrop(e, col.key)}
                         className={`relative group px-4 py-3 text-xs font-semibold text-zinc-600 dark:text-zinc-300 select-none ${
-                          isFirstCol
-                            ? 'sticky left-0 z-30 backdrop-blur-2xl bg-zinc-100/95 dark:bg-zinc-900/95 shadow-[4px_0_12px_rgba(0,0,0,0.04)] dark:shadow-[4px_0_12px_rgba(0,0,0,0.25)]'
-                            : ''
+                          isFirstCol ? `sticky z-30 ${enableSelection ? 'left-10' : 'left-0'}` : ''
                         } ${
                           draggedColumnKey === col.key ? 'opacity-40' : ''
                         }`}
@@ -3255,7 +3262,7 @@ export function DataJournal<T extends Record<string, any>>({
               </thead>
 
               {/* Тело таблицы */}
-              <tbody className="divide-y divide-zinc-200/50 dark:divide-zinc-800/50 text-xs text-zinc-800 dark:text-zinc-200">
+              <tbody className="text-xs text-zinc-800 dark:text-zinc-200">
                 {paginatedData.length === 0 ? (
                   <tr>
                     <td

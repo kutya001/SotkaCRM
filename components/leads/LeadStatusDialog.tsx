@@ -46,26 +46,11 @@ function at(daysFromToday: number, hours: number, minutes = 0): Date {
   return d;
 }
 
-/** Быстрые варианты даты: для встречи — ближайшие слоты, для звонка — интервалы */
-function datePresetsFor(status: string): { label: string; date: Date }[] {
-  const now = new Date();
-  if (status === 'Встреча') {
-    const list = [
-      { label: 'Сегодня 16:00', date: at(0, 16) },
-      { label: 'Завтра 10:00', date: at(1, 10) },
-      { label: 'Завтра 16:00', date: at(1, 16) },
-      { label: 'Послезавтра 10:00', date: at(2, 10) },
-    ];
-    return list.filter((p) => p.date.getTime() > now.getTime());
-  }
-  const inTwoHours = new Date(now.getTime() + 2 * 3_600_000);
-  inTwoHours.setSeconds(0, 0);
-  return [
-    { label: 'Через 2 часа', date: inTwoHours },
-    { label: 'Завтра 10:00', date: at(1, 10) },
-    { label: 'Через 3 дня', date: at(3, 10) },
-    { label: 'Через неделю', date: at(7, 10) },
-  ];
+/** Быстрые варианты даты встречи и звонка — завтра в эти часы; первый выбран по умолчанию */
+export const LEAD_DATE_PRESET_HOURS = [12, 15, 16, 18] as const;
+
+function datePresets(): { label: string; date: Date }[] {
+  return LEAD_DATE_PRESET_HOURS.map((hour) => ({ label: `Завтра ${hour}:00`, date: at(1, hour) }));
 }
 
 const chipClass = (active: boolean) =>
@@ -87,7 +72,8 @@ export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialog
 
   React.useEffect(() => {
     if (!state) return;
-    setValue(state.initial ? toLocalInputValue(new Date(state.initial)) : '');
+    // Новая встреча или звонок — по умолчанию завтра в 12:00; при переносе — текущая дата
+    setValue(toLocalInputValue(state.initial ? new Date(state.initial) : at(1, LEAD_DATE_PRESET_HOURS[0])));
     setComment('');
   }, [state]);
 
@@ -96,7 +82,7 @@ export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialog
   const isMeeting = status === 'Встреча';
   const reschedule = Boolean(state?.reschedule);
   const many = (state?.leadIds.length || 0) > 1;
-  const datePresets = React.useMemo(() => (dated ? datePresetsFor(status) : []), [dated, status, state]);
+  const presets = React.useMemo(() => (dated ? datePresets() : []), [dated, state]);
   const quickNotes = STATUS_QUICK_NOTES[status] || [];
   const parsed = value ? new Date(value) : null;
   const dateValid = Boolean(parsed && !Number.isNaN(parsed.getTime()));
@@ -146,7 +132,7 @@ export function LeadStatusDialog({ state, onClose, onConfirm }: LeadStatusDialog
         {dated && (
           <>
             <div className="flex flex-wrap gap-1.5">
-              {datePresets.map((p) => {
+              {presets.map((p) => {
                 const v = toLocalInputValue(p.date);
                 return (
                   <button key={p.label} type="button" onClick={() => setValue(v)} className={chipClass(value === v)}>

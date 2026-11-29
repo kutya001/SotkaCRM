@@ -514,6 +514,11 @@ export type Database = {
           meeting_at: string | null
           /** Дата следующего контакта — статус «Перезвонить» (051) */
           next_contact_at: string | null
+          /** Анкета лида (052): название точки, владелец, адрес, желаемый тариф (plans) */
+          point_name: string | null
+          owner_name: string | null
+          address: string | null
+          preferred_plan_id: string | null
         }
         Insert: {
           assigned_to?: string | null
@@ -535,6 +540,10 @@ export type Database = {
           cancel_reason_code?: string | null
           meeting_at?: string | null
           next_contact_at?: string | null
+          point_name?: string | null
+          owner_name?: string | null
+          address?: string | null
+          preferred_plan_id?: string | null
         }
         Update: {
           assigned_to?: string | null
@@ -556,6 +565,10 @@ export type Database = {
           cancel_reason_code?: string | null
           meeting_at?: string | null
           next_contact_at?: string | null
+          point_name?: string | null
+          owner_name?: string | null
+          address?: string | null
+          preferred_plan_id?: string | null
         }
         Relationships: [
           {
@@ -592,6 +605,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "sellers"
             referencedColumns: ["seller_phone"]
+          },
+          {
+            foreignKeyName: "leads_preferred_plan_id_fkey"
+            columns: ["preferred_plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["plan_id"]
           },
         ]
       }

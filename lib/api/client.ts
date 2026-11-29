@@ -3,6 +3,8 @@
  * Единый типизированный клиент для обращения к REST API v1 с поддержкой
  * In-Memory SWR-кэширования (0ms latency на cache hit) и автоматической инвалидации.
  */
+import type { LeadPlanOption } from '@/lib/leads/profile';
+import type { LeadStatusMatrix } from '@/lib/leads/matrix';
 
 export interface ApiResponse<T = any> {
   data?: T;
@@ -313,6 +315,12 @@ export const api = {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
+    /** Лиды по сотрудникам и статусам (право leads.view_all) */
+    getLeadMatrix: (options?: { bypassCache?: boolean }) =>
+      request<LeadStatusMatrix>('/api/v1/dashboard/lead-matrix', {
+        method: 'GET',
+        bypassCache: options?.bypassCache,
+      }),
     getFunnel: (options?: { bypassCache?: boolean }) =>
       request<any>('/api/v1/dashboard/funnel', {
         method: 'GET',
@@ -346,6 +354,9 @@ export const api = {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
+    /** Тарифы справочника для поля «Желаемый тариф» (052); кэш сбрасывают изменения лидов и тарифов */
+    getPlanOptions: () =>
+      request<{ items: LeadPlanOption[] }>('/api/v1/leads/plans', { method: 'GET' }),
     /** Дубликаты номера: лиды с тем же номером и продавец платформы (предупреждение, не запрет) */
     checkDuplicates: (phone: string, countryCode?: string | null, excludeLeadId?: string | null) =>
       request<PhoneDuplicatesDto>(

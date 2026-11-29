@@ -15,6 +15,7 @@ import {
 } from '@/lib/leads/status-rules';
 import { DEFAULT_COUNTRY_CODE, digitsOnly, normalizeNational } from '@/lib/utils/phone';
 import { addLeadComment } from '@/lib/services/lead-comments';
+import { LEAD_PROFILE_FIELDS } from '@/lib/leads/profile';
 
 const LEAD_SELECT = `
   *,
@@ -58,8 +59,8 @@ function optionalText(value: unknown): string | null | undefined {
   return trimmed === '' ? null : trimmed;
 }
 
-/** Поля карточки, для изменения которых требуется полное редактирование («leads.edit») */
-const FULL_EDIT_FIELDS = ['client_name', 'phone', 'country_code', 'instagram'] as const;
+/** Поля карточки, для изменения которых требуется полное редактирование («leads.edit»), включая анкету (052) */
+const FULL_EDIT_FIELDS = ['client_name', 'phone', 'country_code', 'instagram', ...LEAD_PROFILE_FIELDS] as const;
 
 export async function PATCH(
   req: NextRequest,
@@ -121,6 +122,10 @@ export async function PATCH(
       instagram: optionalText(body.instagram),
       comment: optionalText(body.comment),
       assigned_to: body.assigned_to !== undefined ? normalizeNullableUuid(body.assigned_to) : undefined,
+      point_name: optionalText(body.point_name),
+      owner_name: optionalText(body.owner_name),
+      address: optionalText(body.address),
+      preferred_plan_id: optionalText(body.preferred_plan_id),
     };
 
     const parsed = LeadUpdateSchema.safeParse(sanitizedInput);
@@ -147,6 +152,9 @@ export async function PATCH(
     if (fullEdit) {
       if (valid.client_name !== undefined) updatePayload.client_name = valid.client_name.trim();
       if (valid.instagram !== undefined) updatePayload.instagram = valid.instagram;
+      for (const field of LEAD_PROFILE_FIELDS) {
+        if (valid[field] !== undefined) updatePayload[field] = valid[field] ?? null;
+      }
 
       if (valid.phone !== undefined || body.country_code !== undefined) {
         const countryCode = digitsOnly(valid.country_code) || DEFAULT_COUNTRY_CODE;

@@ -27,6 +27,7 @@ import { useUser } from '@/components/auth/AuthProvider';
 import { api } from '@/lib/api/client';
 import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/actions';
 import { FormattedDate } from '@/components/ui/FormattedDate';
+import { LeadStatusMatrix } from '@/components/dashboard/LeadStatusMatrix';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import type { UserRole } from '@/types/database.types';
 
@@ -231,6 +232,9 @@ export default function DashboardPage() {
             </span>
           </Link>
         </div>
+
+        {/* 2б. Администратор: лиды по сотрудникам и статусам */}
+        {user.canViewAll('leads') && <LeadStatusMatrix />}
 
         {/* 3. Быстрая навигация по ключевым разделам */}
         <div className="space-y-3">

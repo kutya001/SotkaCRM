@@ -10,6 +10,7 @@ import {
   toFullDigits,
 } from '@/lib/utils/phone';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
+import { LEAD_PROFILE_LABELS, LEAD_PROFILE_MAX, type LeadProfileField } from '@/lib/leads/profile';
 
 export const PG_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -271,8 +272,27 @@ export function normalizeNullableUuid(val: unknown): string | null {
   return null;
 }
 
+/** Поле анкеты лида (052): пустая строка → null, длина — по CHECK миграции */
+const leadProfileText = (field: LeadProfileField) =>
+  z.preprocess(
+    (v) => (typeof v === 'string' ? (v.trim() === '' ? null : v.trim()) : v),
+    z
+      .string()
+      .max(LEAD_PROFILE_MAX[field], `${LEAD_PROFILE_LABELS[field]}: не длиннее ${LEAD_PROFILE_MAX[field]} символов`)
+      .nullable()
+      .optional()
+  );
+
+const leadProfileShape = {
+  point_name: leadProfileText('point_name'),
+  owner_name: leadProfileText('owner_name'),
+  address: leadProfileText('address'),
+  preferred_plan_id: leadProfileText('preferred_plan_id'),
+};
+
 export const LeadCreateSchema = z
   .object({
+    ...leadProfileShape,
     client_name: z.string().min(2, 'Имя должно содержать не менее 2 символов'),
     phone: z.string().min(6, 'Укажите корректный номер телефона'),
     country_code: z.string().default('996').optional(),
@@ -381,6 +401,7 @@ export const updateEmployeeSchema = z
 
 export const LeadUpdateSchema = z
   .object({
+    ...leadProfileShape,
     client_name: z.string().min(2, 'Имя должно содержать не менее 2 символов').optional(),
     phone: z.string().min(6, 'Укажите корректный номер телефона').optional(),
     country_code: z.string().optional(),

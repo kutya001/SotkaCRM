@@ -6,6 +6,7 @@ import { LeadCreateSchema, normalizeNullableUuid } from '@/lib/validations';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { DEFAULT_COUNTRY_CODE, digitsOnly, normalizeNational } from '@/lib/utils/phone';
+import { LEAD_PROFILE_FIELDS, isLeadProfileColumn } from '@/lib/leads/profile';
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,9 +21,11 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get('sort_by') || 'created_at';
     const sortOrder = searchParams.get('sort_order') === 'asc' ? 'asc' : 'desc';
 
-    // Даты встречи / звонка и код причины отмены — миграция 051; до нее запрос повторяется без них
+    // Даты встречи / звонка и код причины отмены — миграция 051, анкета лида — 052;
+    // до миграций запрос повторяется без недостающих колонок
     const STATUS_V2_COLUMNS = 'meeting_at, next_contact_at, cancel_reason_code,';
-    const buildQuery = (extraColumns: string) => {
+    const PROFILE_COLUMNS = `${LEAD_PROFILE_FIELDS.join(', ')},`;
+    const buildQuery = (extraColumns: string, withProfile: boolean) => {
       let query = createAdminClient()
         .from('leads')
         .select(
@@ -71,8 +74,9 @@ export async function GET(req: NextRequest) {
       // Поиск
       if (search.trim()) {
         const q = search.trim();
+        const profileSearch = withProfile ? `,point_name.ilike.%${q}%,owner_name.ilike.%${q}%,address.ilike.%${q}%` : '';
         query = query.or(
-          `client_name.ilike.%${q}%,phone.ilike.%${q}%,comment.ilike.%${q}%,instagram.ilike.%${q}%`
+          `client_name.ilike.%${q}%,phone.ilike.%${q}%,comment.ilike.%${q}%,instagram.ilike.%${q}%${profileSearch}`
         );
       }
 
@@ -82,10 +86,18 @@ export async function GET(req: NextRequest) {
     };
 
     let statusSchemaReady = true;
-    let { data: leads, count, error } = await buildQuery(STATUS_V2_COLUMNS);
+    let profileSchemaReady = true;
+    let { data: leads, count, error } = await buildQuery(STATUS_V2_COLUMNS + PROFILE_COLUMNS, true);
+    // До миграции 052: без анкеты лида
+    if (error && isLeadProfileColumn(missingColumnName(error))) {
+      profileSchemaReady = false;
+      ({ data: leads, count, error } = await buildQuery(STATUS_V2_COLUMNS, false));
+    }
+    // До миграции 051: без дат и кода причины отмены
     if (error && missingColumnName(error)) {
       statusSchemaReady = false;
-      ({ data: leads, count, error } = await buildQuery(''));
+      profileSchemaReady = false;
+      ({ data: leads, count, error } = await buildQuery('', false));
     }
     if (error) throw error;
 
@@ -96,6 +108,8 @@ export async function GET(req: NextRequest) {
       limit,
       /** false — миграции 050/051 не применены: новые статусы и даты недоступны */
       status_schema_ready: statusSchemaReady,
+      /** false — миграция 052 не применена: точки, владельца, адреса и тарифа у лида нет */
+      profile_schema_ready: profileSchemaReady,
     });
   } catch (err) {
     return handleApiError(err);
@@ -147,9 +161,16 @@ export async function POST(req: NextRequest) {
       finalAssignedTo = null;
     }
 
+    // Анкета лида (052) пишется, только если поля прислали: до миграции форма их не показывает
+    const leadProfile: Record<string, string | null> = {};
+    for (const field of LEAD_PROFILE_FIELDS) {
+      if (valid[field] !== undefined) leadProfile[field] = valid[field] ?? null;
+    }
+
     const { data: newLead, error } = await createAdminClient()
       .from('leads')
       .insert({
+        ...leadProfile,
         client_name: valid.client_name.trim(),
         phone: phoneWithoutCode,
         country_code: countryCode,

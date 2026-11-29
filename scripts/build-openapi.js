@@ -111,6 +111,47 @@ const openapi = {
     },
 
     // 2. DASHBOARD
+    "/api/v1/dashboard/lead-matrix": {
+      get: {
+        tags: ["Dashboard"],
+        summary: "Лиды по сотрудникам и статусам",
+        description: "Матрица «ответственный × статус» по всем лидам: строки — сотрудники (действующие; отключенные и удаленные — если есть лиды; «Без ответственного» — последней), итоги по статусам, всего и в работе (без «Подписан» и «Отмена»). Права dashboard.menu и leads.view_all.",
+        responses: {
+          200: {
+            description: "Сводка",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    statuses: { type: "array", items: { type: "string" } },
+                    rows: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          user_id: { type: "string", nullable: true },
+                          full_name: { type: "string", example: "Айбек" },
+                          color: { type: "string", nullable: true },
+                          is_active: { type: "boolean" },
+                          counts: { type: "object", additionalProperties: { type: "integer" }, example: { "Открыт": 3, "Встреча": 1 } },
+                          total: { type: "integer" },
+                          in_work: { type: "integer" }
+                        }
+                      }
+                    },
+                    totals: { type: "object", additionalProperties: { type: "integer" } },
+                    total: { type: "integer" },
+                    in_work: { type: "integer" }
+                  }
+                }
+              }
+            }
+          },
+          403: { description: "Нет права видеть все лиды" }
+        }
+      }
+    },
     "/api/v1/dashboard/kpi": {
       get: {
         tags: ["Dashboard"],
@@ -385,6 +426,40 @@ const openapi = {
                     phone: { type: "string" },
                     client_name: { type: "string" },
                     direct_url: { type: "string", example: "https://wa.me/996555123456" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/leads/plans": {
+      get: {
+        tags: ["Leads"],
+        summary: "Тарифы для поля «Желаемый тариф»",
+        description: "Справочник plans (включая недействующие тарифы) для выбора в карточке лида. Право leads.menu.",
+        responses: {
+          200: {
+            description: "Тарифы по цене",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    items: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          plan_id: { type: "string", example: "PLN-PREM" },
+                          plan_name: { type: "string", example: "Премиум" },
+                          price: { type: "number", example: 2599 },
+                          billing_period: { type: "string", example: "Месяц" },
+                          is_active: { type: "boolean" }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -1512,6 +1587,10 @@ const openapi = {
           assigned_to: { type: "string", nullable: true, format: "uuid" },
           seller_phone: { type: "string", nullable: true },
           linked_at: { type: "string", format: "date-time", nullable: true },
+          point_name: { type: "string", nullable: true, maxLength: 200, description: "Название точки (052)" },
+          owner_name: { type: "string", nullable: true, maxLength: 150, description: "Имя владельца (052)" },
+          address: { type: "string", nullable: true, maxLength: 300, description: "Адрес точки (052)" },
+          preferred_plan_id: { type: "string", nullable: true, maxLength: 50, description: "Желаемый тариф — plan_id из справочника plans (052)", example: "PLN-PREM" },
           created_at: { type: "string", format: "date-time" },
           updated_at: { type: "string", format: "date-time" }
         }
@@ -1525,6 +1604,10 @@ const openapi = {
           country_code: { type: "string", default: "996" },
           instagram: { type: "string" },
           comment: { type: "string" },
+          point_name: { type: "string", nullable: true, maxLength: 200, description: "Название точки (052)" },
+          owner_name: { type: "string", nullable: true, maxLength: 150, description: "Имя владельца (052)" },
+          address: { type: "string", nullable: true, maxLength: 300, description: "Адрес точки (052)" },
+          preferred_plan_id: { type: "string", nullable: true, maxLength: 50, description: "Желаемый тариф — plan_id из справочника plans (052)", example: "PLN-PREM" },
           assigned_to: { type: "string", format: "uuid", nullable: true }
         }
       },

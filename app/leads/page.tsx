@@ -146,7 +146,13 @@ function LeadsContent() {
   // Окно WhatsApp с выбором скрипта (без права «Скрипты продаж» — прямая ссылка wa.me)
   const [waTarget, setWaTarget] = React.useState<WhatsAppTarget | null>(null);
   const openWhatsApp = React.useCallback((lead: LeadItem) => {
-    setWaTarget({ phone: lead.phone, countryCode: lead.country_code, clientName: lead.client_name });
+    setWaTarget({
+      phone: lead.phone,
+      countryCode: lead.country_code,
+      clientName: lead.client_name,
+      // Записан на встречу — день и время подставятся в поля шаблона (их можно поменять)
+      appointmentAt: lead.status === 'Встреча' ? lead.meeting_at : null,
+    });
   }, []);
   // История комментариев лида и быстрое добавление
   const [commentsTarget, setCommentsTarget] = React.useState<LeadCommentsTarget | null>(null);

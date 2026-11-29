@@ -28,7 +28,7 @@ import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
-import { type LeadPlanOption, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
+import { type LeadPlanOption, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
 import {
   LEAD_STATUSES,
   LINK_ONLY_STATUS,
@@ -963,10 +963,17 @@ function LeadsContent() {
         return false;
       }
       // Остальные статусы — окно с комментарием, для встречи и звонка — еще и дата
-      setStatusDialog({ status: newStatus, leadIds: [lead.lead_id], clientName: lead.client_name, reschedule: false });
+      setStatusDialog({
+        status: newStatus,
+        leadIds: [lead.lead_id],
+        clientName: lead.client_name,
+        reschedule: false,
+        // Встреча и звонок: можно уточнить точку, владельца, адрес и тариф (без права полного редактирования)
+        profile: statusDateField(newStatus) && profileSchemaReady ? pickLeadProfile(lead) : null,
+      });
       return false;
     },
-    [leadActor, showToast]
+    [leadActor, showToast, profileSchemaReady]
   );
 
   const handleStatusChangeInJournal = React.useCallback(
@@ -1076,14 +1083,17 @@ function LeadsContent() {
   };
 
   /** Подтверждение окна смены статуса: новый статус (или перенос даты), дата и комментарий */
-  const handleConfirmStatus = async ({ date, comment }: LeadStatusDialogResult) => {
+  const handleConfirmStatus = async ({ date, comment, profile }: LeadStatusDialogResult) => {
     const dialog = statusDialog;
     if (!dialog) return;
     const status = dialog.status as LeadStatus;
     const field = statusDateField(status);
+    // Уточненная анкета клиента — только изменившиеся поля и только для одного лида
+    const profileChanged = dialog.leadIds.length === 1 && Object.keys(profile).length > 0;
     const extra = {
       ...(field && date ? { [field]: date } : {}),
       ...(comment ? { comment } : {}),
+      ...(profileChanged ? profile : {}),
     };
     try {
       let commentSaved: boolean | null = null;
@@ -1105,7 +1115,7 @@ function LeadsContent() {
         commentSaved = res?.comment_saved ?? null;
       }
 
-      const done = dialog.reschedule
+      const action = dialog.reschedule
         ? status === 'Встреча'
           ? 'Встреча перенесена'
           : 'Звонок перенесен'
@@ -1116,6 +1126,7 @@ function LeadsContent() {
         : single
         ? `Статус изменен на «${status}»`
         : `Статус «${status}» — лидов: ${dialog.leadIds.length}`;
+      const done = profileChanged ? `${action}, данные клиента уточнены` : action;
       if (commentSaved === false) {
         showToast(`${done}, но комментарий не сохранился — добавьте его в «Комментарии»`, 'error');
       } else {
@@ -1145,9 +1156,10 @@ function LeadsContent() {
         clientName: lead.client_name,
         reschedule: true,
         initial: status === 'Встреча' ? lead.meeting_at : lead.next_contact_at,
+        profile: profileSchemaReady ? pickLeadProfile(lead) : null,
       });
     },
-    [leadActor, showToast]
+    [leadActor, showToast, profileSchemaReady]
   );
 
   const handleLinkSeller = (lead: LeadItem) => {
@@ -1759,7 +1771,12 @@ function LeadsContent() {
         </ConfirmDialog>
 
         {/* 6б. Смена статуса с комментарием, дата встречи / следующего контакта и перенос даты */}
-        <LeadStatusDialog state={statusDialog} onClose={() => setStatusDialog(null)} onConfirm={handleConfirmStatus} />
+        <LeadStatusDialog
+          state={statusDialog}
+          onClose={() => setStatusDialog(null)}
+          onConfirm={handleConfirmStatus}
+          planOptions={planOptions}
+        />
 
         {/* 7. Модальное окно ручного связывания Лид -> Продавец */}
         {mappingModal.isOpen && (

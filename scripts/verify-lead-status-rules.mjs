@@ -260,7 +260,7 @@ const batchRoute = readFileSync(new URL('../app/api/v1/leads/batch/route.ts', im
 assert.match(batchRoute, /buildStatusComment\(/);
 assert.match(batchRoute, /addLeadCommentToMany\(/);
 const leadsPage = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
-assert.match(leadsPage, /<LeadStatusDialog /);
+assert.match(leadsPage, /<LeadStatusDialog\s/);
 assert.ok(!/api\.leads\.updateStatus\(lead\.lead_id, newStatus\)/.test(leadsPage), 'смена статуса без окна комментария');
 
 console.log('verify-lead-status-rules: все проверки пройдены');

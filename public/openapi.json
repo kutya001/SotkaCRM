@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SotkaCRM REST API & Gateway",
-    "version": "1.14.0",
+    "version": "1.15.0",
     "description": "Формализованная спецификация REST API SotkaCRM (v1) и интеграционного шлюза Sotka HQ. Охватывает авторизацию, управление лидами (с инвариантом soft-delete/отмены), базой продавцов, подключениями, выплатами сотрудникам, тарифами, ставками и аналитикой."
   },
   "servers": [
@@ -776,6 +776,30 @@
                     "type": "string",
                     "maxLength": 3000,
                     "description": "Комментарий к смене статуса — запись в истории комментариев лида с отметкой статуса и даты. Причина отмены попадает в историю всегда"
+                  },
+                  "point_name": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 200,
+                    "description": "Уточнение анкеты — только для «Встреча» / «Перезвонить» (иначе 422 PROFILE_NOT_ALLOWED); пустая строка или null очищает поле"
+                  },
+                  "owner_name": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 150,
+                    "description": "Уточнение анкеты — только для «Встреча» / «Перезвонить»"
+                  },
+                  "address": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 300,
+                    "description": "Уточнение анкеты — только для «Встреча» / «Перезвонить»"
+                  },
+                  "preferred_plan_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 50,
+                    "description": "Желаемый тариф из справочника plans — только для «Встреча» / «Перезвонить» (нет такого тарифа — 422 PLAN_NOT_FOUND)"
                   }
                 }
               }

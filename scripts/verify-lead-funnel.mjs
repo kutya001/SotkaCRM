@@ -14,7 +14,8 @@ import { countPhoneKeys, leadPhoneKey } from '../lib/leads/duplicates.ts';
 import { LEAD_STATUSES } from '../lib/leads/status-rules.ts';
 import { missingColumnName, missingEnumValue, schemaMismatchMessage } from '../lib/supabase/missing.ts';
 import { buildLeadStatusMatrix, leadMatrixHref, UNASSIGNED_LABEL, REMOVED_EMPLOYEE_LABEL } from '../lib/leads/matrix.ts';
-import { LEAD_PROFILE_FIELDS, isLeadProfileColumn, planOptionLabel, planPriceLabel, planSelectOptions } from '../lib/leads/profile.ts';
+import { LEAD_PROFILE_FIELDS, describeProfileChanges, diffLeadProfile, isLeadProfileColumn, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '../lib/leads/profile.ts';
+import { buildStatusComment } from '../lib/leads/status-comment.ts';
 import { readFileSync } from 'node:fs';
 
 // Каждому статусу — свой счетчик
@@ -150,6 +151,48 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   const listRoute = readFileSync(new URL('../app/api/v1/leads/route.ts', import.meta.url), 'utf8');
   assert.match(listRoute, /isLeadProfileColumn\(missingColumnName\(error\)\)/);
   assert.match(listRoute, /profile_schema_ready/);
+}
+
+// --- Уточнение анкеты клиента при встрече или звонке -----------------------------------------
+{
+  const before = { point_name: 'Береке', owner_name: null, address: '  ', preferred_plan_id: 'PLN-BASE', client_name: 'Айбек' };
+  assert.deepEqual(pickLeadProfile(before), { point_name: 'Береке', owner_name: null, address: null, preferred_plan_id: 'PLN-BASE' });
+  assert.deepEqual(pickLeadProfile(null), { point_name: null, owner_name: null, address: null, preferred_plan_id: null });
+  // Только изменившиеся и присланные поля; пробелы и пустое — без изменений
+  assert.deepEqual(diffLeadProfile(before, { point_name: ' Береке ', address: '' }), {}, 'без изменений');
+  assert.deepEqual(diffLeadProfile(before, { address: 'Ленина 5', preferred_plan_id: 'PLN-PREM' }), { address: 'Ленина 5', preferred_plan_id: 'PLN-PREM' });
+  assert.deepEqual(diffLeadProfile(before, { point_name: '' }), { point_name: null }, 'очистка поля');
+  assert.deepEqual(diffLeadProfile(before, { owner_name: undefined }), {}, 'undefined — поле не прислано');
+  assert.ok(!('client_name' in diffLeadProfile(before, { client_name: 'Другое имя' })), 'имя клиента не уточняется');
+  // Запись истории
+  assert.equal(
+    describeProfileChanges({ point_name: 'Береке', address: 'Ленина 5', preferred_plan_id: 'PLN-PREM' }, (id) => (id === 'PLN-PREM' ? 'Премиум' : null)),
+    'Уточнено: точка «Береке», адрес «Ленина 5», тариф «Премиум»'
+  );
+  assert.equal(describeProfileChanges({ owner_name: null }), 'Уточнено: владелец: —');
+  assert.equal(describeProfileChanges({ preferred_plan_id: 'PLN-X' }), 'Уточнено: тариф «PLN-X»', 'без названия — код');
+  assert.equal(describeProfileChanges({}), null);
+  // В истории — вместе с комментарием или без него
+  const note = 'Уточнено: адрес «Ленина 5»';
+  assert.equal(
+    buildStatusComment({ status: 'Встреча', comment: 'Договорились.', date: '2026-11-30T06:00:00Z', profileNote: note }),
+    'Статус «Встреча» (30.11.2026 - 12:00): Договорились. Уточнено: адрес «Ленина 5»'
+  );
+  assert.equal(
+    buildStatusComment({ status: 'Перезвонить', date: '2026-11-30T06:00:00Z', profileNote: note }),
+    'Статус «Перезвонить» (30.11.2026 - 12:00). Уточнено: адрес «Ленина 5»',
+    'уточнение без комментария тоже попадает в историю'
+  );
+  assert.equal(
+    buildStatusComment({ status: 'Встреча', date: '2026-12-01T09:00:00Z', reschedule: true, profileNote: note }),
+    'Встреча перенесена на 01.12.2026 - 15:00. Уточнено: адрес «Ленина 5»'
+  );
+  // Маршрут /status: уточнение — только для встречи и звонка, без имени клиента
+  const statusRoute = readFileSync(new URL('../app/api/v1/leads/[id]/status/route.ts', import.meta.url), 'utf8');
+  assert.match(statusRoute, /PROFILE_NOT_ALLOWED/);
+  assert.match(statusRoute, /LeadProfileUpdateSchema\.safeParse/);
+  assert.match(statusRoute, /profileNote/);
+  assert.ok(!/client_name/.test(statusRoute.split('LeadProfileUpdateSchema')[1] || ''), 'имя клиента через /status не меняется');
 }
 
 // --- Быстрые даты встречи и звонка: завтра 12:00 (по умолчанию), 15:00, 16:00, 18:00 --------

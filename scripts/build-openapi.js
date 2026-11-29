@@ -340,7 +340,11 @@ const openapi = {
                   cancel_reason: { type: "string", description: "Комментарий к причине отмены (для «other» — обязателен, не менее 3 символов); без кода — свободный текст не менее 3 символов" },
                   meeting_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Встреча»" },
                   next_contact_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Перезвонить»" },
-                  comment: { type: "string", maxLength: 3000, description: "Комментарий к смене статуса — запись в истории комментариев лида с отметкой статуса и даты. Причина отмены попадает в историю всегда" }
+                  comment: { type: "string", maxLength: 3000, description: "Комментарий к смене статуса — запись в истории комментариев лида с отметкой статуса и даты. Причина отмены попадает в историю всегда" },
+                  point_name: { type: "string", nullable: true, maxLength: 200, description: "Уточнение анкеты — только для «Встреча» / «Перезвонить» (иначе 422 PROFILE_NOT_ALLOWED); пустая строка или null очищает поле" },
+                  owner_name: { type: "string", nullable: true, maxLength: 150, description: "Уточнение анкеты — только для «Встреча» / «Перезвонить»" },
+                  address: { type: "string", nullable: true, maxLength: 300, description: "Уточнение анкеты — только для «Встреча» / «Перезвонить»" },
+                  preferred_plan_id: { type: "string", nullable: true, maxLength: 50, description: "Желаемый тариф из справочника plans — только для «Встреча» / «Перезвонить» (нет такого тарифа — 422 PLAN_NOT_FOUND)" }
                 }
               }
             }

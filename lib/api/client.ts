@@ -190,6 +190,11 @@ export interface LeadStatusExtra {
   next_contact_at?: string;
   /** Комментарий к смене статуса — запись в истории комментариев лида */
   comment?: string;
+  /** Уточнение анкеты клиента — только для «Встреча» / «Перезвонить» (null — очистить поле) */
+  point_name?: string | null;
+  owner_name?: string | null;
+  address?: string | null;
+  preferred_plan_id?: string | null;
 }
 
 /** Комментарий лида (lib/services/lead-comments.ts) */

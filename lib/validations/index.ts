@@ -290,6 +290,9 @@ const leadProfileShape = {
   preferred_plan_id: leadProfileText('preferred_plan_id'),
 };
 
+/** Уточнение анкеты лида при назначении встречи или звонка (маршрут /status): без имени клиента и телефона */
+export const LeadProfileUpdateSchema = z.object(leadProfileShape);
+
 export const LeadCreateSchema = z
   .object({
     ...leadProfileShape,

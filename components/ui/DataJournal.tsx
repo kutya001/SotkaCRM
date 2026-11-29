@@ -44,6 +44,7 @@ import { createPortal } from 'react-dom';
 import { useToast, type ToastType } from '@/components/ui/Toast';
 import { formatDate, formatDateTime, formatMonth } from '@/lib/utils/format';
 import { formatPhoneDisplay, telHref, waHref } from '@/lib/utils/phone';
+import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { KanbanBoard, type KanbanConfig } from '@/components/ui/KanbanBoard';
 
@@ -851,6 +852,7 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
                 title="Нажмите для копирования"
               >
                 <span>{phoneStr || '—'}</span>
+                <OperatorBadge phone={phoneStr} />
                 {copiedKey === `${rowKey}_${col.key}` ? (
                   <Check className="w-3 h-3 text-emerald-500" strokeWidth={2} />
                 ) : (
@@ -1093,8 +1095,12 @@ const DataJournalCardInner = <T extends Record<string, any>>({
             {cardTitle}
           </h3>
           {cardSubtitle && (
-            <p className="mt-0.5 text-xs font-mono text-zinc-500 dark:text-zinc-400 truncate">{cardSubtitle}</p>
+            <p className="mt-0.5 flex items-center gap-1.5 min-w-0 text-xs font-mono text-zinc-500 dark:text-zinc-400">
+              <span className="truncate">{cardSubtitle}</span>
+              <OperatorBadge phone={rawPhone} />
+            </p>
           )}
+          {!cardSubtitle && phoneText && <OperatorBadge phone={rawPhone} className="mt-1" />}
           {rowTone && (
             <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
               {rowTone.label}

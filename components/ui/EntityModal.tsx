@@ -24,6 +24,7 @@ import { PhoneInput } from './PhoneInput';
 import { formatDate, formatDateTime, formatDateOnly, formatMonth } from '@/lib/utils/format';
 import { DEFAULT_COUNTRY_CODE, formatPhoneDisplay, telHref, waHref } from '@/lib/utils/phone';
 import { cn } from '@/lib/utils/cn';
+import { OperatorBadge } from './OperatorBadge';
 
 export type EntityModalMode = 'view' | 'edit' | 'create';
 
@@ -444,7 +445,10 @@ export function EntityModal<T extends Record<string, any>>({
         className="group min-h-[36px] flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-100/70 dark:bg-zinc-800/50 border border-zinc-200/60 dark:border-zinc-700/60 text-xs font-mono text-zinc-700 dark:text-zinc-300 cursor-pointer hover:bg-zinc-200/50 dark:hover:bg-zinc-700/50 transition-colors"
         title="Нажмите для копирования значения"
       >
-        <span className="truncate">{text}</span>
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="truncate">{text}</span>
+          {field.type === 'phone' && <OperatorBadge phone={val} countryCode={formData[field.countryCodeKey || 'country_code']} />}
+        </span>
         <span className="pl-2 flex-shrink-0">
           {copiedFieldName === fieldKey ? (
             <Check className="w-3.5 h-3.5 text-emerald-500" strokeWidth={2} />
@@ -459,7 +463,13 @@ export function EntityModal<T extends Record<string, any>>({
   const renderView = (field: EntityFieldConfig<T>, val: any) => {
     if (field.renderCustomView) return <ReadOnlyValue>{field.renderCustomView(val, formData as T)}</ReadOnlyValue>;
     if (field.type === 'phone') {
-      return <ReadOnlyValue mono className="font-semibold">{formatPhoneDisplay(val, formData[field.countryCodeKey || 'country_code'])}</ReadOnlyValue>;
+      const code = formData[field.countryCodeKey || 'country_code'];
+      return (
+        <ReadOnlyValue mono className="font-semibold gap-2">
+          <span>{formatPhoneDisplay(val, code)}</span>
+          <OperatorBadge phone={val} countryCode={code} />
+        </ReadOnlyValue>
+      );
     }
     if (field.type === 'status') {
       const opt = statusOptions.find((o) => o.value === val);

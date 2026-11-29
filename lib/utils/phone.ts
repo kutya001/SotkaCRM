@@ -160,3 +160,67 @@ export function waHref(raw: unknown, countryCode?: string | null, text?: string 
   const message = text?.trim();
   return message ? `https://wa.me/${full}?text=${encodeURIComponent(message)}` : `https://wa.me/${full}`;
 }
+
+// --- Мобильный оператор Кыргызстана по номеру ---------------------------------------------
+
+export type MobileOperatorId = 'beeline' | 'o' | 'mega';
+
+export interface MobileOperator {
+  id: MobileOperatorId;
+  /** Бренд: «Beeline», «О!», «MEGA» */
+  name: string;
+  /** Компания-оператор */
+  company: string;
+}
+
+export const KG_OPERATORS: Record<MobileOperatorId, MobileOperator> = {
+  beeline: { id: 'beeline', name: 'Beeline', company: 'Скай Мобайл' },
+  o: { id: 'o', name: 'О!', company: 'НУР Телеком' },
+  mega: { id: 'mega', name: 'MEGA', company: 'Альфа Телеком' },
+};
+
+const range = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
+
+/**
+ * Код оператора — первые 3 цифры национального номера (после 0 или +996).
+ * Beeline: 600, 770–779, 220–228, 996. О!: 700–709, 500–505, 507–509.
+ * MEGA: 550–559, 990, 995, 997–999, 755, 880, 888 (бывший Salam).
+ */
+const KG_OPERATOR_PREFIXES: Record<string, MobileOperatorId> = Object.fromEntries([
+  ...['600', ...range(770, 779), ...range(220, 228), '996'].map((p) => [p, 'beeline'] as const),
+  ...[...range(700, 709), ...range(500, 505), ...range(507, 509)].map((p) => [p, 'o'] as const),
+  ...[...range(550, 559), '990', '995', '997', '998', '999', '755', '880', '888'].map((p) => [p, 'mega'] as const),
+]);
+
+/**
+ * Оператор кыргызстанского мобильного номера: «0700 123 456», «+996 700 123 456», национальный номер
+ * с кодом страны отдельно. Номер другой страны или неизвестный код — null. Работает по первым 3 цифрам,
+ * поэтому подсказывает оператора уже во время ввода.
+ */
+export function detectMobileOperator(raw: unknown, countryCode?: string | null): MobileOperator | null {
+  let code: string;
+  let national: string;
+  if (countryCode) {
+    code = digitsOnly(countryCode) || DEFAULT_COUNTRY_CODE;
+    national = normalizeNational(raw, code);
+  } else {
+    const digits = digitsOnly(raw);
+    const parts = splitFullNumber(digits);
+    if (parts) {
+      code = parts.countryCode;
+      national = parts.national;
+    } else if (digits.startsWith('0') && digits.length >= 4) {
+      // Неполный местный номер «0700…» во время ввода
+      code = DEFAULT_COUNTRY_CODE;
+      national = digits.slice(1);
+    } else {
+      return null;
+    }
+  }
+  if (code !== DEFAULT_COUNTRY_CODE) return null;
+  // Местный формат «0550…» во время ввода: мобильные номера Кыргызстана не начинаются с 0
+  if (national.startsWith('0')) national = national.slice(1);
+  if (national.length < 3) return null;
+  const id = KG_OPERATOR_PREFIXES[national.slice(0, 3)];
+  return id ? KG_OPERATORS[id] : null;
+}

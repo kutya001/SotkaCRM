@@ -10,6 +10,7 @@ import {
   type StatusOption,
   type DataJournalTab,
 } from '@/components/ui/DataJournal';
+import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useToast } from '@/components/ui/Toast';
 import { ConfirmDialog, useConfirm } from '@/components/ui/ConfirmDialog';
@@ -785,8 +786,9 @@ export default function ConnectionsPage() {
         phoneAccessor: (row) => formatPhoneDisplay(row.seller_phone),
         // Звонок / WhatsApp — в контекстном меню строки (ПКМ / «⋯»), ячейка — только значение
         renderCell: (row) => (
-          <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200">
-            {formatPhoneDisplay(row.seller_phone)}
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <span className="font-mono text-xs text-zinc-800 dark:text-zinc-200 truncate">{formatPhoneDisplay(row.seller_phone)}</span>
+            <OperatorBadge phone={row.seller_phone} />
           </span>
         ),
       },

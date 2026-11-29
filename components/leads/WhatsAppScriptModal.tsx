@@ -6,7 +6,7 @@ import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button, ButtonLink } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Field';
 import { useToast } from '@/components/ui/Toast';
-import { formatPhoneDisplay, waHref } from '@/lib/utils/phone';
+import { detectMobileOperator, formatPhoneDisplay, waHref } from '@/lib/utils/phone';
 import {
   SALES_SCRIPTS,
   SALES_SCRIPT_CATEGORIES,
@@ -189,7 +189,9 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
       tone="success"
       icon={MessageCircle}
       title="Написать в WhatsApp"
-      subtitle={[target.clientName?.trim(), phoneDisplay].filter(Boolean).join(' · ')}
+      subtitle={[target.clientName?.trim(), phoneDisplay, detectMobileOperator(target.phone, target.countryCode)?.name]
+        .filter(Boolean)
+        .join(' · ')}
       footer={footer}
     >
       {selected ? (

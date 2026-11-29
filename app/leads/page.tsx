@@ -19,6 +19,7 @@ import { ConfirmDialog, useConfirm } from '@/components/ui/ConfirmDialog';
 import { ModalCallout } from '@/components/ui/Modal';
 import { FormField, Textarea } from '@/components/ui/Field';
 import { LeadNextStep } from '@/components/leads/LeadNextStep';
+import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { LeadScheduleDialog, type LeadScheduleState, type ScheduleStatus } from '@/components/leads/LeadScheduleDialog';
 import { CancelReasonPicker } from '@/components/leads/CancelReasonPicker';
 import { PhoneDuplicateNotice, hasDuplicates, usePhoneDuplicates } from '@/components/leads/PhoneDuplicateNotice';
@@ -421,6 +422,7 @@ function LeadsContent() {
           return (
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <span className="font-mono text-zinc-800 dark:text-zinc-200 truncate">{formatPhoneDisplay(row.phone, row.country_code)}</span>
+              <OperatorBadge phone={row.phone} countryCode={row.country_code} />
               {others > 0 && (
                 <span
                   className="flex-shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
@@ -1194,7 +1196,12 @@ function LeadsContent() {
           <div className="min-w-0 space-y-2 pr-4">
             <div className="min-w-0">
               <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{name || phone}</div>
-              {name && <div className="mt-0.5 font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{phone}</div>}
+              {name && (
+                <div className="mt-0.5 flex items-center gap-1.5 min-w-0 font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span className="truncate">{phone}</span>
+                  <OperatorBadge phone={row.phone} countryCode={row.country_code} />
+                </div>
+              )}
             </div>
             <div className="flex items-center justify-between gap-2 min-w-0">
               <div className="min-w-0 overflow-hidden">

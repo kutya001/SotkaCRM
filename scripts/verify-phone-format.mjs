@@ -12,6 +12,8 @@ import {
   fullDigitsFrom,
   telHref,
   waHref,
+  detectMobileOperator,
+  KG_OPERATORS,
 } from '../lib/utils/phone.ts';
 import { formatDate, formatDateTime, formatDateOnly, formatMonth } from '../lib/utils/format.ts';
 
@@ -79,6 +81,38 @@ assert.equal(
 );
 assert.equal(waHref('+996700123456', null, '   '), 'https://wa.me/996700123456');
 assert.equal(waHref('', null, 'текст'), '#');
+
+// --- Мобильный оператор Кыргызстана по первым 3 цифрам номера -----------------------------
+const op = (raw, code) => detectMobileOperator(raw, code)?.id ?? null;
+const prefixes = {
+  beeline: ['600', '770', '771', '772', '773', '774', '775', '776', '777', '778', '779', '220', '221', '222', '223', '224', '225', '226', '227', '228', '996'],
+  o: ['700', '701', '702', '703', '704', '705', '706', '707', '708', '709', '500', '501', '502', '503', '504', '505', '507', '508', '509'],
+  mega: ['550', '551', '552', '553', '554', '555', '556', '557', '558', '559', '990', '995', '997', '998', '999', '755', '880', '888'],
+};
+for (const [id, list] of Object.entries(prefixes)) {
+  for (const p of list) assert.equal(op(`${p}123456`, '996'), id, `${p} → ${id}`);
+}
+// Коды вне списка — оператор не определяется
+for (const p of ['506', '229', '991', '992', '993', '994', '756', '881', '312', '601']) assert.equal(op(`${p}123456`, '996'), null, `${p} → нет`);
+// Форматы записи
+assert.equal(op('+996 226 080 802'), 'beeline');
+assert.equal(op('0700 123 456'), 'o');
+assert.equal(op('0700123456'), 'o');
+assert.equal(op('996555123456'), 'mega');
+assert.equal(op('996996123456'), 'beeline', '+996 996… — Beeline');
+assert.equal(op('996123456', '996'), 'beeline', 'национальный 996… с кодом страны отдельно');
+assert.equal(op('555123456'), 'mega', 'национальный номер без кода — Кыргызстан');
+// Во время ввода — по первым 3 цифрам
+assert.equal(op('70', '996'), null);
+assert.equal(op('700', '996'), 'o');
+assert.equal(op('0550'), 'mega');
+assert.equal(op('0550', '996'), 'mega', 'набор «0550…» в поле с кодом страны');
+assert.equal(op('055', '996'), null);
+// Другая страна и пустой номер
+assert.equal(op('9001234567', '7'), null);
+assert.equal(op('+7 900 123 45 67'), null);
+assert.equal(op(''), null);
+assert.equal(KG_OPERATORS.mega.company, 'Альфа Телеком');
 
 // --- Даты: «ДД.ММ.ГГГГ - чч:мм:сс», DATE без сдвига, «ММ.ГГГГ» ---------------------------
 assert.equal(formatDateTime('2026-03-05T18:04:09Z'), '06.03.2026 - 00:04:09', 'UTC → Бишкек (+6)');

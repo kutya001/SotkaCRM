@@ -10,6 +10,7 @@ import {
   type StatusOption,
   type DataJournalTab,
 } from '@/components/ui/DataJournal';
+import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { EntityModal, type EntityFieldConfig } from '@/components/ui/EntityModal';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useToast } from '@/components/ui/Toast';
@@ -849,8 +850,9 @@ export default function SellersPage() {
         filterable: true,
         phoneAccessor: (row: SellerItem) => row.seller_phone,
         renderCell: (row: SellerItem) => (
-          <span className="text-xs font-mono text-zinc-800 dark:text-zinc-200">
-            {formatPhone(row.seller_phone)}
+          <span className="inline-flex items-center gap-1.5 min-w-0">
+            <span className="text-xs font-mono text-zinc-800 dark:text-zinc-200 truncate">{formatPhone(row.seller_phone)}</span>
+            <OperatorBadge phone={row.seller_phone} />
           </span>
         ),
       },

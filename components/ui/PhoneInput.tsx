@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { Input, Select, type FieldSize } from './Field';
 import {
+  detectMobileOperator,
   DEFAULT_COUNTRY_CODE,
   PHONE_COUNTRIES,
   digitsOnly,
@@ -14,6 +15,7 @@ import {
   toFullDigits,
 } from '@/lib/utils/phone';
 import { cn } from '@/lib/utils/cn';
+import { OperatorBadge } from './OperatorBadge';
 
 export interface PhoneParts {
   countryCode: string;
@@ -120,10 +122,18 @@ export function PhoneInput({
         />
       </div>
       {showHint && (
-        <p className={cn('text-[10px] leading-snug', touched && !valid ? 'text-rose-500' : 'text-zinc-400')}>
-          {touched && !valid
-            ? `${country.name}: номер должен содержать ${expected} цифр (введено ${national.length})`
-            : `${country.name}: ${expected} цифр без кода страны · полный номер +${toFullDigits(countryCode, national || country.placeholder)}`}
+        <p className={cn('text-[10px] leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5', touched && !valid ? 'text-rose-500' : 'text-zinc-400')}>
+          <span>
+            {touched && !valid
+              ? `${country.name}: номер должен содержать ${expected} цифр (введено ${national.length})`
+              : `${country.name}: ${expected} цифр без кода страны · полный номер +${toFullDigits(countryCode, national || country.placeholder)}`}
+          </span>
+          {/* Оператор Кыргызстана определяется по первым 3 цифрам — уже во время ввода */}
+          {detectMobileOperator(national, countryCode) && (
+            <span className="inline-flex items-center gap-1">
+              · оператор <OperatorBadge phone={national} countryCode={countryCode} />
+            </span>
+          )}
         </p>
       )}
     </div>

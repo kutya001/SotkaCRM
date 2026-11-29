@@ -3,6 +3,15 @@
 import assert from 'node:assert/strict';
 import { SALES_SCRIPTS, SALES_SCRIPT_CATEGORIES, fillScript, manualFieldsOf, matchesScript } from '../lib/sales/scripts.ts';
 import { PLATFORM_TARIFFS, formatTariffPrice, plural } from '../lib/sales/tariffs.ts';
+import {
+  applyScriptFields,
+  dateInputValue,
+  defaultFieldValues,
+  fieldLabelsOf,
+  formatFieldDate,
+  formatFieldValue,
+  parseScriptFields,
+} from '../lib/sales/fields.ts';
 
 // Уникальные id, известные разделы, непустые тексты
 assert.equal(new Set(SALES_SCRIPTS.map((s) => s.id)).size, SALES_SCRIPTS.length, 'id скриптов уникальны');
@@ -55,5 +64,66 @@ for (const s of SALES_SCRIPTS) {
 assert.deepEqual(manualFieldsOf('Удобно [дата и время] в [ТЦ / рынок]?'), ['дата и время', 'ТЦ / рынок']);
 assert.ok(matchesScript(SALES_SCRIPTS.find((s) => s.id === 'qualify-legal'), 'осоо'));
 assert.ok(!matchesScript(SALES_SCRIPTS.find((s) => s.id === 'qualify-legal'), 'imei'));
+
+// --- Поля шаблонов: дата, время, интервал, дата и время, выбор, текст --------------------
+const tpl = 'Будем [дата:День выезда] к [интервал:Время приезда]. Вы [дата:День выезда] на месте? [выбор:Формат|выезд|видеозвонок] в [ТЦ / рынок], [дата-время:Созвон]';
+const fields = parseScriptFields(tpl);
+assert.deepEqual(
+  fields.map((f) => [f.key, f.type]),
+  [
+    ['день выезда', 'date'],
+    ['время приезда', 'timeRange'],
+    ['формат', 'choice'],
+    ['тц / рынок', 'text'],
+    ['созвон', 'datetime'],
+  ],
+  'поля по порядку, одинаковая подпись — одно поле'
+);
+assert.deepEqual(fields[2].options, ['выезд', 'видеозвонок']);
+assert.deepEqual(fieldLabelsOf(tpl), ['День выезда', 'Время приезда', 'День выезда', 'Формат', 'ТЦ / рынок', 'Созвон']);
+assert.equal(
+  applyScriptFields(tpl, {}),
+  'Будем [День выезда] к [Время приезда]. Вы [День выезда] на месте? [Формат] в [ТЦ / рынок], [Созвон]',
+  'без значений — подписи без типов'
+);
+assert.equal(
+  applyScriptFields('Будем [дата:День выезда], Вы [дата:День выезда]?', { 'день выезда': '30 ноября (завтра)' }),
+  'Будем 30 ноября (завтра), Вы 30 ноября (завтра)?',
+  'значение подставляется во все места'
+);
+
+// Даты по календарю устройства: «сейчас» — 29.11.2026 (воскресенье)
+const now = new Date(2026, 10, 29, 12, 0);
+assert.equal(formatFieldDate('2026-11-29', now), '29 ноября (сегодня)');
+assert.equal(formatFieldDate('2026-11-30', now), '30 ноября (завтра)');
+assert.equal(formatFieldDate('2026-12-01', now), '1 декабря (послезавтра)');
+assert.equal(formatFieldDate('2026-12-02', now), '2 декабря (среда)');
+assert.equal(formatFieldDate('2027-01-04', now), '4 января 2027 (понедельник)');
+assert.equal(formatFieldValue({ type: 'time' }, '9:05'), '09:05');
+assert.equal(formatFieldValue({ type: 'timeRange' }, '16:00-17:00'), '16:00–17:00');
+assert.equal(formatFieldValue({ type: 'timeRange' }, '16:00-'), '16:00');
+assert.equal(formatFieldValue({ type: 'datetime' }, '2026-11-30T16:00', now), '30 ноября (завтра) в 16:00');
+assert.equal(formatFieldValue({ type: 'datetime' }, '2026-11-30T', now), '30 ноября (завтра)');
+assert.equal(formatFieldValue({ type: 'datetime' }, 'T16:00', now), '');
+assert.equal(formatFieldValue({ type: 'choice' }, ' выезд '), 'выезд');
+assert.equal(dateInputValue(1, now), '2026-11-30');
+assert.equal(dateInputValue(3, now), '2026-12-02');
+
+// Дата встречи лида — в первое поле каждого типа
+const appointment = new Date(2026, 10, 30, 16, 0).toISOString();
+assert.deepEqual(defaultFieldValues(fields, appointment), {
+  'день выезда': '2026-11-30',
+  'время приезда': '16:00-17:00',
+  созвон: '2026-11-30T16:00',
+});
+assert.deepEqual(defaultFieldValues(parseScriptFields('[дата-время:А] [дата-время:Б]'), appointment), { а: '2026-11-30T16:00' });
+assert.deepEqual(defaultFieldValues(fields, null), {});
+
+// Скрипты встреч используют поля с выбором, а не текст «[завтра]»
+const meetingTexts = SALES_SCRIPTS.filter((s) => s.category === 'Встреча').map((s) => s.text).join(' ');
+assert.ok(!/\[завтра\]|\[16:00/.test(meetingTexts), 'в скриптах встреч нет «[завтра]» и «[16:00…]»');
+assert.ok(parseScriptFields(SALES_SCRIPTS.find((s) => s.id === 'meeting-confirm').text).some((f) => f.type === 'timeRange'));
+assert.ok(!/\[(дата|время|интервал|дата-время|выбор):/.test(fillScript(meetingTexts, {})), 'fillScript скрывает типы полей');
+assert.ok(/\[дата:День выезда\]/.test(fillScript(meetingTexts, { keepFieldTypes: true })));
 
 console.log(`verify-sales-scripts: OK (${SALES_SCRIPTS.length} скриптов)`);

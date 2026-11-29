@@ -16,12 +16,16 @@ import {
   type SalesScript,
   type SalesScriptCategory,
 } from '@/lib/sales/scripts';
+import { applyScriptFields, defaultFieldValues, formatFieldValue, parseScriptFields, type ScriptField } from '@/lib/sales/fields';
+import { ScriptFieldInputs } from './ScriptFieldInputs';
 import { cn } from '@/lib/utils/cn';
 
 export interface WhatsAppTarget {
   phone: string;
   countryCode?: string | null;
   clientName?: string | null;
+  /** Дата встречи лида («Встреча») — подставляется в поля даты и времени шаблона */
+  appointmentAt?: string | null;
 }
 
 interface WhatsAppScriptModalProps {
@@ -44,6 +48,17 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
   const [selected, setSelected] = React.useState<SalesScript | null>(null);
   const [draft, setDraft] = React.useState('');
   const [copied, setCopied] = React.useState(false);
+  // Шаблон с подставленными именами и типами полей, поля и их значения (дата, время, варианты)
+  const [template, setTemplate] = React.useState('');
+  const [fields, setFields] = React.useState<ScriptField[]>([]);
+  const [values, setValues] = React.useState<Record<string, string>>({});
+  // Текст правили вручную — поля больше не пересобирают его (до «Вернуть текст по полям»)
+  const [edited, setEdited] = React.useState(false);
+  // Открытый скрипт показывается с начала (список мог быть прокручен вниз)
+  const composeTopRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (selected) composeTopRef.current?.scrollIntoView({ block: 'start' });
+  }, [selected]);
   // Скрипты, уже отправленные в этом окне: отмечаются галочкой, чтобы идти по порядку
   const [sentIds, setSentIds] = React.useState<string[]>([]);
 
@@ -79,10 +94,34 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
   const plainChatHref = waHref(target.phone, target.countryCode);
   const manualFields = selected ? manualFieldsOf(draft) : [];
 
+  const compose = (tpl: string, fieldList: ScriptField[], raw: Record<string, string>) =>
+    applyScriptFields(
+      tpl,
+      Object.fromEntries(fieldList.map((f) => [f.key, formatFieldValue(f, raw[f.key])]))
+    );
+
   const openScript = (script: SalesScript) => {
+    const tpl = fillScript(script.text, { ...fillContext, keepFieldTypes: true });
+    const fieldList = parseScriptFields(tpl);
+    const initial = defaultFieldValues(fieldList, target.appointmentAt);
     setSelected(script);
-    setDraft(fillScript(script.text, fillContext));
+    setTemplate(tpl);
+    setFields(fieldList);
+    setValues(initial);
+    setEdited(false);
+    setDraft(compose(tpl, fieldList, initial));
     setCopied(false);
+  };
+
+  const changeField = (key: string, raw: string) => {
+    const next = { ...values, [key]: raw };
+    setValues(next);
+    if (!edited) setDraft(compose(template, fields, next));
+  };
+
+  const resetToFields = () => {
+    setEdited(false);
+    setDraft(compose(template, fields, values));
   };
 
   const backToList = () => {
@@ -154,7 +193,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
       footer={footer}
     >
       {selected ? (
-        <div className="space-y-3">
+        <div className="space-y-3" ref={composeTopRef}>
           <button
             type="button"
             onClick={backToList}
@@ -167,9 +206,21 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
             <p className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400">{selected.category}</p>
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{selected.title}</h3>
           </div>
+          <ScriptFieldInputs fields={fields} values={values} onChange={changeField} />
+          {edited && fields.length > 0 && (
+            <p className="text-[11px] text-amber-700 dark:text-amber-300">
+              Текст изменен вручную — поля выше в него больше не подставляются.{' '}
+              <button type="button" onClick={resetToFields} className="font-semibold underline underline-offset-2">
+                Вернуть текст по полям
+              </button>
+            </p>
+          )}
           <Textarea
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setEdited(true);
+            }}
             rows={9}
             aria-label="Текст сообщения"
             className="text-sm leading-relaxed"

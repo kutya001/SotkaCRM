@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check, UserMinus, Search } from 'lucide-react';
 import { EmployeeColorDot } from '@/components/ui/EmployeeBadge';
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 
 export interface CuratorManager {
   user_id: string;
@@ -36,6 +37,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
   size = 'sm',
   className = '',
 }) => {
+  const { nameOf } = useEmployeeNames();
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [isUpdating, setIsUpdating] = useState(false);
@@ -261,7 +263,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
                       className="truncate font-medium"
                       style={mgr.color ? { color: mgr.color } : undefined}
                     >
-                      {mgr.full_name}
+                      {nameOf(mgr.user_id, mgr.full_name)}
                     </span>
                   </div>
                   {isSelected && (

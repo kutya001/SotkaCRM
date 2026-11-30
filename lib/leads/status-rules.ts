@@ -77,6 +77,21 @@ export const LINK_ONLY_STATUS: LeadStatus = 'Подписан';
 
 export type LeadStatusCheck = { ok: true } | { ok: false; reason: string };
 
+/**
+ * Явный статус «Подписан»: выбор в списке статусов открывает привязку к зарегистрированной организации
+ * (продавцу платформы). Можно, если есть право «leads.link_seller», лид в области видимости,
+ * еще не привязан и не отменен (отмененный сначала возвращают в работу).
+ */
+export function canLinkLeadToSeller(actor: LeadActor, lead: LeadAccessInfo): LeadStatusCheck {
+  if (!hasPermission(actor.permissions, 'leads.link_seller')) {
+    return { ok: false, reason: 'Статус «Подписан» ставится привязкой к продавцу — у вашей роли нет такого права' };
+  }
+  if (!isLeadInScope(actor, lead)) return { ok: false, reason: 'Лид вне вашей области видимости' };
+  if (lead.seller_phone) return { ok: false, reason: 'Лид уже привязан к продавцу' };
+  if (lead.status === 'Отмена') return { ok: false, reason: 'Отмененный лид нельзя привязать к продавцу — сначала верните его в работу' };
+  return { ok: true };
+}
+
 /** Построение субъекта из серверного AuthContext (или любого объекта с profile.user_id и permissions) */
 export function leadActorFrom(ctx: { permissions: string[]; profile: { user_id: string } }): LeadActor {
   return { userId: ctx.profile.user_id, permissions: ctx.permissions };

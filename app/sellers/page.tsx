@@ -1,5 +1,6 @@
 'use client';
 
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -182,6 +183,7 @@ export default function SellersPage() {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const user = useUser();
+  const { nameOf } = useEmployeeNames();
   const currentUserId = user.profile?.user_id || '';
   // Права назначенной роли
   const canTake = user.can('sellers.take');
@@ -1336,7 +1338,7 @@ export default function SellersPage() {
               <option value="unassigned">— Без консультанта —</option>
               {managers.map((m) => (
                 <option key={m.user_id} value={m.user_id}>
-                  ● {m.full_name}
+                  ● {nameOf(m.user_id, m.full_name)}
                 </option>
               ))}
             </>
@@ -1626,7 +1628,7 @@ export default function SellersPage() {
                   <option value="null" className="text-zinc-900 bg-white">Без консультанта</option>
                   {managers.map((m) => (
                     <option key={m.user_id} value={m.user_id} className="text-zinc-900 bg-white">
-                      {m.full_name}
+                      {nameOf(m.user_id, m.full_name)}
                     </option>
                   ))}
                 </select>

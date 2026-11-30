@@ -404,6 +404,8 @@ export const createEmployeeSchema = z
 export const updateEmployeeSchema = z
   .object({
     full_name: z.string().min(2, 'ФИО должно содержать минимум 2 символа').optional(),
+    /** Короткое имя для интерфейса (057): пусто — показывается ФИО */
+    short_name: z.string().max(40, 'Короткое имя — не длиннее 40 символов').nullable().optional(),
     phone: fullPhoneSchema,
     role: userRoleEnumSchema.optional(),
     role_id: roleIdSchema,

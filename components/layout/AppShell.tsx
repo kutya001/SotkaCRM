@@ -9,6 +9,7 @@ import { MobileBottomBar } from '@/components/layout/MobileBottomBar';
 import { FAB } from '@/components/layout/FAB';
 import { useToast } from '@/components/ui/Toast';
 import { useUser } from '@/components/auth/AuthProvider';
+import { EmployeeNamesProvider } from '@/components/employees/EmployeeNamesProvider';
 import { GuideProvider } from '@/components/onboarding/GuideProvider';
 import { Plus } from 'lucide-react';
 
@@ -138,6 +139,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AppShellContext.Provider value={contextValue}>
+      <EmployeeNamesProvider>
       <GuideProvider>
       <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-white dark:selection:text-zinc-900">
         {/* ДЕСКТОПНЫЙ СЛОЙ (экран >= 1024px) */}
@@ -200,6 +202,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <MobileBottomBar userRole={role} />
       </div>
       </GuideProvider>
+      </EmployeeNamesProvider>
     </AppShellContext.Provider>
   );
 }

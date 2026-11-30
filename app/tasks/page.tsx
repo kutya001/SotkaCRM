@@ -1,5 +1,6 @@
 'use client';
 
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import * as React from 'react';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { DataJournal, JournalMenuItem, type ColumnDef, type DataJournalTab, type StatusOption } from '@/components/ui/DataJournal';
@@ -86,6 +87,7 @@ export default function TasksPage() {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const user = useUser();
+  const { nameOf } = useEmployeeNames();
   const role = user.role;
   const userId = user.profile?.user_id || '';
   const actor = React.useMemo(() => ({ userId, permissions: user.permissions }), [userId, user.permissions]);
@@ -536,7 +538,7 @@ export default function TasksPage() {
                   </option>
                   {employees.map((emp) => (
                     <option key={emp.user_id} value={emp.user_id} className="text-zinc-900 bg-white">
-                      {emp.full_name}
+                      {nameOf(emp.user_id, emp.full_name)}
                     </option>
                   ))}
                 </select>

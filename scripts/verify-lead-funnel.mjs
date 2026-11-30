@@ -16,6 +16,7 @@ import { missingColumnName, missingEnumValue, schemaMismatchMessage } from '../l
 import { buildLeadStatusMatrix, leadMatrixHref, UNASSIGNED_LABEL, REMOVED_EMPLOYEE_LABEL } from '../lib/leads/matrix.ts';
 import { LEAD_PROFILE_FIELDS, describeProfileChanges, diffLeadProfile, isLeadProfileColumn, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '../lib/leads/profile.ts';
 import { buildStatusComment } from '../lib/leads/status-comment.ts';
+import { LEAD_HISTORY_FIELDS, describeLeadEvent, formatHistoryValue } from '../lib/leads/history.ts';
 import { readFileSync } from 'node:fs';
 
 // Каждому статусу — свой счетчик
@@ -198,6 +199,42 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   assert.match(statusRoute, /select\('client_name, point_name, owner_name, address, preferred_plan_id'\)/);
   assert.ok(!/['"]phone['"]/.test(statusRoute), 'номер телефона через /status не меняется');
   assert.equal(describeProfileChanges({ client_name: 'Айбек Асанов', address: 'Ленина 5' }), 'Уточнено: имя «Айбек Асанов», адрес «Ленина 5»');
+}
+
+// --- Журнал изменений лида (lib/leads/history.ts, миграция 057) -------------------------------
+{
+  const lookups = { userName: (id) => ({ u1: 'Айбек', u2: 'Нурлан' })[id], planName: (id) => ({ 'PLN-PREM': 'Премиум' })[id] };
+  const status = describeLeadEvent({ event_type: 'updated', changes: { status: ['Назначен', 'Встреча'], meeting_at: [null, '2026-12-01T06:00:00+00:00'] } }, lookups);
+  assert.equal(status.title, 'Смена статуса');
+  assert.deepEqual(status.lines.map((l) => [l.label, l.from, l.to]), [
+    ['Статус', 'Назначен', 'Встреча'],
+    ['Встреча', '—', '01.12.2026 - 12:00'],
+  ], 'порядок полей, дата по Бишкеку без секунд');
+  const assign = describeLeadEvent({ event_type: 'updated', changes: { assigned_to: ['u1', 'u2'] } }, lookups);
+  assert.equal(assign.title, 'Смена ответственного');
+  assert.deepEqual([assign.lines[0].from, assign.lines[0].to], ['Айбек', 'Нурлан']);
+  assert.equal(describeLeadEvent({ event_type: 'updated', changes: { seller_phone: [null, '+996555123456'] } }).title, 'Привязан к продавцу');
+  assert.equal(describeLeadEvent({ event_type: 'updated', changes: { seller_phone: ['+996555123456', null] } }).title, 'Отвязан от продавца');
+  assert.equal(describeLeadEvent({ event_type: 'updated', changes: { next_contact_at: ['2026-12-01T06:00:00Z', '2026-12-02T06:00:00Z'] } }).title, 'Перенос даты');
+  assert.equal(describeLeadEvent({ event_type: 'created', changes: { status: [null, 'Открыт'] } }).title, 'Лид создан');
+  assert.equal(describeLeadEvent({ event_type: 'updated', changes: { address: [null, 'Ленина 5'], client_name: ['Айбек', 'Айбек Асанов'] } }).title, 'Изменение данных');
+  assert.equal(formatHistoryValue('phone', '700123456'), '+996 700 123 456');
+  assert.equal(formatHistoryValue('preferred_plan_id', 'PLN-PREM', lookups), 'Премиум');
+  assert.equal(formatHistoryValue('assigned_to', 'unknown', lookups), 'Сотрудник');
+  assert.equal(formatHistoryValue('point_name', null), '—');
+  // Триггер пишет те же поля, что умеет показать окно
+  const m057 = readFileSync(new URL('../supabase/migrations/057_lead_events_and_short_name.sql', import.meta.url), 'utf8');
+  for (const f of Object.keys(LEAD_HISTORY_FIELDS)) assert.ok(m057.includes(`'${f}'`), `057: поле ${f} не пишется в журнал`);
+  for (const t of ['CREATE TABLE IF NOT EXISTS public.lead_events', 'trg_leads_log_event', "'x-crm-actor'", "'service_role'", 'short_name VARCHAR(40)', "NOTIFY pgrst, 'reload schema'"]) {
+    assert.ok(m057.includes(t), `057: нет ${t}`);
+  }
+  // Автор изменения: requireAuth заводит держатель до первого await, сервисный клиент шлет заголовок
+  const checkRole = readFileSync(new URL('../lib/auth/check-role.ts', import.meta.url), 'utf8');
+  const authBody = checkRole.slice(checkRole.indexOf('export const requireAuth'));
+  assert.ok(authBody.indexOf('beginActorScope()') < authBody.indexOf('await '), 'держатель автора — до первого await');
+  assert.match(authBody, /actor\.userId = profile\.user_id/);
+  const adminClient = readFileSync(new URL('../lib/supabase/admin.ts', import.meta.url), 'utf8');
+  assert.match(adminClient, /'x-crm-actor': actorId/);
 }
 
 // --- Быстрые даты встречи и звонка: завтра 12:00 (по умолчанию), 15:00, 16:00, 18:00 --------

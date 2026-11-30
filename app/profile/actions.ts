@@ -11,6 +11,8 @@ export interface UserProfileData {
   user_id: string;
   login: string;
   full_name: string;
+  /** Короткое имя для интерфейса (057); null — полное ФИО */
+  short_name: string | null;
   phone: string | null;
   /** Базовый профиль (устаревший enum), синхронизируется с назначенной ролью */
   role: UserRole;
@@ -80,7 +82,7 @@ export interface UserKpiResponse {
 }
 
 const PROFILE_COLUMNS =
-  'user_id, login, full_name, phone, role, role_id, roles:role_id(name), is_active, color, created_at, last_active_at, address, latitude, longitude, inn, birth_date, gender, bio, telegram_username';
+  'user_id, login, full_name, short_name, phone, role, role_id, roles:role_id(name), is_active, color, created_at, last_active_at, address, latitude, longitude, inn, birth_date, gender, bio, telegram_username';
 
 /** Строка users с присоединенной ролью → UserProfileData (role_name сплющивается из roles) */
 function toProfileData(row: any): UserProfileData {
@@ -382,6 +384,8 @@ export async function getAllUsersForAdmin(): Promise<{
  */
 export async function updateProfileData(input: {
   full_name?: string;
+  /** Короткое имя: свое — всегда, чужое — employees.edit; пустое — сбросить (показывается ФИО) */
+  short_name?: string | null;
   phone?: string | null;
   role?: UserRole;
   role_id?: string;
@@ -427,6 +431,14 @@ export async function updateProfileData(input: {
       return { success: false, error: 'ФИО должно содержать минимум 2 символа' };
     }
     updates.full_name = input.full_name.trim();
+  }
+
+  if (input.short_name !== undefined) {
+    const shortName = (input.short_name || '').trim();
+    if (shortName.length > 40) {
+      return { success: false, error: 'Короткое имя — не длиннее 40 символов' };
+    }
+    updates.short_name = shortName || null;
   }
 
   if (input.phone !== undefined) {

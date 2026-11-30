@@ -33,6 +33,7 @@ import { type LeadPlanOption, pickLeadProfile, planOptionLabel, planPriceLabel, 
 import {
   LEAD_STATUSES,
   LINK_ONLY_STATUS,
+  canLinkLeadToSeller,
   allowedLeadTransitions,
   canAssignLead,
   canChangeLeadStatus,
@@ -106,6 +107,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/components/auth/AuthProvider';
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import type { LeadStatus, UserRole } from '@/types/database.types';
 import { EmployeeBadge, EmployeeColorDot } from '@/components/ui/EmployeeBadge';
 
@@ -115,6 +117,7 @@ function LeadsContent() {
   const confirm = useConfirm();
   const searchParams = useSearchParams();
   const user = useUser();
+  const { nameOf } = useEmployeeNames();
 
   const [leads, setLeads] = React.useState<LeadItem[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
@@ -238,6 +241,8 @@ function LeadsContent() {
   const [mappingModal, setMappingModal] = React.useState<{
     isOpen: boolean;
     lead: LeadItem | null;
+    /** Открыто выбором статуса «Подписан» */
+    viaStatus?: boolean;
   }>({
     isOpen: false,
     lead: null,
@@ -505,7 +510,7 @@ function LeadsContent() {
         filterType: 'select',
         filterOptions: [
           { value: '', label: '— Не назначен —' },
-          ...consultants.map((c) => ({ value: c.user_id, label: c.full_name })),
+          ...consultants.map((c) => ({ value: c.user_id, label: nameOf(c.user_id, c.full_name) })),
         ],
         renderCell: (row) => {
           if (canAssignLeads && !row.seller_phone) {
@@ -539,7 +544,7 @@ function LeadsContent() {
                   <option value="">— Не назначен —</option>
                   {consultants.map((c) => (
                     <option key={c.user_id} value={c.user_id}>
-                      ● {c.full_name}
+                      ● {nameOf(c.user_id, c.full_name)}
                     </option>
                   ))}
                 </select>
@@ -643,7 +648,7 @@ function LeadsContent() {
         ),
       },
     ],
-    [canAssignLeads, consultants, fetchInitialData, showToast, duplicateCount, profileSchemaReady, planOptions, planById]
+    [canAssignLeads, consultants, fetchInitialData, showToast, duplicateCount, profileSchemaReady, planOptions, planById, nameOf]
   );
 
   // Конфигурация полей EntityModal (мемоизирована для предотвращения сброса формы при ререндере)
@@ -755,13 +760,13 @@ function LeadsContent() {
           { value: '', label: '— Не назначен —' },
           ...consultants.map((c) => ({
             value: c.user_id,
-            label: `● ${c.full_name} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
+            label: `● ${nameOf(c.user_id, c.full_name)} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
           })),
         ],
         // В карточке — имя и цвет сотрудника вместо идентификатора
         renderCustomView: (_val, lead) =>
           lead.assigned_user ? (
-            <EmployeeBadge name={lead.assigned_user.full_name} color={lead.assigned_user.color} size="sm" />
+            <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
           ) : (
             <span className="text-zinc-400">— Не назначен —</span>
           ),
@@ -816,7 +821,7 @@ function LeadsContent() {
                     className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
                   >
                     <MessageSquareText className="w-3.5 h-3.5" strokeWidth={1.75} />
-                    История комментариев и новый комментарий
+                    История изменений и комментарии
                   </button>
                 </div>
               ),
@@ -839,7 +844,7 @@ function LeadsContent() {
         hidden: (lead) => !isCancelStatus(lead.status),
       },
     ],
-    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById]
+    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById, nameOf]
   );
 
   // Права на редактирование полей текущего лида в EntityModal (единые правила по правам роли)
@@ -852,23 +857,32 @@ function LeadsContent() {
     [leadActor, modalState.selectedLead, canAssignLeads]
   );
 
+  /** «Подписан» в списке статусов, если лид можно привязать к организации (выбор открывает привязку) */
+  const withSignedOption = React.useCallback(
+    (lead: LeadItem, allowed: LeadStatus[]): LeadStatus[] =>
+      canLinkLeadToSeller(leadActor, lead).ok && !allowed.includes(LINK_ONLY_STATUS)
+        ? [...allowed, LINK_ONLY_STATUS]
+        : allowed,
+    [leadActor]
+  );
+
   // Статусы, в которые текущий пользователь может перевести открытый в карточке лид
   const allowedStatusesForModal = React.useMemo(
     () =>
       modalState.selectedLead && modalState.mode !== 'create'
-        ? allowedLeadTransitions(leadActor, modalState.selectedLead).filter(statusAvailable)
+        ? withSignedOption(modalState.selectedLead, allowedLeadTransitions(leadActor, modalState.selectedLead).filter(statusAvailable))
         : [],
-    [leadActor, modalState.selectedLead, modalState.mode, statusAvailable]
+    [leadActor, modalState.selectedLead, modalState.mode, statusAvailable, withSignedOption]
   );
 
   // Варианты статуса для строки/карточки реестра: только разрешенные переходы (иначе — бейдж)
   const getLeadStatusOptions = React.useCallback(
     (row: LeadItem) => {
-      const allowed = allowedLeadTransitions(leadActor, row).filter(statusAvailable);
+      const allowed = withSignedOption(row, allowedLeadTransitions(leadActor, row).filter(statusAvailable));
       if (allowed.length === 0) return null;
       return PIPELINE_STATUS_OPTIONS.filter((o) => o.value === row.status || allowed.includes(o.value as LeadStatus));
     },
-    [leadActor, statusAvailable]
+    [leadActor, statusAvailable, withSignedOption]
   );
 
   // Обработчики строк DataJournal
@@ -979,6 +993,16 @@ function LeadsContent() {
    */
   const changeLeadStatus = React.useCallback(
     async (lead: LeadItem, newStatus: string): Promise<boolean> => {
+      // «Подписан» — привязка к зарегистрированной организации (продавцу платформы)
+      if (newStatus === LINK_ONLY_STATUS) {
+        const link = canLinkLeadToSeller(leadActor, lead);
+        if (!link.ok) {
+          showToast(link.reason, 'error');
+          return false;
+        }
+        setMappingModal({ isOpen: true, lead, viaStatus: true });
+        return false;
+      }
       const check = canChangeLeadStatus(leadActor, lead, newStatus);
       if (!check.ok) {
         showToast(check.reason, 'error');
@@ -1244,7 +1268,7 @@ function LeadsContent() {
           <option value="unassigned">— Без консультанта —</option>
           {consultants.map((c) => (
             <option key={c.user_id} value={c.user_id}>
-              ● {c.full_name}
+              ● {nameOf(c.user_id, c.full_name)}
             </option>
           ))}
         </select>
@@ -1278,7 +1302,7 @@ function LeadsContent() {
       { id: UNASSIGNED_COLUMN, label: 'Не назначен', icon: UserX, colorClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30' },
       ...consultants.map((c) => ({
         id: c.user_id,
-        label: c.full_name,
+        label: nameOf(c.user_id, c.full_name),
         marker: <EmployeeColorDot color={c.color} size="sm" />,
       })),
     ];
@@ -1288,7 +1312,7 @@ function LeadsContent() {
         known.add(lead.assigned_to);
         assigneeColumns.push({
           id: lead.assigned_to,
-          label: lead.assigned_user?.full_name || 'Сотрудник',
+          label: nameOf(lead.assigned_to, lead.assigned_user?.full_name),
           marker: <EmployeeColorDot color={lead.assigned_user?.color} size="sm" />,
         });
       }
@@ -1313,7 +1337,7 @@ function LeadsContent() {
       if (groupingId === 'status') {
         // «Подписан» — через окно привязки к продавцу; «Отмена» — через окно причины
         if (columnId === LINK_ONLY_STATUS) {
-          setMappingModal({ isOpen: true, lead: row });
+          setMappingModal({ isOpen: true, lead: row, viaStatus: true });
           return;
         }
         const changed = await changeLeadStatus(row, columnId);
@@ -1378,7 +1402,7 @@ function LeadsContent() {
               <div className="min-w-0 overflow-hidden">
                 {groupingId === 'status' ? (
                   row.assigned_user ? (
-                    <EmployeeBadge name={row.assigned_user.full_name} color={row.assigned_user.color} size="xs" />
+                    <EmployeeBadge name={row.assigned_user.full_name} userId={row.assigned_user.user_id} color={row.assigned_user.color} size="xs" />
                   ) : (
                     <span className="text-[10px] text-amber-600 dark:text-amber-400">Не назначен</span>
                   )
@@ -1413,7 +1437,7 @@ function LeadsContent() {
         );
       },
     };
-  }, [consultants, leads, leadActor, canLinkSeller, changeLeadStatus, showToast, duplicateCount, statusAvailable]);
+  }, [consultants, leads, leadActor, canLinkSeller, changeLeadStatus, showToast, duplicateCount, statusAvailable, nameOf]);
 
   // Фильтрация лидов по статусу и консультанту
   const filteredLeads = React.useMemo(() => {
@@ -1459,9 +1483,9 @@ function LeadsContent() {
         <>
           <JournalMenuItem
             icon={MessageSquareText}
-            label="Комментарии"
+            label="История и комментарии"
             tone="info"
-            title="История комментариев и новый комментарий"
+            title="Кто и когда менял лид, комментарии и новый комментарий"
             onClick={() => openComments(row)}
           />
           {statusDateField(row.status) && canRescheduleLead(leadActor, row).ok && (
@@ -1629,7 +1653,7 @@ function LeadsContent() {
                 <option value="null" className="text-zinc-900 bg-white">Без консультанта</option>
                 {consultants.map((c) => (
                   <option key={c.user_id} value={c.user_id} className="text-zinc-900 bg-white">
-                    {c.full_name}
+                    {nameOf(c.user_id, c.full_name)}
                   </option>
                 ))}
               </select>
@@ -1704,10 +1728,10 @@ function LeadsContent() {
                   className="bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300"
                   leftIcon={<MessageSquareText className="w-3.5 h-3.5" strokeWidth={1.75} />}
                   onClick={() => openComments(lead)}
-                  title="История комментариев и новый комментарий"
+                  title="История изменений, комментарии и новый комментарий"
                   data-tour="lead-comment-button"
                 >
-                  Комментарий
+                  История
                 </Button>
                 {statusDateField(lead.status) && canRescheduleLead(leadActor, lead).ok && (
                   <Button
@@ -1819,6 +1843,7 @@ function LeadsContent() {
             isOpen={mappingModal.isOpen}
             onClose={() => setMappingModal({ isOpen: false, lead: null })}
             lead={mappingModal.lead}
+            viaStatus={mappingModal.viaStatus}
             currentUserId={currentUserId}
             employees={consultants.map((c) => ({ user_id: c.user_id, full_name: c.full_name, login: c.login, role: c.role, color: c.color ?? null }))}
             onSuccess={async () => {

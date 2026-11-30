@@ -31,12 +31,17 @@ export async function GET(_req: NextRequest) {
       if (!data || data.length < PAGE) break;
     }
 
-    const { data: users, error: usersError } = await admin
+    // В строках — короткое имя сотрудника (057), до миграции — полное ФИО
+    let { data: users, error: usersError } = await admin
       .from('users')
-      .select('user_id, full_name, color, is_active');
+      .select('user_id, full_name, short_name, color, is_active');
+    if (usersError) {
+      ({ data: users, error: usersError } = (await admin.from('users').select('user_id, full_name, color, is_active')) as any);
+    }
     if (usersError) throw usersError;
+    const employees = (users || []).map((u: any) => ({ ...u, full_name: (u.short_name || '').trim() || u.full_name }));
 
-    return apiSuccess(buildLeadStatusMatrix(leads, users || []));
+    return apiSuccess(buildLeadStatusMatrix(leads, employees));
   } catch (err) {
     return handleApiError(err);
   }

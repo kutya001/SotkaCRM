@@ -1,14 +1,15 @@
 'use client';
 
 import * as React from 'react';
-import { Loader2, MessageSquareText, Send } from 'lucide-react';
+import { History, Loader2, MessageSquareText, Send } from 'lucide-react';
 import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Field';
 import { EmployeeColorDot } from '@/components/ui/EmployeeBadge';
 import { useToast } from '@/components/ui/Toast';
 import { useUser } from '@/components/auth/AuthProvider';
-import { api, type LeadCommentDto } from '@/lib/api/client';
+import { api, type LeadCommentDto, type LeadHistoryDto } from '@/lib/api/client';
+import { describeLeadEvent, type LeadEventDto } from '@/lib/leads/history';
 import { formatDateTime } from '@/lib/utils/format';
 import { cn } from '@/lib/utils/cn';
 
@@ -26,9 +27,19 @@ interface LeadCommentsModalProps {
 
 const MAX_LENGTH = 4000;
 
+type FeedFilter = 'all' | 'comments' | 'events';
+const FILTERS: { id: FeedFilter; label: string }[] = [
+  { id: 'all', label: 'Всё' },
+  { id: 'comments', label: 'Комментарии' },
+  { id: 'events', label: 'Изменения' },
+];
+
+type FeedItem = { kind: 'comment'; at: string; comment: LeadCommentDto } | { kind: 'event'; at: string; event: LeadEventDto };
+
 /**
- * История комментариев лида: кто и когда писал, от старых к новым (новые внизу, как в чате),
- * и поле нового комментария. Открывается кнопкой «Комментарий» в карточке лида и меню строки.
+ * История лида: комментарии (кто и когда писал) и журнал изменений (057: что было → что стало, кто и когда)
+ * одной лентой от старых к новым, фильтр «Всё / Комментарии / Изменения» и поле нового комментария.
+ * Открывается кнопкой «Комментарий» в карточке лида и пунктом «История и комментарии» в меню строки.
  */
 export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModalProps) {
   const { showToast } = useToast();
@@ -36,6 +47,8 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
   const myId = user.profile?.user_id;
 
   const [comments, setComments] = React.useState<LeadCommentDto[]>([]);
+  const [history, setHistory] = React.useState<LeadHistoryDto | null>(null);
+  const [filter, setFilter] = React.useState<FeedFilter>('all');
   const [historyAvailable, setHistoryAvailable] = React.useState(true);
   const [canComment, setCanComment] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
@@ -51,14 +64,20 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
     let cancelled = false;
     setLoading(true);
     setComments([]);
+    setHistory(null);
+    setFilter('all');
     setDraft('');
+    // Журнал изменений грузится рядом с комментариями; его ошибка не мешает ленте комментариев
+    const historyLoad = api.leads.getHistory(leadId).catch(() => null);
     api.leads
       .getComments(leadId)
-      .then((res) => {
+      .then(async (res) => {
         if (cancelled) return;
         setComments(res.comments);
         setHistoryAvailable(res.history_available);
         setCanComment(res.can_comment);
+        const events = await historyLoad;
+        if (!cancelled) setHistory(events);
       })
       .catch((err: any) => {
         if (!cancelled) showToast(err?.message || 'Не удалось загрузить комментарии', 'error');
@@ -74,12 +93,27 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
   // Новые комментарии внизу: после загрузки и отправки лента прокручивается к последнему
   React.useEffect(() => {
     if (!loading) listEndRef.current?.scrollIntoView({ block: 'end' });
-  }, [loading, comments.length]);
+  }, [loading, comments.length, filter]);
 
   // Поле ввода в фокусе сразу — кнопка «Комментарий» ведет к быстрому добавлению
   React.useEffect(() => {
     if (!loading && canComment) inputRef.current?.focus({ preventScroll: true });
   }, [loading, canComment]);
+
+  const feed = React.useMemo<FeedItem[]>(() => {
+    const items: FeedItem[] = [];
+    if (filter !== 'events') for (const c of comments) items.push({ kind: 'comment', at: c.created_at || '', comment: c });
+    if (filter !== 'comments') for (const e of history?.events || []) items.push({ kind: 'event', at: e.created_at, event: e });
+    return items.sort((a, b) => Date.parse(a.at || '0') - Date.parse(b.at || '0'));
+  }, [comments, history, filter]);
+
+  const lookups = React.useMemo(
+    () => ({
+      userName: (id: string) => history?.users[id],
+      planName: (id: string) => history?.plans[id],
+    }),
+    [history]
+  );
 
   if (!target || !leadId) return null;
 
@@ -145,10 +179,31 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
       size="lg"
       tone="info"
       icon={MessageSquareText}
-      title="Комментарии"
+      title="История и комментарии"
       subtitle={target.client_name || 'Лид'}
       footer={footer}
       bodyClassName="min-h-[40vh]"
+      headerExtra={
+        <div className="flex items-center gap-1.5" role="tablist" aria-label="Что показывать">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              role="tab"
+              aria-selected={filter === f.id}
+              onClick={() => setFilter(f.id)}
+              className={cn(
+                'px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors',
+                filter === f.id
+                  ? 'bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 border-transparent'
+                  : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      }
     >
       <div className="space-y-3" data-tour="lead-comments-list">
         {!historyAvailable && (
@@ -161,10 +216,57 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
           <div className="py-10 flex justify-center text-zinc-400">
             <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
           </div>
-        ) : comments.length === 0 ? (
-          <p className="py-10 text-center text-xs text-zinc-400">Комментариев пока нет</p>
+        ) : feed.length === 0 ? (
+          <p className="py-10 text-center text-xs text-zinc-400">
+            {filter === 'events'
+              ? history?.history_available === false
+                ? 'Журнал изменений включится после обновления базы (миграция 057)'
+                : 'Изменений пока нет — журнал ведется с момента его включения'
+              : filter === 'comments'
+              ? 'Комментариев пока нет'
+              : 'Пока пусто'}
+          </p>
         ) : (
-          comments.map((c) => {
+          feed.map((item) => {
+            if (item.kind === 'event') {
+              const e = item.event;
+              const view = describeLeadEvent(e, lookups);
+              const mineEvent = Boolean(myId && e.actor?.user_id === myId);
+              return (
+                <div
+                  key={e.event_id}
+                  className="rounded-2xl border border-dashed border-zinc-200 dark:border-zinc-700 px-3.5 py-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="flex items-center gap-1.5 min-w-0 text-zinc-500 dark:text-zinc-400">
+                      <History className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
+                      <span className="font-semibold text-zinc-700 dark:text-zinc-200">{view.title}</span>
+                      <span className="truncate">
+                        · {e.actor ? (mineEvent ? 'Вы' : e.actor.name) : 'Система'}
+                      </span>
+                    </span>
+                    <span className="tabular-nums text-zinc-400 flex-shrink-0">{formatDateTime(e.created_at)}</span>
+                  </div>
+                  {view.lines.length > 0 && (
+                    <ul className="space-y-0.5 text-xs text-zinc-600 dark:text-zinc-300">
+                      {view.lines.map((l) => (
+                        <li key={l.field} className="break-words">
+                          <span className="text-zinc-400">{l.label}: </span>
+                          {e.event_type === 'updated' && (
+                            <>
+                              <span className="line-through decoration-zinc-400/70 text-zinc-400">{l.from}</span>
+                              <span className="text-zinc-400"> → </span>
+                            </>
+                          )}
+                          <span className="font-semibold text-zinc-800 dark:text-zinc-100">{l.to}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            }
+            const c = item.comment;
             const mine = Boolean(myId && c.author?.user_id === myId);
             return (
               <div
@@ -180,11 +282,11 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
                   <span className="flex items-center gap-1.5 min-w-0 font-semibold text-zinc-700 dark:text-zinc-200">
                     {c.author ? <EmployeeColorDot color={c.author.color} size="xs" /> : null}
                     <span className="truncate">
-                      {c.author ? (mine ? 'Вы' : c.author.full_name) : c.is_legacy ? 'Прежний комментарий' : 'Сотрудник удален'}
+                      {c.author ? (mine ? 'Вы' : c.author.short_name || c.author.full_name) : c.is_legacy ? 'Прежний комментарий' : 'Сотрудник удален'}
                     </span>
                   </span>
                   {c.created_at && (
-                    <span className="font-mono text-zinc-400 flex-shrink-0">{formatDateTime(c.created_at)}</span>
+                    <span className="tabular-nums text-zinc-400 flex-shrink-0">{formatDateTime(c.created_at)}</span>
                   )}
                 </div>
                 <p className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-100 whitespace-pre-wrap break-words">{c.body}</p>

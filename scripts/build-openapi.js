@@ -441,6 +441,77 @@ const openapi = {
         }
       }
     },
+    "/api/v1/leads/{id}/history": {
+      get: {
+        tags: ["Leads"],
+        summary: "Журнал изменений лида",
+        description: "События из lead_events (057): кто, когда и что изменил — {поле: [было, стало]}. Права leads.menu и лид в области видимости. users и plans — имена для показа.",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+        responses: {
+          200: {
+            description: "События от старых к новым",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    events: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          event_id: { type: "string" },
+                          event_type: { type: "string", enum: ["created", "updated"] },
+                          created_at: { type: "string", format: "date-time" },
+                          actor: { type: "object", nullable: true, properties: { user_id: { type: "string" }, name: { type: "string" }, color: { type: "string", nullable: true } } },
+                          changes: { type: "object", additionalProperties: { type: "array", minItems: 2, maxItems: 2, items: {} }, example: { status: ["Назначен", "Встреча"] } }
+                        }
+                      }
+                    },
+                    users: { type: "object", additionalProperties: { type: "string" } },
+                    plans: { type: "object", additionalProperties: { type: "string" } },
+                    history_available: { type: "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/employees/names": {
+      get: {
+        tags: ["Employees"],
+        summary: "Справочник имен сотрудников",
+        description: "Короткое имя (057) и полное ФИО для интерфейса. Любой вошедший сотрудник.",
+        responses: {
+          200: {
+            description: "Сотрудники",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    items: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          user_id: { type: "string" },
+                          full_name: { type: "string" },
+                          short_name: { type: "string", nullable: true },
+                          color: { type: "string", nullable: true }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/leads/plans": {
       get: {
         tags: ["Leads"],

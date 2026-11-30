@@ -15,6 +15,7 @@ import {
   canEditLeadComment,
   canEditLeadDetails,
   canEditLeadPhone,
+  canLinkLeadToSeller,
   isCancelReasonCodeCheckError,
   TRIAL_DAYS,
   implicitStatusForAssignment,
@@ -355,5 +356,16 @@ for (const f of ['app/api/v1/leads/[id]/link-seller/route.ts', 'app/api/v1/leads
   assert.match(src, /buildStatusComment\(/, `${f}: комментарий не пишется в историю`);
   assert.match(src, /addLeadComment\(/);
 }
+
+// --- Явный «Подписан»: выбор статуса открывает привязку к организации ------------------------------
+assert.equal(canLinkLeadToSeller(actor('consultant'), lead('Встреча')).ok, true, 'консультант с правом привязки');
+assert.equal(canLinkLeadToSeller(actor('consultant'), lead('Пробный период')).ok, true);
+assert.match(canLinkLeadToSeller(actor('consultant'), lead('Отмена')).reason, /Отмененный/);
+assert.match(canLinkLeadToSeller(actor('consultant'), lead('Назначен', { seller_phone: '996555000111' })).reason, /уже привязан/);
+assert.match(canLinkLeadToSeller(actor('consultant'), lead('Назначен', { assigned_to: OTHER, created_by: OTHER })).reason, /области видимости/);
+assert.match(canLinkLeadToSeller(actor('smm'), lead('Обработан')).reason, /нет такого права/);
+const leadsPageSrc = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
+assert.match(leadsPageSrc, /setMappingModal\(\{ isOpen: true, lead, viaStatus: true \}\)/, 'выбор «Подписан» открывает привязку');
+assert.match(leadsPageSrc, /withSignedOption\(/, '«Подписан» есть в списке статусов строки и карточки');
 
 console.log('verify-lead-status-rules: все проверки пройдены');

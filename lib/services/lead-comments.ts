@@ -14,6 +14,8 @@ export const LEAD_COMMENT_MAX_LENGTH = 4000;
 export interface LeadCommentAuthor {
   user_id: string;
   full_name: string;
+  /** Короткое имя для интерфейса (057) */
+  short_name: string | null;
   color: string | null;
 }
 
@@ -36,8 +38,16 @@ export interface LeadCommentsResult {
 async function loadAuthors(ids: string[]): Promise<Map<string, LeadCommentAuthor>> {
   const unique = Array.from(new Set(ids.filter(Boolean)));
   if (unique.length === 0) return new Map();
-  const { data } = await createAdminClient().from('users').select('user_id, full_name, color').in('user_id', unique);
-  return new Map((data || []).map((u) => [u.user_id, { user_id: u.user_id, full_name: u.full_name, color: u.color ?? null }]));
+  const admin = createAdminClient();
+  // До миграции 057 колонки short_name нет — без нее
+  let { data, error } = await admin.from('users').select('user_id, full_name, short_name, color').in('user_id', unique);
+  if (error) ({ data } = (await admin.from('users').select('user_id, full_name, color').in('user_id', unique)) as any);
+  return new Map(
+    (data || []).map((u: any) => [
+      u.user_id,
+      { user_id: u.user_id, full_name: u.full_name, short_name: u.short_name ?? null, color: u.color ?? null },
+    ])
+  );
 }
 
 /** Лента комментариев лида: от старых к новым */

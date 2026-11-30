@@ -6,6 +6,15 @@
 import type { LeadPlanOption } from '@/lib/leads/profile';
 import type { LeadStatusMatrix } from '@/lib/leads/matrix';
 import type { SalesCatalog } from '@/lib/sales/catalog';
+import type { LeadEventDto } from '@/lib/leads/history';
+
+/** Журнал изменений лида */
+export interface LeadHistoryDto {
+  events: LeadEventDto[];
+  users: Record<string, string>;
+  plans: Record<string, string>;
+  history_available: boolean;
+}
 
 /** Каталог скриптов продаж с флагом права на редактирование */
 export type SalesCatalogDto = SalesCatalog & { can_manage: boolean };
@@ -231,7 +240,7 @@ export interface LeadCommentDto {
   body: string;
   created_at: string;
   is_legacy: boolean;
-  author: { user_id: string; full_name: string; color: string | null } | null;
+  author: { user_id: string; full_name: string; short_name?: string | null; color: string | null } | null;
 }
 
 export interface LeadCommentsResponse {
@@ -395,6 +404,12 @@ export const api = {
         `/api/v1/leads/duplicates${buildQuery({ phone, country_code: countryCode || undefined, exclude: excludeLeadId || undefined })}`,
         { method: 'GET', bypassCache: true }
       ),
+    /** Журнал изменений лида (057): события «было → стало» с автором */
+    getHistory: (id: string) =>
+      request<LeadHistoryDto>(`/api/v1/leads/${encodeURIComponent(id)}/history`, {
+        method: 'GET',
+        bypassCache: true,
+      }),
     /** Лента комментариев лида (от старых к новым) и право добавлять */
     getComments: (id: string) =>
       request<LeadCommentsResponse>(`/api/v1/leads/${encodeURIComponent(id)}/comments`, {

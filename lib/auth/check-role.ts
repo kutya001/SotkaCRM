@@ -5,6 +5,7 @@ import type { Database, UserRole } from '@/types/database.types';
 import { hasAllPermissions, hasAnyPermission, hasPermission, legacyPermissionsForRole } from '@/lib/auth/permissions';
 import { PERMISSION_LABELS } from '@/lib/auth/permissions-catalog';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { beginActorScope } from '@/lib/auth/actor-context';
 
 /** Отметка последней активности обновляется не чаще раза в 5 минут */
 const ACTIVITY_TOUCH_INTERVAL_MS = 5 * 60_000;
@@ -70,6 +71,8 @@ interface RoleJoin {
  * исключая дублирующие обращения к Auth API и таблицам при множественных экшенах.
  */
 export const requireAuth = cache(async (): Promise<AuthContext> => {
+  // Держатель автора — до первого await, чтобы он был виден коду маршрута после проверки входа
+  const actor = beginActorScope();
   const supabase = await createClient();
 
   // getClaims проверяет подпись JWT локально (JWKS кэшируется) — без сетевого запроса
@@ -111,6 +114,9 @@ export const requireAuth = cache(async (): Promise<AuthContext> => {
 
   // Последняя активность сотрудника (не блокирует запрос, при ошибке только предупреждение)
   await touchLastActivity(profile.user_id, (profile as { last_active_at?: string | null }).last_active_at).catch(() => undefined);
+
+  // Изменения в этом запросе пишутся в журнал от имени сотрудника (createAdminClient → x-crm-actor)
+  actor.userId = profile.user_id;
 
   return {
     user: { id: claims.sub, email: claims.email },

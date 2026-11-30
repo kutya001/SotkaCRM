@@ -9,9 +9,13 @@ import {
   hexToRgba,
   getContrastTextColor,
 } from '@/lib/constants/colors';
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 
 interface EmployeeBadgeProps {
+  /** Полное ФИО: показывается короткое имя сотрудника, если оно задано (справочник EmployeeNamesProvider) */
   name: string;
+  /** Сотрудник — точнее поиск короткого имени, чем по ФИО */
+  userId?: string | null;
   color?: string | null;
   role?: string | null;
   showRole?: boolean;
@@ -20,13 +24,16 @@ interface EmployeeBadgeProps {
 }
 
 export function EmployeeBadge({
-  name,
+  name: fullName,
+  userId,
   color,
   role,
   showRole = false,
   size = 'md',
   className = '',
 }: EmployeeBadgeProps) {
+  const { nameOf } = useEmployeeNames();
+  const name = nameOf(userId, fullName);
   const colorCfg = getEmployeeColorConfig(color);
   const isCustom = !EMPLOYEE_COLORS.some(
     (c) => c.value.toLowerCase() === color?.trim().toLowerCase()
@@ -82,7 +89,7 @@ export function EmployeeBadge({
           ? `${colorCfg.bgLight} ${colorCfg.bgDark} ${colorCfg.borderLight} ${colorCfg.borderDark}`
           : ''
       } ${sizeClasses.pill} ${className}`}
-      title={`${name}${role ? ` (${role})` : ''}`}
+      title={`${fullName && fullName !== name ? `${name} — ${fullName}` : name}${role ? ` (${role})` : ''}`}
     >
       <span
         style={customAvatarStyle}

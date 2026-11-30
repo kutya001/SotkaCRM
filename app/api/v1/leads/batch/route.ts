@@ -8,6 +8,7 @@ import {
   canAssignLead,
   canChangeLeadStatus,
   implicitStatusForAssignment,
+  isCancelReasonCodeCheckError,
   isCancelReasonDbError,
   isLeadInScope,
   isStatusDateDbError,
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
       cancel_reason_code: parsed.data.cancel_reason_code ?? parsed.data.payload?.cancel_reason_code,
       meeting_at: parsed.data.meeting_at ?? parsed.data.payload?.meeting_at,
       next_contact_at: parsed.data.next_contact_at ?? parsed.data.payload?.next_contact_at,
+      trial_until: parsed.data.trial_until ?? parsed.data.payload?.trial_until,
     };
     const statusComment = String(parsed.data.comment ?? '').trim();
     const assigned_to = parsed.data.assigned_to !== undefined ? parsed.data.assigned_to : parsed.data.payload?.assigned_to;
@@ -102,6 +104,10 @@ export async function POST(req: NextRequest) {
         if (error && missingColumnName(error) === 'cancel_reason_code') {
           const { cancel_reason_code: _code, ...withoutCode } = updates;
           ({ data, error } = await runUpdate(withoutCode));
+        }
+        // Новый код причины до миграции 056 — «Другое» с тем же текстом
+        if (error && isCancelReasonCodeCheckError(error)) {
+          ({ data, error } = await runUpdate({ ...updates, cancel_reason_code: 'other' }));
         }
 
         if (error) {

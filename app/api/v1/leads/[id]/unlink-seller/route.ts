@@ -4,23 +4,32 @@ import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLeadInScope, leadActorFrom } from '@/lib/leads/status-rules';
 import { unlinkLeadFromSeller } from '@/lib/services/lead-linking';
+import { STATUS_NOTE_MAX_LENGTH, buildStatusComment } from '@/lib/leads/status-comment';
+import { addLeadComment } from '@/lib/services/lead-comments';
+import { formatPhoneDisplay } from '@/lib/utils/phone';
 
-export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  return handleUnlink(params);
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return handleUnlink(req, params);
 }
 
-export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  return handleUnlink(params);
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  return handleUnlink(req, params);
 }
 
 /**
  * Отвязка лида от продавца (046): лид — «Назначен», ответственный сохраняется;
  * ожидающее подключение снимается, подтвержденное остается (unlinkLeadFromSeller).
  */
-async function handleUnlink(paramsPromise: Promise<{ id: string }>) {
+async function handleUnlink(req: NextRequest, paramsPromise: Promise<{ id: string }>) {
   try {
     const { id } = await paramsPromise;
     const ctx = await requirePermission('leads.unlink_seller');
+    // Комментарий к отвязке (необязательно) — запись в истории лида
+    const body = (await req.json().catch(() => ({}))) as { comment?: unknown };
+    const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
+    if (comment.length > STATUS_NOTE_MAX_LENGTH) {
+      return apiError(`Комментарий не длиннее ${STATUS_NOTE_MAX_LENGTH} символов`, 'COMMENT_TOO_LONG', 422);
+    }
 
     // Область видимости проверяется до любой записи (RPC доступна только service_role)
     const { data: lead, error: leadErr } = await createAdminClient()
@@ -35,12 +44,29 @@ async function handleUnlink(paramsPromise: Promise<{ id: string }>) {
     const res = await unlinkLeadFromSeller(id);
     if (!res.success) return apiError(res.error || 'Ошибка отвязки лида', 'UNLINK_FAILED', 400);
 
+    const historyText = buildStatusComment({
+      status: 'Назначен',
+      comment,
+      detail: `отвязан от продавца ${formatPhoneDisplay(res.sellerPhone || lead.seller_phone)}`,
+    });
+    let commentSaved: boolean | null = null;
+    if (historyText) {
+      try {
+        await addLeadComment(id, ctx.profile.user_id, historyText);
+        commentSaved = true;
+      } catch (commentError) {
+        console.error('Комментарий к отвязке не сохранен:', commentError);
+        commentSaved = false;
+      }
+    }
+
     return apiSuccess({
       success: true,
       lead_id: id,
       seller_phone: res.sellerPhone,
       new_status: 'Назначен',
       connection_deleted: res.connectionDeleted,
+      comment_saved: commentSaved,
       message: res.connectionDeleted
         ? 'Лид отвязан, ожидавшее подтверждения подключение снято'
         : 'Лид отвязан от продавца и возвращен в статус «Назначен»',

@@ -85,20 +85,23 @@ export async function GET(req: NextRequest) {
       return query.order(sortBy, { ascending: sortOrder === 'asc' }).range(from, to);
     };
 
-    let statusSchemaReady = true;
-    let profileSchemaReady = true;
-    let { data: leads, count, error } = await buildQuery(STATUS_V2_COLUMNS + PROFILE_COLUMNS, true);
-    // До миграции 052: без анкеты лида
-    if (error && isLeadProfileColumn(missingColumnName(error))) {
-      profileSchemaReady = false;
-      ({ data: leads, count, error } = await buildQuery(STATUS_V2_COLUMNS, false));
+    // Группы колонок по миграциям: недостающая колонка выключает свою группу, запрос повторяется
+    const TRIAL_COLUMNS = 'trial_until,';
+    const ready = { status: true, profile: true, trial: true };
+    const columnsFor = () =>
+      `${ready.status ? STATUS_V2_COLUMNS : ''}${ready.trial ? TRIAL_COLUMNS : ''}${ready.profile ? PROFILE_COLUMNS : ''}`;
+    let { data: leads, count, error } = await buildQuery(columnsFor(), ready.profile);
+    for (let attempt = 0; error && attempt < 3; attempt++) {
+      const column = missingColumnName(error);
+      if (!column) break;
+      if (column === 'trial_until' && ready.trial) ready.trial = false; // до миграции 055
+      else if (isLeadProfileColumn(column) && ready.profile) ready.profile = false; // до миграции 052
+      else if (ready.status) Object.assign(ready, { status: false, trial: false, profile: false }); // до миграции 051
+      else break;
+      ({ data: leads, count, error } = await buildQuery(columnsFor(), ready.profile));
     }
-    // До миграции 051: без дат и кода причины отмены
-    if (error && missingColumnName(error)) {
-      statusSchemaReady = false;
-      profileSchemaReady = false;
-      ({ data: leads, count, error } = await buildQuery('', false));
-    }
+    const statusSchemaReady = ready.status;
+    const profileSchemaReady = ready.profile;
     if (error) throw error;
 
     return apiSuccess({
@@ -110,6 +113,8 @@ export async function GET(req: NextRequest) {
       status_schema_ready: statusSchemaReady,
       /** false — миграция 052 не применена: точки, владельца, адреса и тарифа у лида нет */
       profile_schema_ready: profileSchemaReady,
+      /** false — миграции 054/055 не применены: статуса «Пробный период» нет */
+      trial_schema_ready: ready.trial,
     });
   } catch (err) {
     return handleApiError(err);

@@ -34,6 +34,7 @@ import {
   PhoneOff,
   CalendarClock,
   PhoneCall,
+  Hourglass,
   Tags,
   BarChart3,
   MoreHorizontal,
@@ -259,6 +260,13 @@ export const PIPELINE_STATUS_OPTIONS: StatusOption[] = [
     colorClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30',
     dotColor: 'bg-orange-500',
     icon: PhoneCall,
+  },
+  {
+    value: 'Пробный период',
+    label: 'Пробный период',
+    colorClass: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30',
+    dotColor: 'bg-indigo-500',
+    icon: Hourglass,
   },
   {
     value: 'Подписан',

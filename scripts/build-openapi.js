@@ -246,7 +246,7 @@ const openapi = {
           { name: "page", in: "query", schema: { type: "integer", default: 1 } },
           { name: "pageSize", in: "query", schema: { type: "integer", default: 50 } },
           { name: "search", in: "query", schema: { type: "string" } },
-          { name: "status", in: "query", schema: { type: "string", enum: ["all", "Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Подписан", "Отмена"] } },
+          { name: "status", in: "query", schema: { type: "string", enum: ["all", "Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Пробный период", "Подписан", "Отмена"] } },
           { name: "assignedTo", in: "query", schema: { type: "string" } },
           { name: "sortBy", in: "query", schema: { type: "string", default: "created_at" } },
           { name: "sortOrder", in: "query", schema: { type: "string", enum: ["asc", "desc"], default: "desc" } }
@@ -331,15 +331,17 @@ const openapi = {
                 type: "object",
                 required: ["status"],
                 properties: {
-                  status: { type: "string", enum: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Подписан", "Отмена"] },
+                  status: { type: "string", enum: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Пробный период", "Подписан", "Отмена"] },
                   cancel_reason_code: {
                     type: "string",
-                    enum: ["no_legal_entity", "too_expensive", "has_software", "no_answer", "not_target", "other"],
+                    enum: ["no_legal_entity", "too_expensive", "has_software", "no_answer", "not_target", "trial_not_renewed", "other"],
                     description: "Причина отмены из списка — для статуса «Отмена»"
                   },
                   cancel_reason: { type: "string", description: "Комментарий к причине отмены (для «other» — обязателен, не менее 3 символов); без кода — свободный текст не менее 3 символов" },
                   meeting_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Встреча»" },
                   next_contact_at: { type: "string", format: "date-time", description: "Обязательно для статуса «Перезвонить»" },
+                  trial_until: { type: "string", format: "date-time", description: "Обязательно для статуса «Пробный период» — окончание пробного периода" },
+                  client_name: { type: "string", minLength: 2, maxLength: 200, description: "Уточнение имени клиента — только для «Встреча» / «Перезвонить» / «Пробный период»; номер телефона этим маршрутом не меняется" },
                   comment: { type: "string", maxLength: 3000, description: "Комментарий к смене статуса — запись в истории комментариев лида с отметкой статуса и даты. Причина отмены попадает в историю всегда" },
                   point_name: { type: "string", nullable: true, maxLength: 200, description: "Уточнение анкеты — только для «Встреча» / «Перезвонить» (иначе 422 PROFILE_NOT_ALLOWED); пустая строка или null очищает поле" },
                   owner_name: { type: "string", nullable: true, maxLength: 150, description: "Уточнение анкеты — только для «Встреча» / «Перезвонить»" },
@@ -394,7 +396,8 @@ const openapi = {
                 required: ["seller_phone"],
                 properties: {
                   seller_phone: { type: "string", example: "996555123456" },
-                  manager_id: { type: "string", format: "uuid" }
+                  manager_id: { type: "string", format: "uuid" },
+                  comment: { type: "string", maxLength: 3000, description: "Комментарий к привязке — запись в истории лида «Статус «Подписан» (продавец …): …»" }
                 }
               }
             }
@@ -1675,13 +1678,14 @@ const openapi = {
           client_name: { type: "string", example: "Магазин 'Океан'" },
           phone: { type: "string", example: "700123456" },
           country_code: { type: "string", example: "996" },
-          status: { type: "string", enum: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Подписан", "Отмена"] },
+          status: { type: "string", enum: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Пробный период", "Подписан", "Отмена"] },
           instagram: { type: "string", nullable: true },
           comment: { type: "string", nullable: true },
           created_by: { type: "string", format: "uuid" },
           assigned_to: { type: "string", nullable: true, format: "uuid" },
           seller_phone: { type: "string", nullable: true },
           linked_at: { type: "string", format: "date-time", nullable: true },
+          trial_until: { type: "string", format: "date-time", nullable: true, description: "Окончание пробного периода (статус «Пробный период»)" },
           point_name: { type: "string", nullable: true, maxLength: 200, description: "Название точки (052)" },
           owner_name: { type: "string", nullable: true, maxLength: 150, description: "Имя владельца (052)" },
           address: { type: "string", nullable: true, maxLength: 300, description: "Адрес точки (052)" },
@@ -1715,7 +1719,7 @@ const openapi = {
           instagram: { type: "string" },
           comment: { type: "string" },
           assigned_to: { type: "string", format: "uuid", nullable: true },
-          status: { type: "string", enum: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Подписан", "Отмена"] }
+          status: { type: "string", enum: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Пробный период", "Подписан", "Отмена"] }
         }
       },
       SellerItem: {

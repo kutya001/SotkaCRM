@@ -24,7 +24,7 @@ export interface PermissionModule {
   permissions: PermissionDef[];
 }
 
-export const LEAD_STATUS_KEYS = ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Подписан', 'Отмена'] as const;
+export const LEAD_STATUS_KEYS = ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Подписан', 'Отмена'] as const;
 
 export const PERMISSION_MODULES: PermissionModule[] = [
   {
@@ -41,7 +41,9 @@ export const PERMISSION_MODULES: PermissionModule[] = [
       { key: 'leads.menu', label: 'Видеть в меню и открывать модуль' },
       { key: 'leads.view_all', label: 'Видеть все лиды', hint: 'Без этого права — только свои (созданные или назначенные)' },
       { key: 'leads.create', label: 'Создавать лиды' },
-      { key: 'leads.edit', label: 'Полностью редактировать карточку', hint: 'Имя, телефон, Instagram и прочие поля' },
+      { key: 'leads.edit', label: 'Полностью редактировать карточку', hint: 'Имя, Instagram, точка, владелец, адрес, тариф — все, кроме номера телефона' },
+      { key: 'leads.edit_details', label: 'Уточнять данные клиента', hint: 'Имя клиента, название точки, владелец, адрес и желаемый тариф у своих лидов' },
+      { key: 'leads.edit_phone', label: 'Менять номер телефона лида', hint: 'По умолчанию — только администратор' },
       { key: 'leads.comment', label: 'Добавлять комментарии', hint: 'К своим лидам (или ко всем — с правом видеть все); история комментариев видна всем, кто видит лид' },
       { key: 'leads.assign', label: 'Назначать ответственного консультанта' },
       // «Подписан» ставится только привязкой лида к продавцу (046) — отдельного права нет
@@ -254,7 +256,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<SystemRoleCode, string[]> = {
     'leads.status.Назначен',
     'leads.status.Встреча',
     'leads.status.Перезвонить',
+    'leads.status.Пробный период',
     'leads.status.Отмена',
+    'leads.edit_details',
     'leads.link_seller',
     'leads.scripts',
     'sellers.menu',
@@ -279,6 +283,8 @@ export const LEAD_STAGE_ORDER: Record<string, number> = {
   Обработан: 1,
   Назначен: 2,
   Встреча: 2,
+  // Клиент зарегистрировался на «Пробный тариф» и еще не оплатил — между встречей и подписанием
+  'Пробный период': 2.5,
   Подписан: 3,
 };
 

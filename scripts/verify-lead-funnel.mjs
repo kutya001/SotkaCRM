@@ -149,21 +149,24 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   assert.match(migration, /NOTIFY pgrst, 'reload schema'/);
   // Список лидов до миграции 052 повторяет запрос без анкеты
   const listRoute = readFileSync(new URL('../app/api/v1/leads/route.ts', import.meta.url), 'utf8');
-  assert.match(listRoute, /isLeadProfileColumn\(missingColumnName\(error\)\)/);
+  assert.match(listRoute, /isLeadProfileColumn\(column\)/);
+  assert.match(listRoute, /trial_schema_ready/, 'до миграции 055 список отдается без даты пробного периода');
   assert.match(listRoute, /profile_schema_ready/);
 }
 
 // --- Уточнение анкеты клиента при встрече или звонке -----------------------------------------
 {
   const before = { point_name: 'Береке', owner_name: null, address: '  ', preferred_plan_id: 'PLN-BASE', client_name: 'Айбек' };
-  assert.deepEqual(pickLeadProfile(before), { point_name: 'Береке', owner_name: null, address: null, preferred_plan_id: 'PLN-BASE' });
-  assert.deepEqual(pickLeadProfile(null), { point_name: null, owner_name: null, address: null, preferred_plan_id: null });
+  assert.deepEqual(pickLeadProfile(before), { client_name: 'Айбек', point_name: 'Береке', owner_name: null, address: null, preferred_plan_id: 'PLN-BASE' });
+  assert.deepEqual(pickLeadProfile(null), { client_name: null, point_name: null, owner_name: null, address: null, preferred_plan_id: null });
   // Только изменившиеся и присланные поля; пробелы и пустое — без изменений
   assert.deepEqual(diffLeadProfile(before, { point_name: ' Береке ', address: '' }), {}, 'без изменений');
   assert.deepEqual(diffLeadProfile(before, { address: 'Ленина 5', preferred_plan_id: 'PLN-PREM' }), { address: 'Ленина 5', preferred_plan_id: 'PLN-PREM' });
   assert.deepEqual(diffLeadProfile(before, { point_name: '' }), { point_name: null }, 'очистка поля');
   assert.deepEqual(diffLeadProfile(before, { owner_name: undefined }), {}, 'undefined — поле не прислано');
-  assert.ok(!('client_name' in diffLeadProfile(before, { client_name: 'Другое имя' })), 'имя клиента не уточняется');
+  assert.deepEqual(diffLeadProfile(before, { client_name: ' Айбек Асанов ' }), { client_name: 'Айбек Асанов' }, 'имя клиента уточняется');
+  assert.deepEqual(diffLeadProfile(before, { client_name: '' }), {}, 'имя не очищается');
+  assert.ok(!('phone' in diffLeadProfile(before, { phone: '700123456' })), 'номер через уточнение не меняется');
   // Запись истории
   assert.equal(
     describeProfileChanges({ point_name: 'Береке', address: 'Ленина 5', preferred_plan_id: 'PLN-PREM' }, (id) => (id === 'PLN-PREM' ? 'Премиум' : null)),
@@ -192,7 +195,9 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   assert.match(statusRoute, /PROFILE_NOT_ALLOWED/);
   assert.match(statusRoute, /LeadProfileUpdateSchema\.safeParse/);
   assert.match(statusRoute, /profileNote/);
-  assert.ok(!/client_name/.test(statusRoute.split('LeadProfileUpdateSchema')[1] || ''), 'имя клиента через /status не меняется');
+  assert.match(statusRoute, /select\('client_name, point_name, owner_name, address, preferred_plan_id'\)/);
+  assert.ok(!/['"]phone['"]/.test(statusRoute), 'номер телефона через /status не меняется');
+  assert.equal(describeProfileChanges({ client_name: 'Айбек Асанов', address: 'Ленина 5' }), 'Уточнено: имя «Айбек Асанов», адрес «Ленина 5»');
 }
 
 // --- Быстрые даты встречи и звонка: завтра 12:00 (по умолчанию), 15:00, 16:00, 18:00 --------

@@ -9,6 +9,8 @@ import {
   canChangeLeadStatus,
   canEditLeadComment,
   canEditLeadFields,
+  canEditLeadDetails,
+  canEditLeadPhone,
   implicitStatusForAssignment,
   isCancelStatus,
   isLeadInScope,
@@ -48,6 +50,8 @@ export interface LeadItem {
   meeting_at?: string | null;
   /** Дата следующего контакта — статус «Перезвонить» (051) */
   next_contact_at?: string | null;
+  /** Окончание пробного периода — статус «Пробный период» (055) */
+  trial_until?: string | null;
   /** Анкета лида (052): название точки, владелец, адрес, желаемый тариф из справочника plans */
   point_name?: string | null;
   owner_name?: string | null;
@@ -312,11 +316,16 @@ export async function updateLead(
 
     const fullEdit = canEditLeadFields(actor, targetLead);
     const commentEdit = canEditLeadComment(actor, targetLead);
-    const wantsFieldEdit =
-      updates.client_name !== undefined ||
-      updates.phone !== undefined ||
-      updates.country_code !== undefined ||
-      updates.instagram !== undefined;
+    // Номер — только «leads.edit_phone», имя — «leads.edit» или «leads.edit_details», Instagram — «leads.edit»
+    const wantsFieldEdit = updates.instagram !== undefined;
+    const wantsNameEdit = updates.client_name !== undefined;
+    const wantsPhoneEdit = updates.phone !== undefined || updates.country_code !== undefined;
+    if (wantsPhoneEdit && !canEditLeadPhone(actor, targetLead)) {
+      return { success: false, error: 'Номер телефона лида может изменить только администратор' };
+    }
+    if (wantsNameEdit && !canEditLeadDetails(actor, targetLead)) {
+      return { success: false, error: 'Недостаточно прав для изменения данных клиента' };
+    }
     const wantsReassign =
       updates.assigned_to !== undefined &&
       normalizeNullableUuid(updates.assigned_to) !== (targetLead.assigned_to ?? null);
@@ -338,7 +347,7 @@ export async function updateLead(
         return { success: false, error: 'Для отмены лида используйте действие «Отменить» с указанием причины' };
       }
     }
-    if (!fullEdit && !commentEdit && !wantsReassign && !wantsStatusChange) {
+    if (!fullEdit && !commentEdit && !wantsReassign && !wantsStatusChange && !wantsNameEdit && !wantsPhoneEdit) {
       return { success: false, error: 'Недостаточно прав для редактирования этого лида' };
     }
 
@@ -350,9 +359,10 @@ export async function updateLead(
       payload.comment = updates.comment && updates.comment.trim() !== '' ? updates.comment.trim() : null;
     }
 
-    if (fullEdit) {
+    // Права на имя и номер проверены выше; Instagram — только при полном редактировании
+    if (fullEdit || wantsNameEdit || wantsPhoneEdit) {
       if (updates.client_name !== undefined) payload.client_name = updates.client_name.trim();
-      if (updates.instagram !== undefined) {
+      if (fullEdit && updates.instagram !== undefined) {
         payload.instagram = updates.instagram && updates.instagram.trim() !== '' ? updates.instagram.trim() : null;
       }
 
@@ -559,7 +569,9 @@ export async function getLeadsStats(): Promise<LeadStatusCounts> {
     return query;
   };
 
-  let { data, error } = await load('status, meeting_at, next_contact_at');
+  // До миграции 055 нет trial_until, до 051 — дат встречи и звонка
+  let { data, error } = await load('status, meeting_at, next_contact_at, trial_until');
+  if (error) ({ data, error } = await load('status, meeting_at, next_contact_at'));
   if (error) ({ data, error } = await load('status'));
   if (error || !data) {
     return { ...EMPTY_LEAD_STATUS_COUNTS };

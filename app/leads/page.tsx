@@ -25,6 +25,7 @@ import { CancelReasonPicker } from '@/components/leads/CancelReasonPicker';
 import { PhoneDuplicateNotice, hasDuplicates, usePhoneDuplicates } from '@/components/leads/PhoneDuplicateNotice';
 import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
 import { buildCancelReason } from '@/lib/leads/cancel-reasons';
+import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
@@ -36,6 +37,8 @@ import {
   canAssignLead,
   canChangeLeadStatus,
   canEditLeadFields,
+  canEditLeadDetails,
+  canEditLeadPhone,
   isCancelStatus,
   reassignBlockReason,
   canRescheduleLead,
@@ -99,6 +102,7 @@ import {
   PhoneCall,
   BellRing,
   MapPin,
+  Hourglass,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/components/auth/AuthProvider';
@@ -126,6 +130,9 @@ function LeadsContent() {
   const canUnlinkSeller = user.can('leads.unlink_seller');
   const canOpenScripts = user.can('leads.scripts');
   const canEditFullLead = user.can('leads.edit');
+  // Имя клиента и анкета — полное редактирование или «Уточнять данные клиента»; номер — только «leads.edit_phone»
+  const canEditDetails = canEditFullLead || user.can('leads.edit_details');
+  const canEditPhone = user.can('leads.edit_phone');
   const canViewAllLeads = user.canViewAll('leads');
   const [userName, setUserName] = React.useState(user.userName);
   const [userLogin, setUserLogin] = React.useState(user.userLogin);
@@ -134,9 +141,13 @@ function LeadsContent() {
   const [stats, setStats] = React.useState<LeadStatusCounts>(EMPTY_LEAD_STATUS_COUNTS);
   // Миграции 050/051 применены: новые статусы и даты доступны (до них — скрыты, данные не теряются)
   const [statusSchemaReady, setStatusSchemaReady] = React.useState(true);
+  // Миграции 054/055 применены: статус «Пробный период» доступен
+  const [trialSchemaReady, setTrialSchemaReady] = React.useState(true);
   const statusAvailable = React.useCallback(
-    (status: string) => statusSchemaReady || !(['Нет ответа', 'Встреча', 'Перезвонить'] as string[]).includes(status),
-    [statusSchemaReady]
+    (status: string) =>
+      (statusSchemaReady || !(['Нет ответа', 'Встреча', 'Перезвонить'] as string[]).includes(status)) &&
+      (trialSchemaReady || status !== 'Пробный период'),
+    [statusSchemaReady, trialSchemaReady]
   );
 
   // Анкета лида (052): точка, владелец, адрес, желаемый тариф; до миграции поля скрыты
@@ -263,12 +274,13 @@ function LeadsContent() {
   // Диалог подтверждения отвязки продавца от лида
   const [leadToUnlink, setLeadToUnlink] = React.useState<LeadItem | null>(null);
   const [isUnlinkingSeller, setIsUnlinkingSeller] = React.useState(false);
+  const [unlinkComment, setUnlinkComment] = React.useState('');
 
   const handleConfirmUnlinkSeller = async () => {
     if (!leadToUnlink) return;
     setIsUnlinkingSeller(true);
     try {
-      await api.leads.unlinkSeller(leadToUnlink.lead_id);
+      await api.leads.unlinkSeller(leadToUnlink.lead_id, unlinkComment.trim());
       showToast('Продавец успешно отвязан. Лид переведен в статус «Назначен»', 'success');
       setLeadToUnlink(null);
       setModalState({ isOpen: false, mode: 'view', selectedLead: null });
@@ -304,6 +316,7 @@ function LeadsContent() {
 
       setLeads(items);
       setStatusSchemaReady(leadsRes.status_schema_ready !== false);
+      setTrialSchemaReady(leadsRes.trial_schema_ready !== false);
       setProfileSchemaReady(leadsRes.profile_schema_ready !== false);
       setPlanOptions(plansRes.items || []);
       setTotalCount(total);
@@ -473,11 +486,13 @@ function LeadsContent() {
       },
       {
         key: 'next_step',
-        label: 'Встреча / звонок',
+        label: 'Следующий шаг',
         width: 210,
         minWidth: 170,
         sortable: false,
-        renderCell: (row) => <LeadNextStep status={row.status} meeting_at={row.meeting_at} next_contact_at={row.next_contact_at} />,
+        renderCell: (row) => (
+          <LeadNextStep status={row.status} meeting_at={row.meeting_at} next_contact_at={row.next_contact_at} trial_until={row.trial_until} />
+        ),
       },
       {
         key: 'assigned_to',
@@ -651,28 +666,28 @@ function LeadsContent() {
         name: 'client_name',
         label: profileSchemaReady ? 'Имя клиента' : 'Имя клиента или название точки',
         required: true,
-        immutable: !canEditFullLead,
+        immutable: !canEditDetails,
         placeholder: profileSchemaReady ? 'Например: Айбек' : 'Например: Айбек (Магазин Береке)',
       },
       // Анкета лида (052): до миграции поля скрыты
       {
         name: 'point_name',
         label: 'Название точки',
-        immutable: !canEditFullLead,
+        immutable: !canEditDetails,
         hidden: () => !profileSchemaReady,
         placeholder: 'Например: Магазин «Береке»',
       },
       {
         name: 'owner_name',
         label: 'Имя владельца',
-        immutable: !canEditFullLead,
+        immutable: !canEditDetails,
         hidden: () => !profileSchemaReady,
         placeholder: 'Если владелец — не тот, с кем общаетесь',
       },
       {
         name: 'address',
         label: 'Адрес',
-        immutable: !canEditFullLead,
+        immutable: !canEditDetails,
         hidden: () => !profileSchemaReady,
         placeholder: 'Город, улица, дом, ориентир',
       },
@@ -680,8 +695,8 @@ function LeadsContent() {
         name: 'preferred_plan_id',
         label: 'Желаемый тариф',
         type: 'select',
-        immutable: !canEditFullLead,
-        disabled: !canEditFullLead,
+        immutable: !canEditDetails,
+        disabled: !canEditDetails,
         hidden: () => !profileSchemaReady,
         helperText: 'Предварительно — какой тариф интересует клиента. Тарифы — из справочника «Тарифы»',
         options: [
@@ -706,7 +721,9 @@ function LeadsContent() {
         label: 'Номер телефона',
         type: 'phone',
         required: true,
-        immutable: !canEditFullLead,
+        // Номер при создании вводит автор лида, менять потом — только с правом «leads.edit_phone»
+        immutable: modalState.mode !== 'create' && !canEditPhone,
+        helperText: modalState.mode !== 'create' && !canEditPhone ? 'Номер меняет только администратор' : undefined,
       },
       {
         name: 'instagram',
@@ -769,6 +786,16 @@ function LeadsContent() {
         renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} next_contact_at={lead.next_contact_at} />,
       },
       {
+        name: 'trial_until',
+        label: 'Пробный период',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Окончание задается при переводе в «Пробный период», продлевается кнопкой «Продлить пробный период»
+        hidden: (lead) => lead.status !== 'Пробный период',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} trial_until={lead.trial_until} />,
+      },
+      {
         name: 'comment',
         label: modalState.mode === 'create' ? 'Комментарий' : 'Последний комментарий',
         type: 'textarea',
@@ -812,7 +839,7 @@ function LeadsContent() {
         hidden: (lead) => !isCancelStatus(lead.status),
       },
     ],
-    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById]
+    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById]
   );
 
   // Права на редактирование полей текущего лида в EntityModal (единые правила по правам роли)
@@ -994,15 +1021,12 @@ function LeadsContent() {
     try {
       // Только поля, которые роль может менять: иначе сервер отклоняет все сохранение (403)
       await api.leads.update(updated.lead_id, {
-        ...(canEditLeadFields(leadActor, updated)
-          ? {
-              client_name: updated.client_name,
-              phone: updated.phone,
-              country_code: updated.country_code,
-              instagram: updated.instagram,
-              ...(profileSchemaReady ? leadProfilePayload(updated) : {}),
-            }
+        // Instagram — полное редактирование; имя и анкета — «Уточнять данные клиента»; номер — «leads.edit_phone»
+        ...(canEditLeadFields(leadActor, updated) ? { instagram: updated.instagram } : {}),
+        ...(canEditLeadDetails(leadActor, updated)
+          ? { client_name: updated.client_name, ...(profileSchemaReady ? leadProfilePayload(updated) : {}) }
           : {}),
+        ...(canEditLeadPhone(leadActor, updated) ? { phone: updated.phone, country_code: updated.country_code } : {}),
         ...(canAssignLeads ? { assigned_to: updated.assigned_to || null } : {}),
       });
       await fetchInitialData();
@@ -1118,11 +1142,15 @@ function LeadsContent() {
       const action = dialog.reschedule
         ? status === 'Встреча'
           ? 'Встреча перенесена'
+          : status === 'Пробный период'
+          ? 'Пробный период продлен'
           : 'Звонок перенесен'
         : status === 'Встреча'
         ? 'Встреча назначена'
         : status === 'Перезвонить'
         ? 'Звонок запланирован'
+        : status === 'Пробный период'
+        ? 'Пробный период отмечен'
         : single
         ? `Статус изменен на «${status}»`
         : `Статус «${status}» — лидов: ${dialog.leadIds.length}`;
@@ -1155,7 +1183,7 @@ function LeadsContent() {
         leadIds: [lead.lead_id],
         clientName: lead.client_name,
         reschedule: true,
-        initial: status === 'Встреча' ? lead.meeting_at : lead.next_contact_at,
+        initial: status === 'Встреча' ? lead.meeting_at : status === 'Пробный период' ? lead.trial_until : lead.next_contact_at,
         profile: profileSchemaReady ? pickLeadProfile(lead) : null,
       });
     },
@@ -1368,7 +1396,7 @@ function LeadsContent() {
               </span>
             </div>
             {statusDateField(row.status) && (
-              <LeadNextStep status={row.status} meeting_at={row.meeting_at} next_contact_at={row.next_contact_at} />
+              <LeadNextStep status={row.status} meeting_at={row.meeting_at} next_contact_at={row.next_contact_at} trial_until={row.trial_until} />
             )}
             {duplicateCount(row) > 0 && (
               <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
@@ -1439,7 +1467,7 @@ function LeadsContent() {
           {statusDateField(row.status) && canRescheduleLead(leadActor, row).ok && (
             <JournalMenuItem
               icon={row.status === 'Встреча' ? CalendarClock : PhoneCall}
-              label={row.status === 'Встреча' ? 'Перенести встречу' : 'Перенести звонок'}
+              label={row.status === 'Встреча' ? 'Перенести встречу' : row.status === 'Пробный период' ? 'Продлить пробный период' : 'Перенести звонок'}
               tone="warning"
               onClick={() => openReschedule(row)}
             />
@@ -1502,10 +1530,11 @@ function LeadsContent() {
     if (!canViewAllLeads && currentUserRole === 'consultant') {
       return ready([
         { id: 'all', label: 'Все в работе', count: stats.total, icon: LayoutList },
-        { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday, icon: BellRing },
+        { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.trialDue, icon: BellRing },
         { id: 'Назначен', label: 'Назначен', count: stats.assigned, icon: UserCheck },
         { id: 'Встреча', label: 'Встреча', count: stats.meeting, icon: CalendarClock },
         { id: 'Перезвонить', label: 'Перезвонить', count: stats.callback, icon: PhoneCall },
+        { id: 'Пробный период', label: 'Пробный период', count: stats.trial, icon: Hourglass },
         { id: 'Нет ответа', label: 'Нет ответа', count: stats.noAnswer, icon: PhoneOff },
         { id: 'Подписан', label: 'Подписан', count: stats.signed, icon: BadgeCheck },
         { id: 'Отмена', label: 'Отмена', count: stats.cancelled, icon: XCircle },
@@ -1513,13 +1542,14 @@ function LeadsContent() {
     }
     return ready([
       { id: 'all', label: 'Все', count: stats.total, icon: LayoutList },
-      { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday, icon: BellRing },
+      { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.trialDue, icon: BellRing },
       { id: 'Открыт', label: 'Открыт', count: stats.open, icon: Inbox },
       { id: 'Нет ответа', label: 'Нет ответа', count: stats.noAnswer, icon: PhoneOff },
       { id: 'Обработан', label: 'Обработан', count: stats.processed, icon: CheckCircle2 },
       { id: 'Назначен', label: 'Назначен', count: stats.assigned, icon: UserCheck },
       { id: 'Встреча', label: 'Встреча', count: stats.meeting, icon: CalendarClock },
       { id: 'Перезвонить', label: 'Перезвонить', count: stats.callback, icon: PhoneCall },
+      { id: 'Пробный период', label: 'Пробный период', count: stats.trial, icon: Hourglass },
       { id: 'Подписан', label: 'Подписан', count: stats.signed, icon: BadgeCheck },
       { id: 'Отмена', label: 'Отмена', count: stats.cancelled, icon: XCircle },
     ]);
@@ -1693,7 +1723,7 @@ function LeadsContent() {
                     }
                     onClick={() => openReschedule(lead)}
                   >
-                    {lead.status === 'Встреча' ? 'Перенести встречу' : 'Перенести звонок'}
+                    {lead.status === 'Встреча' ? 'Перенести встречу' : lead.status === 'Пробный период' ? 'Продлить пробный период' : 'Перенести звонок'}
                   </Button>
                 )}
               </>
@@ -1718,7 +1748,12 @@ function LeadsContent() {
                       );
                     },
                     unlinkLabel: canUnlinkSeller ? 'Отвязать продавца' : undefined,
-                    onUnlink: canUnlinkSeller ? () => setLeadToUnlink(modalState.selectedLead) : undefined,
+                    onUnlink: canUnlinkSeller
+                      ? () => {
+                          setUnlinkComment('');
+                          setLeadToUnlink(modalState.selectedLead);
+                        }
+                      : undefined,
                   }
                 : undefined
             }
@@ -1841,7 +1876,18 @@ function LeadsContent() {
               При отвязке лид вернется в статус <b>«Назначен»</b>, привязка к продавцу будет разорвана, а у продавца будет сброшен назначенный консультант.
             </>
           }
-        />
+        >
+          <FormField label="Комментарий" htmlFor="unlink-comment" hint="Необязательно. Попадет в историю комментариев лида">
+            <Textarea
+              id="unlink-comment"
+              rows={2}
+              maxLength={STATUS_NOTE_MAX_LENGTH}
+              value={unlinkComment}
+              onChange={(e) => setUnlinkComment(e.target.value)}
+              placeholder="Почему отвязываем"
+            />
+          </FormField>
+        </ConfirmDialog>
       </div>
     </AppLayout>
   );

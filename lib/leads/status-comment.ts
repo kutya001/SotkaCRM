@@ -23,6 +23,8 @@ export interface StatusCommentInput {
   reschedule?: boolean;
   /** Уточнение анкеты клиента при встрече или звонке («Уточнено: точка «…», адрес «…»») */
   profileNote?: string | null;
+  /** Пояснение в скобках, если даты нет: «продавец +996 …», «отвязан от продавца …» */
+  detail?: string | null;
 }
 
 /** «30.11.2026 - 16:00» — без секунд, часовой пояс Бишкека */
@@ -54,10 +56,19 @@ export function buildStatusComment(input: StatusCommentInput): string | null {
 
   if (!note && !profileNote) return null;
 
+  const trial = input.status === 'Пробный период';
   if (input.reschedule && when) {
-    return withNote(input.status === 'Встреча' ? `Встреча перенесена на ${when}` : `Звонок перенесен на ${when}`);
+    return withNote(
+      input.status === 'Встреча'
+        ? `Встреча перенесена на ${when}`
+        : trial
+        ? `Пробный период продлен до ${when}`
+        : `Звонок перенесен на ${when}`
+    );
   }
-  return withNote(when ? `Статус «${input.status}» (${when})` : `Статус «${input.status}»`);
+  const detail = (input.detail || '').trim();
+  const bracket = when ? (trial ? `до ${when}` : when) : detail;
+  return withNote(bracket ? `Статус «${input.status}» (${bracket})` : `Статус «${input.status}»`);
 }
 
 /** Быстрые фразы для комментария в окне смены статуса: нажатие добавляет фразу в поле */
@@ -67,6 +78,7 @@ export const STATUS_QUICK_NOTES: Partial<Record<string, readonly string[]>> = {
   'Назначен': ['Передаю консультанту', 'Клиент ждет звонка'],
   'Встреча': ['Выезд к клиенту', 'Видеозвонок', 'Клиент подтвердил время'],
   'Перезвонить': ['Думает', 'Обсудит с партнером', 'Просил перезвонить позже', 'Сравнивает с другими'],
+  'Пробный период': ['Зарегистрировался на пробный тариф', 'Показал кабинет', 'Помог добавить товары', 'Напомнить об оплате'],
 };
 
 /** Добавить быструю фразу к уже написанному комментарию */

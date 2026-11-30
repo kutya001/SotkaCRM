@@ -17,6 +17,7 @@ import {
   PhoneOff,
   CalendarClock,
   PhoneCall,
+  Hourglass,
 } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/actions';
@@ -38,6 +39,7 @@ const FUNNEL_TILES: {
   { key: 'assigned', label: 'Назначен', hint: 'Передан консультанту', icon: Users, tone: 'amber' },
   { key: 'meeting', label: 'Встреча', hint: 'Записан на выезд', icon: CalendarClock, tone: 'sky' },
   { key: 'callback', label: 'Перезвонить', hint: 'Думает, есть дата', icon: PhoneCall, tone: 'orange' },
+  { key: 'trial', label: 'Пробный период', hint: 'На пробном тарифе, не оплатил', icon: Hourglass, tone: 'indigo' },
   { key: 'signed', label: 'Подписан', hint: 'Связан с продавцом', icon: CheckCircle2, tone: 'emerald' },
   { key: 'cancelled', label: 'Отмена', hint: 'Отказ клиента', icon: Ban, tone: 'rose' },
 ];
@@ -48,6 +50,7 @@ const TILE_TONE: Record<string, { box: string; head: string; value: string; bar:
   purple: { box: 'bg-purple-500/5 dark:bg-purple-500/10 border-purple-500/20', head: 'text-purple-600 dark:text-purple-400', value: 'text-purple-700 dark:text-purple-300', bar: 'bg-purple-500' },
   amber: { box: 'bg-amber-500/5 dark:bg-amber-500/10 border-amber-500/20', head: 'text-amber-600 dark:text-amber-400', value: 'text-amber-700 dark:text-amber-300', bar: 'bg-amber-500' },
   sky: { box: 'bg-sky-500/5 dark:bg-sky-500/10 border-sky-500/20', head: 'text-sky-600 dark:text-sky-400', value: 'text-sky-700 dark:text-sky-300', bar: 'bg-sky-500' },
+  indigo: { box: 'bg-indigo-500/5 dark:bg-indigo-500/10 border-indigo-500/20', head: 'text-indigo-600 dark:text-indigo-400', value: 'text-indigo-700 dark:text-indigo-300', bar: 'bg-indigo-500' },
   orange: { box: 'bg-orange-500/5 dark:bg-orange-500/10 border-orange-500/20', head: 'text-orange-600 dark:text-orange-400', value: 'text-orange-700 dark:text-orange-300', bar: 'bg-orange-500' },
   emerald: { box: 'bg-emerald-500/5 dark:bg-emerald-500/10 border-emerald-500/20', head: 'text-emerald-600 dark:text-emerald-400', value: 'text-emerald-700 dark:text-emerald-300', bar: 'bg-emerald-500' },
   rose: { box: 'bg-rose-500/5 dark:bg-rose-500/10 border-rose-500/20', head: 'text-rose-600 dark:text-rose-400', value: 'text-rose-700 dark:text-rose-300', bar: 'bg-rose-500' },
@@ -201,7 +204,7 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
             {FUNNEL_TILES.map(({ key, label, hint, icon: Icon, tone }) => {
               const t = TILE_TONE[tone];
               return (

@@ -156,7 +156,7 @@ export const PayoutsBatchSchema = z.discriminatedUnion('action', [
 
 export type PayoutsBatchInput = z.infer<typeof PayoutsBatchSchema>;
 
-export const LeadStatusSchema = z.enum(['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Подписан', 'Отмена'], {
+export const LeadStatusSchema = z.enum(['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Подписан', 'Отмена'], {
   message: 'Недопустимый статус лида',
 });
 
@@ -176,6 +176,7 @@ export const LeadsBatchActionSchema = z.object({
   cancel_reason_code: z.string().optional().nullable(),
   meeting_at: z.string().optional().nullable(),
   next_contact_at: z.string().optional().nullable(),
+  trial_until: z.string().optional().nullable(),
   /** Комментарий к смене статуса — одна запись истории у каждого измененного лида */
   comment: z.string().max(STATUS_NOTE_MAX_LENGTH, `Комментарий не длиннее ${STATUS_NOTE_MAX_LENGTH} символов`).optional().nullable(),
   assigned_to: z.string().regex(PG_UUID_REGEX, 'Некорректный идентификатор сотрудника').nullable().optional(),
@@ -292,8 +293,16 @@ const leadProfileShape = {
   preferred_plan_id: leadProfileText('preferred_plan_id'),
 };
 
-/** Уточнение анкеты лида при назначении встречи или звонка (маршрут /status): без имени клиента и телефона */
-export const LeadProfileUpdateSchema = z.object(leadProfileShape);
+/** Уточнение данных клиента при встрече, звонке и пробном периоде (маршрут /status): имя и анкета, без телефона */
+export const LeadProfileUpdateSchema = z.object({
+  ...leadProfileShape,
+  client_name: z
+    .preprocess(
+      (v) => (typeof v === 'string' ? v.trim() : v),
+      z.string().min(2, 'Имя клиента — не короче 2 символов').max(200, 'Имя клиента — не длиннее 200 символов')
+    )
+    .optional(),
+});
 
 export const LeadCreateSchema = z
   .object({

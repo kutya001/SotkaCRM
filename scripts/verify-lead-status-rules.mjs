@@ -13,6 +13,10 @@ import {
   statusDateField,
   canEditLeadFields,
   canEditLeadComment,
+  canEditLeadDetails,
+  canEditLeadPhone,
+  isCancelReasonCodeCheckError,
+  TRIAL_DAYS,
   implicitStatusForAssignment,
   isCancelStatus,
   isCancelReasonDbError,
@@ -29,6 +33,7 @@ import { CANCEL_REASONS, buildCancelReason, cancelReasonLabel } from '../lib/lea
 import { allowedTaskTransitions, canAssignTask, canDeleteTask, canEditTaskFields, canManageTasks } from '../lib/tasks/rules.ts';
 import { STATUS_NOTE_MAX_LENGTH, STATUS_QUICK_NOTES, appendQuickNote, buildStatusComment } from '../lib/leads/status-comment.ts';
 import { readFileSync } from 'node:fs';
+import { countLeadStatuses, isLeadDueToday, isTrialDue, STATUS_COUNT_KEY } from '../lib/leads/stats.ts';
 
 const ME = 'user-me';
 const OTHER = 'user-other';
@@ -65,8 +70,14 @@ assert.equal(isLeadStatusRollback('Перезвонить', 'Назначен'),
 assert.equal(isLeadStatusRollback('Нет ответа', 'Открыт'), false);
 assert.equal(isLeadStatusRollback('Подписан', 'Перезвонить'), true, 'из «Подписан» в ожидание — откат');
 assert.equal(isLeadStatusRollback('Отмена', 'Перезвонить'), true);
-assert.deepEqual(LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Подписан', 'Отмена']);
-assert.deepEqual(ACTIVE_LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить']);
+assert.deepEqual(LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Подписан', 'Отмена']);
+assert.deepEqual(ACTIVE_LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период']);
+// «Пробный период» (054/055) — между встречей и подписанием
+assert.equal(isLeadStatusRollback('Встреча', 'Пробный период'), false);
+assert.equal(isLeadStatusRollback('Назначен', 'Пробный период'), false);
+assert.equal(isLeadStatusRollback('Пробный период', 'Встреча'), true, 'из пробного обратно на встречу — откат');
+assert.equal(isLeadStatusRollback('Пробный период', 'Перезвонить'), false, 'думает после пробного — без отката');
+assert.equal(isLeadStatusRollback('Подписан', 'Пробный период'), true);
 
 // --- Администратор: любой переход, кроме текущего статуса и «Подписан» (только привязкой, 046) ---
 for (const status of LEAD_STATUSES) {
@@ -110,10 +121,12 @@ assert.equal(canEditLeadFields(actor('smm'), lead('Открыт')), true);
 assert.equal(canEditLeadFields(actor('smm'), lead('Открыт', { created_by: OTHER, assigned_to: OTHER })), false);
 
 // --- Консультант: свои лиды, Назначен ↔ Встреча / Перезвонить / Нет ответа, в Отмену, без отката ---
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Назначен')), ['Нет ответа', 'Встреча', 'Перезвонить', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Встреча')), ['Нет ответа', 'Назначен', 'Перезвонить', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Перезвонить')), ['Нет ответа', 'Назначен', 'Встреча', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Нет ответа')), ['Назначен', 'Встреча', 'Перезвонить', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Назначен')), ['Нет ответа', 'Встреча', 'Перезвонить', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Встреча')), ['Нет ответа', 'Назначен', 'Перезвонить', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Перезвонить')), ['Нет ответа', 'Назначен', 'Встреча', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Нет ответа')), ['Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Пробный период')), ['Нет ответа', 'Перезвонить', 'Отмена'], 'из пробного: думает, нет ответа, отмена');
+assert.equal(canChangeLeadStatus(actor('smm'), lead('Обработан'), 'Пробный период').ok, false, 'СММ не ставит пробный период');
 assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Подписан')), ['Отмена']);
 assert.match(canChangeLeadStatus(actor('consultant'), lead('Встреча'), 'Обработан').reason, /прав/);
 assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Отмена')), [], 'возврат из Отмены без права отката');
@@ -131,6 +144,7 @@ assert.deepEqual(allowedLeadTransitions(senior, lead('Подписан', { assig
   'Назначен',
   'Встреча',
   'Перезвонить',
+  'Пробный период',
   'Отмена',
 ]);
 assert.equal(canChangeLeadStatus(senior, lead('Отмена'), 'Назначен').ok, true, 'возврат из Отмены с правом отката');
@@ -262,5 +276,84 @@ assert.match(batchRoute, /addLeadCommentToMany\(/);
 const leadsPage = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
 assert.match(leadsPage, /<LeadStatusDialog\s/);
 assert.ok(!/api\.leads\.updateStatus\(lead\.lead_id, newStatus\)/.test(leadsPage), 'смена статуса без окна комментария');
+
+// --- «Пробный период»: дата окончания, «На сегодня», история, причина отмены (054–056) ---------
+assert.equal(statusDateField('Пробный период'), 'trial_until');
+assert.equal(TRIAL_DAYS, 7);
+assert.equal(buildStatusChange('Пробный период', {}).code, 'TRIAL_UNTIL_REQUIRED');
+assert.deepEqual(buildStatusChange('Пробный период', { trial_until: '2026-12-07T06:00:00Z' }), {
+  ok: true,
+  updates: { status: 'Пробный период', trial_until: '2026-12-07T06:00:00.000Z' },
+});
+assert.equal(isStatusDateDbError({ hint: 'trial_until_required' }), true);
+assert.equal(STATUS_COUNT_KEY['Пробный период'], 'trial');
+{
+  const now = new Date('2026-11-30T06:00:00Z'); // 12:00 по Бишкеку
+  const rows = [
+    { status: 'Пробный период', trial_until: '2026-11-30T12:00:00Z' }, // сегодня
+    { status: 'Пробный период', trial_until: '2026-11-28T06:00:00Z' }, // просрочен
+    { status: 'Пробный период', trial_until: '2026-12-05T06:00:00Z' }, // позже
+  ];
+  assert.equal(isTrialDue(rows[0], now), true);
+  assert.equal(isTrialDue(rows[1], now), true);
+  assert.equal(isTrialDue(rows[2], now), false);
+  assert.equal(isLeadDueToday(rows[0], now), true, 'окончание пробного — во вкладке «На сегодня»');
+  const counts = countLeadStatuses(rows, now);
+  assert.equal(counts.trial, 3);
+  assert.equal(counts.trialDue, 2);
+}
+assert.equal(
+  buildStatusComment({ status: 'Пробный период', comment: 'Зарегистрировался', date: '2026-12-07T06:00:00Z' }),
+  'Статус «Пробный период» (до 07.12.2026 - 12:00): Зарегистрировался'
+);
+assert.equal(
+  buildStatusComment({ status: 'Пробный период', comment: 'Попросил еще 3 дня', date: '2026-12-10T06:00:00Z', reschedule: true }),
+  'Пробный период продлен до 10.12.2026 - 12:00: Попросил еще 3 дня'
+);
+assert.ok((STATUS_QUICK_NOTES['Пробный период'] || []).length > 0);
+const trialCancel = buildCancelReason('trial_not_renewed', 'дорого после пробного');
+assert.deepEqual(trialCancel, { ok: true, code: 'trial_not_renewed', text: 'Не продлил после пробного периода: дорого после пробного' });
+assert.ok(CANCEL_REASONS.findIndex((r) => r.code === 'trial_not_renewed') < CANCEL_REASONS.findIndex((r) => r.code === 'other'), '«Другое» — последним');
+assert.equal(isCancelReasonCodeCheckError({ code: '23514', message: 'new row violates check constraint "leads_cancel_reason_code_check"' }), true);
+assert.equal(isCancelReasonCodeCheckError({ code: '23514', message: 'violates check constraint "leads_address_len"' }), false);
+// Права: консультант ставит пробный период, СММ — нет
+assert.ok(DEFAULT_ROLE_PERMISSIONS.consultant.includes('leads.status.Пробный период'));
+assert.ok(!DEFAULT_ROLE_PERMISSIONS.smm.includes('leads.status.Пробный период'));
+// Миграции: значение enum отдельно, дата и триггер, новый код причины — отдельным шагом (DROP CONSTRAINT)
+const m054 = readFileSync(new URL('../supabase/migrations/054_lead_status_trial.sql', import.meta.url), 'utf8');
+assert.match(m054, /ADD VALUE IF NOT EXISTS 'Пробный период'/);
+const m055 = readFileSync(new URL('../supabase/migrations/055_lead_trial_until_and_permissions.sql', import.meta.url), 'utf8');
+for (const t of ['trial_until', 'trial_until_required', "'leads.status.Пробный период'", "'leads.edit_details'", "'Пробный период'::lead_status"]) assert.ok(m055.includes(t), `055: нет ${t}`);
+assert.ok(!/\bDROP\b|\bDELETE\b/.test(m055.replace(/--.*$/gm, '')), '055 без DROP/DELETE — применяется через MCP без подтверждения');
+const m056 = readFileSync(new URL('../supabase/migrations/056_lead_cancel_reason_trial.sql', import.meta.url), 'utf8');
+assert.match(m056, /'trial_not_renewed'/);
+
+// --- Имя клиента и анкета — консультанту; номер телефона — только «leads.edit_phone» (админ) ------
+assert.equal(canEditLeadDetails(actor('consultant'), lead('Назначен')), true, 'консультант уточняет имя и анкету своего лида');
+assert.equal(canEditLeadDetails(actor('consultant'), lead('Назначен', { assigned_to: OTHER, created_by: OTHER })), false, 'чужой лид');
+assert.equal(canEditLeadDetails(actor('smm'), lead('Открыт')), true, 'полное редактирование включает данные клиента');
+assert.equal(canEditLeadDetails(actor('founder'), lead('Открыт')), false);
+assert.equal(canEditLeadPhone(actor('admin'), lead('Открыт', { created_by: OTHER, assigned_to: OTHER })), true, 'администратор меняет номер');
+for (const role of ['consultant', 'smm', 'founder']) {
+  assert.equal(canEditLeadPhone(actor(role), lead('Открыт')), false, `${role}: номер не меняет`);
+  assert.ok(!DEFAULT_ROLE_PERMISSIONS[role].includes('leads.edit_phone'));
+}
+const patchRoute = readFileSync(new URL('../app/api/v1/leads/[id]/route.ts', import.meta.url), 'utf8');
+assert.match(patchRoute, /PHONE_EDIT_FORBIDDEN/);
+assert.match(patchRoute, /canEditLeadDetails\(/);
+const updateAction = readFileSync(new URL('../app/leads/actions.ts', import.meta.url), 'utf8');
+assert.match(updateAction, /canEditLeadPhone\(actor, targetLead\)/, 'серверное действие тоже не меняет номер без права');
+
+// --- Комментарий при привязке и отвязке продавца ---------------------------------------------
+assert.equal(
+  buildStatusComment({ status: 'Подписан', comment: 'Оплатил «Премиум»', detail: 'продавец +996 700 123 456' }),
+  'Статус «Подписан» (продавец +996 700 123 456): Оплатил «Премиум»'
+);
+assert.equal(buildStatusComment({ status: 'Подписан', detail: 'продавец +996 700 123 456' }), null, 'без комментария — без записи');
+for (const f of ['app/api/v1/leads/[id]/link-seller/route.ts', 'app/api/v1/leads/[id]/unlink-seller/route.ts']) {
+  const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.match(src, /buildStatusComment\(/, `${f}: комментарий не пишется в историю`);
+  assert.match(src, /addLeadComment\(/);
+}
 
 console.log('verify-lead-status-rules: все проверки пройдены');

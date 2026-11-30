@@ -6,6 +6,8 @@ import { Search, Store, Check, AlertCircle, Loader2, ArrowRight, UserCheck, Link
 import { useToast } from '@/components/ui/Toast';
 import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
+import { FormField, Textarea } from '@/components/ui/Field';
+import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { api } from '@/lib/api/client';
 import { getAvailableSellersForMapping, type AvailableSellerItem } from '@/app/leads/mapping-actions';
@@ -49,6 +51,8 @@ export function LeadSellerMappingModal({
   const [isLoading, setIsLoading] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [staffOpen, setStaffOpen] = React.useState(false);
+  // Комментарий к привязке — запись в истории лида («Статус «Подписан» (продавец …): …»)
+  const [comment, setComment] = React.useState('');
 
   const loadAvailableSellers = React.useCallback(
     async (query = '') => {
@@ -73,6 +77,7 @@ export function LeadSellerMappingModal({
       setSelectedSeller(null);
       setSearchQuery('');
       setStaffOpen(false);
+      setComment('');
     }
   }, [isOpen, lead, currentUserId, loadAvailableSellers]);
 
@@ -113,7 +118,7 @@ export function LeadSellerMappingModal({
     }
     setIsSubmitting(true);
     try {
-      const res = await api.leads.linkSeller(lead.lead_id, selectedSeller.seller_phone);
+      const res = await api.leads.linkSeller(lead.lead_id, selectedSeller.seller_phone, { comment: comment.trim() });
       finish(res, selectedSeller.seller_phone);
     } catch (err: any) {
       showToast(err.message || 'Ошибка при связывании лида', 'error');
@@ -131,6 +136,7 @@ export function LeadSellerMappingModal({
       const res = await api.leads.linkSeller(lead.lead_id, selectedSeller.seller_phone, {
         participants,
         maintenance: selection.maintenance,
+        comment: comment.trim(),
       });
       setStaffOpen(false);
       finish(res, selectedSeller.seller_phone);
@@ -301,6 +307,23 @@ export function LeadSellerMappingModal({
               {canConfirm ? ' Подключение будет подтверждено сразу.' : ' Подключение попадет на подтверждение администратору.'}
             </ModalCallout>
           ) : null}
+
+          {selectedSeller && (
+            <FormField
+              label="Комментарий"
+              htmlFor="link-comment"
+              hint="Необязательно. Попадет в историю комментариев лида вместе со статусом «Подписан»"
+            >
+              <Textarea
+                id="link-comment"
+                rows={2}
+                maxLength={STATUS_NOTE_MAX_LENGTH}
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                placeholder="Например: оплатил «Премиум» на 3 месяца"
+              />
+            </FormField>
+          )}
         </div>
       </Modal>
 

@@ -214,7 +214,10 @@ export interface LeadStatusExtra {
   next_contact_at?: string;
   /** Комментарий к смене статуса — запись в истории комментариев лида */
   comment?: string;
-  /** Уточнение анкеты клиента — только для «Встреча» / «Перезвонить» (null — очистить поле) */
+  /** Окончание пробного периода — статус «Пробный период» */
+  trial_until?: string;
+  /** Уточнение данных клиента — только для «Встреча» / «Перезвонить» / «Пробный период» (null — очистить поле) */
+  client_name?: string | null;
   point_name?: string | null;
   owner_name?: string | null;
   address?: string | null;
@@ -456,7 +459,13 @@ export const api = {
     linkSeller: async (
       id: string,
       sellerPhone: string,
-      options?: { participants?: string[]; maintenance?: { month_index: number; user_ids: string[] }[]; managerId?: string | null }
+      options?: {
+        participants?: string[];
+        maintenance?: { month_index: number; user_ids: string[] }[];
+        managerId?: string | null;
+        /** Комментарий к привязке — запись в истории лида («Статус «Подписан» (продавец …): …») */
+        comment?: string;
+      }
     ) => {
       const res = await request<any>(`/api/v1/leads/${encodeURIComponent(id)}/link-seller`, {
         method: 'POST',
@@ -465,14 +474,17 @@ export const api = {
           participants: options?.participants,
           maintenance: options?.maintenance,
           manager_id: options?.managerId ?? undefined,
+          comment: options?.comment || undefined,
         }),
       });
       invalidateNamespaces('leads', 'sellers', 'connections', 'dashboard', 'analytics');
       return res;
     },
-    unlinkSeller: async (id: string) => {
+    /** Отвязка от продавца; comment — запись в истории лида */
+    unlinkSeller: async (id: string, comment?: string) => {
       const res = await request<any>(`/api/v1/leads/${encodeURIComponent(id)}/unlink-seller`, {
         method: 'POST',
+        body: JSON.stringify({ comment: comment || undefined }),
       });
       invalidateNamespaces('leads', 'sellers', 'connections', 'dashboard', 'analytics');
       return res;
@@ -485,6 +497,7 @@ export const api = {
       cancel_reason_code?: string;
       meeting_at?: string;
       next_contact_at?: string;
+      trial_until?: string;
       comment?: string;
       assigned_to?: string | null;
     }) => {

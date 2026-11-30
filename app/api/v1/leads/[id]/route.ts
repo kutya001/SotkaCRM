@@ -8,7 +8,9 @@ import {
   canAssignLead,
   reassignBlockReason,
   canEditLeadComment,
+  canEditLeadDetails,
   canEditLeadFields,
+  canEditLeadPhone,
   implicitStatusForAssignment,
   isLeadInScope,
   leadActorFrom,
@@ -59,8 +61,19 @@ function optionalText(value: unknown): string | null | undefined {
   return trimmed === '' ? null : trimmed;
 }
 
-/** Поля карточки, для изменения которых требуется полное редактирование («leads.edit»), включая анкету (052) */
-const FULL_EDIT_FIELDS = ['client_name', 'phone', 'country_code', 'instagram', ...LEAD_PROFILE_FIELDS] as const;
+/** Данные клиента: полное редактирование («leads.edit») или «leads.edit_details» — имя и анкета (052) */
+const DETAIL_FIELDS = ['client_name', ...LEAD_PROFILE_FIELDS] as const;
+
+/** Номер или код страны в запросе отличается от сохраненного (повторная отправка того же номера — не изменение) */
+function phoneChanged(
+  body: Record<string, unknown>,
+  lead: { phone: string; country_code: string | null }
+): boolean {
+  if (body.phone === undefined && body.country_code === undefined) return false;
+  const code = digitsOnly(body.country_code) || lead.country_code || DEFAULT_COUNTRY_CODE;
+  const national = normalizeNational(body.phone !== undefined ? body.phone : lead.phone, code);
+  return code !== (lead.country_code || DEFAULT_COUNTRY_CODE) || national !== normalizeNational(lead.phone, code);
+}
 
 export async function PATCH(
   req: NextRequest,
@@ -75,7 +88,7 @@ export async function PATCH(
 
     const { data: existingLead } = await admin
       .from('leads')
-      .select('lead_id, created_by, assigned_to, status, country_code, seller_phone, comment')
+      .select('lead_id, created_by, assigned_to, status, phone, country_code, seller_phone, comment')
       .eq('lead_id', id)
       .maybeSingle();
 
@@ -87,15 +100,26 @@ export async function PATCH(
       return apiError('Лид вне вашей области видимости', 'FORBIDDEN', 403);
     }
 
+    // Instagram — полное редактирование; имя и анкета — «Уточнять данные клиента»; номер — «leads.edit_phone»
     const fullEdit = canEditLeadFields(actor, existingLead);
+    const detailsEdit = canEditLeadDetails(actor, existingLead);
+    const phoneEdit = canEditLeadPhone(actor, existingLead);
     const commentEdit = canEditLeadComment(actor, existingLead);
-    const wantsFieldEdit = FULL_EDIT_FIELDS.some((f) => body[f] !== undefined);
+    const wantsFieldEdit = body.instagram !== undefined;
+    const wantsDetailsEdit = DETAIL_FIELDS.some((f) => body[f] !== undefined);
+    const wantsPhoneEdit = phoneChanged(body, existingLead);
     const wantsCommentEdit = body.comment !== undefined;
     const wantsReassign = body.assigned_to !== undefined
       && normalizeNullableUuid(body.assigned_to) !== (existingLead.assigned_to ?? null);
 
     if (wantsFieldEdit && !fullEdit) {
       return apiError('Недостаточно прав для редактирования карточки лида', 'FORBIDDEN', 403);
+    }
+    if (wantsDetailsEdit && !detailsEdit) {
+      return apiError('Недостаточно прав для изменения данных клиента', 'FORBIDDEN', 403);
+    }
+    if (wantsPhoneEdit && !phoneEdit) {
+      return apiError('Номер телефона лида может изменить только администратор', 'PHONE_EDIT_FORBIDDEN', 403);
     }
     if (wantsCommentEdit && !commentEdit) {
       return apiError('Недостаточно прав для редактирования комментария лида', 'FORBIDDEN', 403);
@@ -107,7 +131,7 @@ export async function PATCH(
     if (reassignBlocked) {
       return apiError(reassignBlocked, 'LEAD_LINKED', 409);
     }
-    if (!fullEdit && !commentEdit && !canAssignLead(actor)) {
+    if (!fullEdit && !detailsEdit && !phoneEdit && !commentEdit && !canAssignLead(actor)) {
       return apiError('Недостаточно прав для редактирования лида', 'FORBIDDEN', 403);
     }
 
@@ -149,19 +173,20 @@ export async function PATCH(
         ? valid.comment.trim()
         : null;
 
-    if (fullEdit) {
+    if (fullEdit && valid.instagram !== undefined) updatePayload.instagram = valid.instagram;
+
+    if (detailsEdit) {
       if (valid.client_name !== undefined) updatePayload.client_name = valid.client_name.trim();
-      if (valid.instagram !== undefined) updatePayload.instagram = valid.instagram;
       for (const field of LEAD_PROFILE_FIELDS) {
         if (valid[field] !== undefined) updatePayload[field] = valid[field] ?? null;
       }
+    }
 
-      if (valid.phone !== undefined || body.country_code !== undefined) {
-        const countryCode = digitsOnly(valid.country_code) || DEFAULT_COUNTRY_CODE;
-        updatePayload.country_code = countryCode;
-        if (valid.phone !== undefined) {
-          updatePayload.phone = normalizeNational(valid.phone, countryCode);
-        }
+    if (phoneEdit && wantsPhoneEdit) {
+      const countryCode = digitsOnly(valid.country_code) || DEFAULT_COUNTRY_CODE;
+      updatePayload.country_code = countryCode;
+      if (valid.phone !== undefined) {
+        updatePayload.phone = normalizeNational(valid.phone, countryCode);
       }
     }
 

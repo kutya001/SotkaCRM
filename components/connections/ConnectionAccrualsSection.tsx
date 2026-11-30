@@ -1,5 +1,6 @@
 'use client';
 
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import React, { useState, useEffect } from 'react';
 import { api } from '@/lib/api/client';
 import { useToast } from '@/components/ui/Toast';
@@ -52,6 +53,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
   onUpdated,
 }) => {
   const { showToast } = useToast();
+  const { nameOf } = useEmployeeNames();
   const confirmDialog = useConfirm();
   const [postings, setPostings] = useState<RealPostingItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -247,7 +249,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
                 </span>
                 {item.users?.full_name && (
                   <span className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[120px]" title={item.users.full_name}>
-                    • {item.users.full_name}
+                    • {nameOf(null, item.users.full_name)}
                   </span>
                 )}
                 {item.note && (

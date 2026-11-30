@@ -11,6 +11,8 @@ export interface UserProfile {
   auth_id: string | null;
   login: string;
   full_name: string;
+  /** Короткое имя для интерфейса (057); пусто — полное ФИО */
+  short_name?: string | null;
   /** Базовый профиль (устаревший enum) */
   role: UserRole;
   role_id?: string | null;
@@ -89,7 +91,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const applyProfile = React.useCallback((p: UserProfile) => {
     setProfile(p);
     setRole(p.role);
-    setUserName(p.full_name || 'Сотрудник CRM');
+    // В интерфейсе и в подстановке {менеджер} — короткое имя, если оно задано
+    setUserName(p.short_name?.trim() || p.full_name || 'Сотрудник CRM');
     setUserLogin(p.login || 'user');
     setPermissions(p.permissions ? [...p.permissions] : null);
   }, []);
@@ -140,6 +143,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           auth_id: string;
           login: string;
           full_name: string;
+          short_name?: string | null;
           role: UserRole;
           role_id: string | null;
           role_code: string | null;
@@ -153,6 +157,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
           auth_id: me.auth_id,
           login: me.login,
           full_name: me.full_name,
+          short_name: me.short_name ?? null,
           role: me.role,
           role_id: me.role_id,
           role_code: me.role_code,

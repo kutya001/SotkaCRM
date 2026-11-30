@@ -28,6 +28,7 @@ import { api } from '@/lib/api/client';
 import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/actions';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { LeadStatusMatrix } from '@/components/dashboard/LeadStatusMatrix';
+import { PIPELINE_STATUS_OPTIONS } from '@/components/ui/DataJournal';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import type { UserRole } from '@/types/database.types';
 
@@ -76,7 +77,7 @@ export default function DashboardPage() {
         if (profileRes.profile) {
           setProfile(profileRes.profile);
           setUserRole(profileRes.role);
-          setUserName(profileRes.profile.full_name);
+          setUserName(profileRes.profile.short_name || profileRes.profile.full_name);
           setUserLogin(profileRes.profile.login);
         }
 
@@ -121,22 +122,22 @@ export default function DashboardPage() {
     >
       <div className="space-y-6">
         {/* 1. Приветственный баннер Apple Island Glassmorphism */}
-        <div className="p-6 sm:p-8 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="p-4 sm:p-8 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 sm:gap-6">
           <div className="space-y-1.5">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
               <ShieldCheck className="w-3.5 h-3.5" strokeWidth={2} />
               <span>{roleLabel}</span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
+            <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
               Здравствуйте, {userName}!
             </h1>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full md:w-auto justify-between md:justify-end">
+          <div className="grid grid-cols-2 md:flex items-center gap-2 sm:gap-2.5 w-full md:w-auto md:justify-end">
             {user.can('leads.create') && (
               <Link
                 href="/leads?action=create"
-                className="h-10 px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold flex items-center gap-2 shadow-md transition-all active:scale-95"
+                className="h-10 px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
               >
                 <Plus className="w-4 h-4" strokeWidth={2.5} />
                 <span>Создать лид</span>
@@ -144,7 +145,7 @@ export default function DashboardPage() {
             )}
             <Link
               href="/profile"
-              className="h-10 px-4 rounded-2xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center gap-2 transition-all active:scale-95 border border-zinc-200/50 dark:border-zinc-700/50"
+              className="h-10 px-4 rounded-2xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 transition-all active:scale-95 border border-zinc-200/50 dark:border-zinc-700/50"
             >
               <User className="w-4 h-4 text-purple-500" strokeWidth={1.75} />
               <span>Мой профиль</span>
@@ -153,18 +154,18 @@ export default function DashboardPage() {
         </div>
 
         {/* 2. Живые оперативные счетчики */}
-        <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           <Link
             href="/leads"
-            className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1 hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer block"
+            className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1 hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer block"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-zinc-400 font-medium">{scope.leads === 'all' ? 'Всего лидов в воронке' : 'Мои лиды в воронке'}</span>
+              <span className="text-[11px] leading-tight text-zinc-400 font-medium line-clamp-2">{scope.leads === 'all' ? 'Всего лидов в воронке' : 'Мои лиды в воронке'}</span>
               <div className="w-7 h-7 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                 <UserCheck className="w-4 h-4" strokeWidth={1.75} />
               </div>
             </div>
-            <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 font-mono">
+            <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-zinc-900 dark:text-zinc-100">
               {counts.totalLeads}
             </p>
             <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold block">
@@ -174,7 +175,7 @@ export default function DashboardPage() {
 
           <Link
             href={user.can('sellers.menu') ? '/sellers' : '/leads'}
-            className="p-4 rounded-2xl backdrop-blur-xl bg-purple-500/10 dark:bg-purple-500/5 border border-purple-500/20 shadow-sm space-y-1 hover:border-purple-500/40 transition-all cursor-pointer block"
+            className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-purple-500/10 dark:bg-purple-500/5 border border-purple-500/20 shadow-sm space-y-1 hover:border-purple-500/40 transition-all cursor-pointer block"
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold">
@@ -184,7 +185,7 @@ export default function DashboardPage() {
                 <Store className="w-4 h-4" strokeWidth={1.75} />
               </div>
             </div>
-            <p className="text-2xl font-bold text-purple-700 dark:text-purple-300 font-mono">
+            <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-purple-700 dark:text-purple-300">
               {counts.totalSellers}
             </p>
             <span className="text-[11px] text-purple-600 dark:text-purple-400 block">
@@ -194,7 +195,7 @@ export default function DashboardPage() {
 
           <Link
             href={user.can('connections.menu') ? '/connections' : '/leads'}
-            className="p-4 rounded-2xl backdrop-blur-xl bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/20 shadow-sm space-y-1 hover:border-emerald-500/40 transition-all cursor-pointer block"
+            className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/20 shadow-sm space-y-1 hover:border-emerald-500/40 transition-all cursor-pointer block"
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">
@@ -204,7 +205,7 @@ export default function DashboardPage() {
                 <Link2 className="w-4 h-4" strokeWidth={1.75} />
               </div>
             </div>
-            <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+            <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-emerald-700 dark:text-emerald-300">
               {counts.totalConnections}
             </p>
             <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block">
@@ -214,7 +215,7 @@ export default function DashboardPage() {
 
           <Link
             href={user.can('payouts.menu') ? '/payouts' : '/profile'}
-            className="p-4 rounded-2xl backdrop-blur-xl bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 shadow-sm space-y-1 hover:border-amber-500/40 transition-all cursor-pointer block"
+            className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 shadow-sm space-y-1 hover:border-amber-500/40 transition-all cursor-pointer block"
           >
             <div className="flex items-center justify-between">
               <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
@@ -224,7 +225,7 @@ export default function DashboardPage() {
                 <Banknote className="w-4 h-4" strokeWidth={1.75} />
               </div>
             </div>
-            <p className="text-2xl font-bold text-amber-700 dark:text-amber-300 font-mono">
+            <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-amber-700 dark:text-amber-300">
               {counts.monthPayouts.toLocaleString('ru-RU')} сом
             </p>
             <span className="text-[11px] text-amber-600 dark:text-amber-400 block">
@@ -240,15 +241,15 @@ export default function DashboardPage() {
         <div className="space-y-3">
           <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-blue-500" strokeWidth={2} />
-            <span>Быстрый доступ к рабочим модулям</span>
+            <span>Модули</span>
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
             <Link
               href="/leads"
-              className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between"
+              className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                   <UserCheck className="w-5 h-5" strokeWidth={1.75} />
                 </div>
@@ -256,20 +257,20 @@ export default function DashboardPage() {
                   <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 transition-colors">
                     Воронка лидов
                   </h3>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="hidden sm:block text-[11px] text-zinc-400">
                     Реестр заявок, воронка статусов и скрипты продаж
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
             </Link>
 
             {user.can('sellers.menu') && (
               <Link
                 href="/sellers"
-                className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between"
+                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
                     <Store className="w-5 h-5" strokeWidth={1.75} />
                   </div>
@@ -277,21 +278,21 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-purple-600 transition-colors">
                       База продавцов
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-400">
                       Клиенты платформы Sotka и их лицевые балансы
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
             {user.can('connections.menu') && (
               <Link
                 href="/connections"
-                className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between"
+                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
                     <Link2 className="w-5 h-5" strokeWidth={1.75} />
                   </div>
@@ -299,21 +300,21 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-emerald-600 transition-colors">
                       Подключения клиентов
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-400">
                       Привязка к консультантам и сопровождение
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
             {user.can('payouts.menu') && (
               <Link
                 href="/payouts"
-                className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between"
+                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                     <Banknote className="w-5 h-5" strokeWidth={1.75} />
                   </div>
@@ -321,21 +322,21 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-amber-600 transition-colors">
                       Журнал выплат
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-400">
                       Учет заработной платы, авансов и премий
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
             {user.can('plans.menu') && (
               <Link
                 href="/plans"
-                className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between"
+                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
               >
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-2xl bg-zinc-800 dark:bg-zinc-200 text-white dark:text-zinc-900 flex items-center justify-center">
                     <BookOpen className="w-5 h-5" strokeWidth={1.75} />
                   </div>
@@ -343,20 +344,20 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-600 transition-colors">
                       Справочники системы
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-400">
                       Тарифы платформы и индивидуальные процентные ставки
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
             <Link
               href="/profile"
-              className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between"
+              className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white flex items-center justify-center">
                   <User className="w-5 h-5" strokeWidth={1.75} />
                 </div>
@@ -364,33 +365,33 @@ export default function DashboardPage() {
                   <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-purple-600 transition-colors">
                     Профиль и KPI
                   </h3>
-                  <p className="text-[11px] text-zinc-400">
+                  <p className="hidden sm:block text-[11px] text-zinc-400">
                     Персональные показатели, переключатель темы и сессия
                   </p>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform" />
+              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
             </Link>
           </div>
         </div>
 
         {/* 4. Последние события воронки лидов */}
-        <div className="p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
+        <div className="p-4 sm:p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-3 sm:space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-zinc-400" strokeWidth={1.75} />
-                <span>Последние поступившие лиды</span>
+                <Clock className="w-4 h-4 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+                <span>Последние лиды</span>
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="hidden sm:block text-xs text-zinc-400 mt-0.5">
                 Оперативный входящий поток заявок
               </p>
             </div>
             <Link
               href="/leads"
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 flex-shrink-0"
             >
-              <span>Ко всем лидам</span>
+              <span>Все лиды</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -403,27 +404,32 @@ export default function DashboardPage() {
                 <div
                   key={l.lead_id}
                   onClick={() => router.push('/leads')}
-                  className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between gap-3 text-xs cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                  className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between gap-2 sm:gap-3 text-xs cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
                 >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
+                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold flex-shrink-0">
                       {l.client_name.charAt(0)}
                     </div>
-                    <div>
-                      <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
                         {l.client_name}
                       </span>
-                      <span className="text-[11px] text-zinc-400 font-mono">
+                      <span className="text-[11px] text-zinc-400 tabular-nums">
                         {formatPhoneDisplay(l.phone, l.country_code)}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/50 dark:border-zinc-700/50">
+                  <div className="flex items-center gap-3 flex-shrink-0">
+                    <span
+                      className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
+                        PIPELINE_STATUS_OPTIONS.find((o) => o.value === l.status)?.colorClass ||
+                        'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200/50 dark:border-zinc-700/50'
+                      }`}
+                    >
                       {l.status}
                     </span>
-                    <span className="text-[11px] text-zinc-400 font-mono hidden sm:inline">
+                    <span className="text-[11px] text-zinc-400 tabular-nums hidden sm:inline">
                       <FormattedDate date={l.created_at} type="dateTime" />
                     </span>
                   </div>

@@ -12,6 +12,8 @@ export interface EmployeeItem {
   user_id: string;
   login: string;
   full_name: string;
+  /** Короткое имя для интерфейса (057) */
+  short_name?: string | null;
   phone: string | null;
   /** Базовый профиль (устаревший enum), синхронизируется с назначенной ролью */
   role: UserRole;
@@ -108,7 +110,7 @@ const fetchCachedEmployees = unstable_cache(
     let query = supabase
       .from('users')
       .select(
-        'user_id, login, full_name, phone, role, role_id, roles:role_id(name), is_active, color, created_at, last_active_at, address, latitude, longitude, inn, birth_date, gender, bio, telegram_username, telegram_chat_id',
+        'user_id, login, full_name, short_name, phone, role, role_id, roles:role_id(name), is_active, color, created_at, last_active_at, address, latitude, longitude, inn, birth_date, gender, bio, telegram_username, telegram_chat_id',
         {
           count: 'exact',
         }
@@ -312,6 +314,7 @@ export async function updateEmployee(
   userId: string,
   input: {
     full_name?: string;
+    short_name?: string | null;
     phone?: string | null;
     role?: UserRole;
     role_id?: string;
@@ -335,6 +338,9 @@ export async function updateEmployee(
     const updates: Database['public']['Tables']['users']['Update'] = pickProfileFields(valid);
     if (valid.full_name !== undefined) {
       updates.full_name = valid.full_name.trim();
+    }
+    if (valid.short_name !== undefined) {
+      updates.short_name = valid.short_name?.trim() || null;
     }
 
     if (valid.phone !== undefined) {

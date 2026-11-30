@@ -1,5 +1,6 @@
 'use client';
 
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import * as React from 'react';
 import { useUser } from '@/components/auth/AuthProvider';
 import { Search, Store, Check, AlertCircle, Loader2, ArrowRight, UserCheck, Link2 } from 'lucide-react';
@@ -23,6 +24,8 @@ interface LeadSellerMappingModalProps {
   currentUserId?: string;
   /** Сотрудники для выбора участников и сопровождающих нового подключения */
   employees?: ConnectionEmployeeOption[];
+  /** Открыто выбором статуса «Подписан»: заголовок и подсказка о привязке организации */
+  viaStatus?: boolean;
 }
 
 /**
@@ -38,9 +41,11 @@ export function LeadSellerMappingModal({
   onSuccess,
   currentUserId,
   employees = [],
+  viaStatus = false,
 }: LeadSellerMappingModalProps) {
   const { showToast } = useToast();
   const user = useUser();
+  const { nameOf } = useEmployeeNames();
   const canChooseManager = user.can('sellers.assign');
   const canConfirm = user.can('connections.confirm');
 
@@ -158,7 +163,7 @@ export function LeadSellerMappingModal({
       <Modal
         open={isOpen && !staffOpen}
         onClose={onClose}
-        title="Связать лид с продавцом платформы"
+        title={viaStatus ? 'Подписан: привяжите зарегистрированную организацию' : 'Связать лид с продавцом платформы'}
         subtitle={`Лид: ${lead.client_name} (${formatPhoneDisplay(lead.phone, lead.country_code)})`}
         icon={Store}
         tone="info"
@@ -182,6 +187,13 @@ export function LeadSellerMappingModal({
         }
       >
         <div className="space-y-5">
+          {viaStatus && (
+            <ModalCallout tone="info">
+              Статус «Подписан» ставится привязкой к организации, которая зарегистрировалась на платформе. Найдите ее по номеру,
+              названию магазина или имени и выберите — лид станет «Подписан». Нет в списке — организация еще не прошла модерацию или
+              не загрузилась из Sotka HQ.
+            </ModalCallout>
+          )}
           {/* Основной участник нового подключения (администратор может выбрать другого) */}
           {canChooseManager && employees.length > 0 && (
             <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/80 dark:border-zinc-700/60 space-y-1.5">
@@ -204,7 +216,7 @@ export function LeadSellerMappingModal({
               >
                 {employees.map((c) => (
                   <option key={c.user_id} value={c.user_id}>
-                    {c.full_name}
+                    {nameOf(c.user_id, c.full_name)}
                   </option>
                 ))}
               </select>

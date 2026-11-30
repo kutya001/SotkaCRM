@@ -1,5 +1,6 @@
 'use client';
 
+import { notifyEmployeeNamesChanged } from '@/components/employees/EmployeeNamesProvider';
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -131,6 +132,7 @@ export default function EmployeesPage() {
   const [isEditModalOpen, setIsEditModalOpen] = React.useState(false);
   const [selectedEmployee, setSelectedEmployee] = React.useState<EmployeeItem | null>(null);
   const [editFullName, setEditFullName] = React.useState('');
+  const [editShortName, setEditShortName] = React.useState('');
   const editPhoneParts = usePhoneParts(null);
   const [editRoleId, setEditRoleId] = React.useState<string>('');
   const [editColor, setEditColor] = React.useState<string>(DEFAULT_EMPLOYEE_COLOR);
@@ -276,6 +278,7 @@ export default function EmployeesPage() {
   const handleOpenEdit = async (emp: EmployeeItem) => {
     setSelectedEmployee(emp);
     setEditFullName(emp.full_name);
+    setEditShortName(emp.short_name || '');
     editPhoneParts.reset(emp.phone);
     setEditRoleId(emp.role_id || roles.find((r) => r.base_role === emp.role)?.role_id || '');
     setEditColor(emp.color || DEFAULT_EMPLOYEE_COLOR);
@@ -364,6 +367,7 @@ export default function EmployeesPage() {
     try {
       await api.employees.update(selectedEmployee.user_id, {
         full_name: editFullName.trim(),
+        short_name: editShortName.trim() || null,
         phone: editPhoneParts.full,
         role: roles.find((r) => r.role_id === editRoleId)?.base_role || selectedEmployee.role,
         role_id: editRoleId || undefined,
@@ -375,6 +379,7 @@ export default function EmployeesPage() {
       showToast('Данные сотрудника обновлены', 'success');
       setIsEditModalOpen(false);
       fetchEmployeesData();
+      notifyEmployeeNamesChanged();
     } catch (err: any) {
       showToast(err.message || 'Ошибка сохранения изменений', 'error');
     } finally {
@@ -526,8 +531,10 @@ export default function EmployeesPage() {
       label: 'Сотрудник',
       sortable: true,
       renderCell: (item: EmployeeItem) => (
-        <div className="flex items-center gap-2.5">
-          <EmployeeBadge name={item.full_name} color={item.color} size="md" />
+        <div className="min-w-0">
+          <EmployeeBadge name={item.full_name} userId={item.user_id} color={item.color} size="md" />
+          {/* Короткое имя показывается в бейдже; полное ФИО — под ним */}
+          {item.short_name && <p className="mt-0.5 text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{item.full_name}</p>}
         </div>
       ),
     },
@@ -1152,6 +1159,21 @@ export default function EmployeesPage() {
                 value={editFullName}
                 onChange={(e) => setEditFullName(e.target.value)}
                 size="lg"
+              />
+            </FormField>
+
+            <FormField
+              label="Короткое имя"
+              htmlFor="employee-edit-short-name"
+              hint="Показывается в списках, карточках и окнах CRM. Пусто — полное ФИО. Сотрудник может поменять его и сам в профиле"
+            >
+              <Input
+                id="employee-edit-short-name"
+                type="text"
+                maxLength={40}
+                value={editShortName}
+                onChange={(e) => setEditShortName(e.target.value)}
+                placeholder="Например: Айбек"
               />
             </FormField>
 

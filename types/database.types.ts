@@ -947,6 +947,33 @@ export type Database = {
         Relationships: []
       }
       /** Комментарии к лидам с историей (миграция 048) */
+      lead_events: {
+        Row: {
+          event_id: string
+          lead_id: string
+          actor_id: string | null
+          event_type: string
+          changes: Json
+          created_at: string
+        }
+        Insert: {
+          event_id?: string
+          lead_id: string
+          actor_id?: string | null
+          event_type: string
+          changes?: Json
+          created_at?: string
+        }
+        Update: {
+          event_id?: string
+          lead_id?: string
+          actor_id?: string | null
+          event_type?: string
+          changes?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
       lead_comments: {
         Row: {
           comment_id: string
@@ -1255,6 +1282,7 @@ export type Database = {
           color: string
           created_at: string
           full_name: string
+          short_name: string | null
           gender: string | null
           inn: string | null
           is_active: boolean
@@ -1275,6 +1303,7 @@ export type Database = {
           color?: string
           created_at?: string
           full_name: string
+          short_name?: string | null
           gender?: string | null
           inn?: string | null
           is_active?: boolean
@@ -1295,6 +1324,7 @@ export type Database = {
           color?: string
           created_at?: string
           full_name?: string
+          short_name?: string | null
           gender?: string | null
           inn?: string | null
           is_active?: boolean

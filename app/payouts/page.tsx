@@ -1,5 +1,6 @@
 'use client';
 
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import * as React from 'react';
 import Link from 'next/link';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -100,6 +101,7 @@ function formatSom(value: number): string {
 export default function PayoutsPage() {
   const { showToast } = useToast();
   const user = useUser();
+  const { nameOf } = useEmployeeNames();
 
   const [payouts, setPayouts] = React.useState<PayoutItem[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
@@ -746,7 +748,7 @@ export default function PayoutsPage() {
             <option value="all">Все сотрудники</option>
             {employees.map((emp) => (
               <option key={emp.user_id} value={emp.user_id}>
-                {emp.full_name}
+                {nameOf(emp.user_id, emp.full_name)}
               </option>
             ))}
           </select>

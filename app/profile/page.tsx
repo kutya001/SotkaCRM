@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useToast } from '@/components/ui/Toast';
+import { notifyEmployeeNamesChanged } from '@/components/employees/EmployeeNamesProvider';
 import { PhoneInput, usePhoneParts } from '@/components/ui/PhoneInput';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
@@ -108,6 +109,8 @@ export default function ProfilePage() {
   // Модальное окно редактирования профиля
   const [isEditModalOpen, setIsEditModalOpen] = React.useState(false);
   const [editFullName, setEditFullName] = React.useState('');
+  // Короткое имя (057): так сотрудника видят коллеги в списках и карточках
+  const [editShortName, setEditShortName] = React.useState('');
   const editPhoneParts = usePhoneParts(null);
   const [editRole, setEditRole] = React.useState<UserRole>('consultant');
   const [editRoleId, setEditRoleId] = React.useState<string>('');
@@ -226,6 +229,7 @@ export default function ProfilePage() {
   const openEditModal = () => {
     if (!profile) return;
     setEditFullName(profile.full_name);
+    setEditShortName(profile.short_name || '');
     editPhoneParts.reset(profile.phone);
     setEditRole(profile.role);
     setEditRoleId(profile.role_id || '');
@@ -257,6 +261,7 @@ export default function ProfilePage() {
     try {
       const res = await updateProfileData({
         full_name: editFullName.trim(),
+        short_name: editShortName.trim() || null,
         phone: editPhoneParts.full,
         ...(canEditAccess && editRoleId
           ? { role: rolesList.find((r) => r.role_id === editRoleId)?.base_role || editRole, role_id: editRoleId }
@@ -271,6 +276,9 @@ export default function ProfilePage() {
         showToast('Профиль успешно обновлен', 'success');
         setIsEditModalOpen(false);
         fetchProfile(activeViewingUserId);
+        // Короткое имя видно во всем приложении: обновить справочник имен и свое имя в меню
+        notifyEmployeeNamesChanged();
+        void user.refreshUser();
       } else {
         showToast(res.error || 'Ошибка при сохранении профиля', 'error');
       }
@@ -385,7 +393,7 @@ export default function ProfilePage() {
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-                  {profile?.full_name || 'Загрузка...'}
+                  {profile?.short_name || profile?.full_name || 'Загрузка...'}
                 </h1>
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
@@ -895,6 +903,21 @@ export default function ProfilePage() {
                 onChange={(e) => setEditFullName(e.target.value)}
                 placeholder="Например: Исмаилов Айбек"
                 size="lg"
+              />
+            </FormField>
+
+            <FormField
+              label="Короткое имя"
+              htmlFor="profile-edit-short-name"
+              hint="Так вас увидят коллеги в списках, карточках и окнах CRM и в подстановке {менеджер} в скриптах. Пусто — полное ФИО"
+            >
+              <Input
+                id="profile-edit-short-name"
+                type="text"
+                maxLength={40}
+                value={editShortName}
+                onChange={(e) => setEditShortName(e.target.value)}
+                placeholder="Например: Айбек"
               />
             </FormField>
 

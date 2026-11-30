@@ -18,6 +18,10 @@ export interface LeadStatusCounts {
   callbackDue: number;
   /** «Встреча» сегодня */
   meetingsToday: number;
+  /** «Пробный период» */
+  trial: number;
+  /** «Пробный период», который заканчивается сегодня или уже закончился */
+  trialDue: number;
 }
 
 export const EMPTY_LEAD_STATUS_COUNTS: LeadStatusCounts = {
@@ -32,6 +36,8 @@ export const EMPTY_LEAD_STATUS_COUNTS: LeadStatusCounts = {
   cancelled: 0,
   callbackDue: 0,
   meetingsToday: 0,
+  trial: 0,
+  trialDue: 0,
 };
 
 /** Ключ счетчика для статуса */
@@ -42,6 +48,7 @@ export const STATUS_COUNT_KEY: Record<string, keyof LeadStatusCounts> = {
   Назначен: 'assigned',
   Встреча: 'meeting',
   Перезвонить: 'callback',
+  'Пробный период': 'trial',
   Подписан: 'signed',
   Отмена: 'cancelled',
 };
@@ -61,6 +68,7 @@ export interface LeadStatsRow {
   status: string;
   meeting_at?: string | null;
   next_contact_at?: string | null;
+  trial_until?: string | null;
 }
 
 /** Звонок, срок которого наступил (сегодня или просрочен) */
@@ -76,9 +84,14 @@ export function isMeetingToday(row: LeadStatsRow, now: Date = new Date()): boole
   return t >= start && t < end;
 }
 
-/** Вкладка «На сегодня»: встречи сегодня и звонки, срок которых наступил */
+/** Пробный период заканчивается сегодня или уже закончился — пора предлагать платный тариф */
+export function isTrialDue(row: LeadStatsRow, now: Date = new Date()): boolean {
+  return row.status === 'Пробный период' && Boolean(row.trial_until) && Date.parse(row.trial_until as string) < bishkekDayBounds(now).end;
+}
+
+/** Вкладка «На сегодня»: встречи сегодня, звонки, срок которых наступил, и заканчивающиеся пробные периоды */
 export function isLeadDueToday(row: LeadStatsRow, now: Date = new Date()): boolean {
-  return isCallbackDue(row, now) || isMeetingToday(row, now);
+  return isCallbackDue(row, now) || isMeetingToday(row, now) || isTrialDue(row, now);
 }
 
 export function countLeadStatuses(rows: LeadStatsRow[], now: Date = new Date()): LeadStatusCounts {
@@ -88,6 +101,7 @@ export function countLeadStatuses(rows: LeadStatsRow[], now: Date = new Date()):
     if (key) counts[key]++;
     if (isCallbackDue(row, now)) counts.callbackDue++;
     if (isMeetingToday(row, now)) counts.meetingsToday++;
+    if (isTrialDue(row, now)) counts.trialDue++;
   }
   return counts;
 }

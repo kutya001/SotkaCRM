@@ -6,6 +6,9 @@ import { linkLeadToSellerAtomic, unlinkLeadFromSeller } from '@/lib/services/lea
 import { PG_UUID_REGEX } from '@/lib/validations';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isLeadInScope, leadActorFrom } from '@/lib/leads/status-rules';
+import { STATUS_NOTE_MAX_LENGTH, buildStatusComment } from '@/lib/leads/status-comment';
+import { addLeadComment } from '@/lib/services/lead-comments';
+import { formatPhoneDisplay } from '@/lib/utils/phone';
 
 const LinkSchema = z.object({
   seller_phone: z.string().min(6, 'Номер телефона продавца обязателен'),
@@ -22,6 +25,8 @@ const LinkSchema = z.object({
     .optional(),
   /** Совместимость: желаемый консультант (учитывается при праве «sellers.assign») */
   manager_id: z.string().regex(PG_UUID_REGEX).nullable().optional(),
+  /** Комментарий к привязке — запись в истории комментариев лида */
+  comment: z.string().max(STATUS_NOTE_MAX_LENGTH, `Комментарий не длиннее ${STATUS_NOTE_MAX_LENGTH} символов`).optional(),
 });
 
 /**
@@ -53,6 +58,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return apiError(result.error || 'Ошибка связывания лида с продавцом', 'LINK_FAILED', 400);
     }
 
+    // Комментарий к привязке — в историю лида; его ошибка не отменяет привязку
+    const historyText = buildStatusComment({
+      status: 'Подписан',
+      comment: parsed.data.comment,
+      detail: `продавец ${formatPhoneDisplay(parsed.data.seller_phone)}`,
+    });
+    let commentSaved: boolean | null = null;
+    if (historyText) {
+      try {
+        await addLeadComment(id, ctx.profile.user_id, historyText);
+        commentSaved = true;
+      } catch (commentError) {
+        console.error('Комментарий к привязке не сохранен:', commentError);
+        commentSaved = false;
+      }
+    }
+
     return apiSuccess({
       success: true,
       lead_id: id,
@@ -62,6 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       confirmation_status: result.confirmationStatus,
       mode: result.mode,
       manager_id: result.managerId,
+      comment_saved: commentSaved,
     });
   } catch (err) {
     return handleApiError(err);

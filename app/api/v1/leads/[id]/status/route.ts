@@ -6,6 +6,7 @@ import {
   buildStatusChange,
   canChangeLeadStatus,
   canRescheduleLead,
+  isCancelReasonCodeCheckError,
   isCancelReasonDbError,
   isStatusDateDbError,
   leadActorFrom,
@@ -16,7 +17,7 @@ import { missingColumnName } from '@/lib/supabase/missing';
 import { STATUS_NOTE_MAX_LENGTH, buildStatusComment } from '@/lib/leads/status-comment';
 import { addLeadComment } from '@/lib/services/lead-comments';
 import { LeadProfileUpdateSchema } from '@/lib/validations';
-import { LEAD_PROFILE_FIELDS, describeProfileChanges, diffLeadProfile } from '@/lib/leads/profile';
+import { LEAD_CLARIFY_FIELDS, describeProfileChanges, diffLeadProfile } from '@/lib/leads/profile';
 import type { LeadStatus } from '@/types/database.types';
 
 export async function PATCH(
@@ -29,12 +30,13 @@ export async function PATCH(
     const body = await req.json();
     const admin = createAdminClient();
 
-    const { status, cancel_reason, cancel_reason_code, meeting_at, next_contact_at } = body as {
+    const { status, cancel_reason, cancel_reason_code, meeting_at, next_contact_at, trial_until } = body as {
       status: LeadStatus;
       cancel_reason?: string | null;
       cancel_reason_code?: string | null;
       meeting_at?: string | null;
       next_contact_at?: string | null;
+      trial_until?: string | null;
     };
     // Комментарий к смене статуса — запись в историю комментариев лида
     const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
@@ -66,7 +68,7 @@ export async function PATCH(
     }
 
     // Причина отмены из списка, дата встречи или следующего контакта (051)
-    const built = buildStatusChange(status, { cancel_reason, cancel_reason_code, meeting_at, next_contact_at });
+    const built = buildStatusChange(status, { cancel_reason, cancel_reason_code, meeting_at, next_contact_at, trial_until });
     if (!built.ok) {
       return apiError(built.message, built.code, 422);
     }
@@ -76,15 +78,15 @@ export async function PATCH(
     };
     const dateField = statusDateField(status);
 
-    // Уточнение анкеты клиента (052) — только при назначении или переносе встречи и звонка;
-    // право — то же, что на статус (полное редактирование лида не нужно), имя клиента и телефон не меняются
+    // Уточнение данных клиента (имя и анкета 052) — только при назначении или переносе встречи, звонка
+    // и пробного периода; право — то же, что на статус (полное редактирование не нужно), телефон не меняется
     const profileInput = Object.fromEntries(
-      LEAD_PROFILE_FIELDS.filter((f) => body?.[f] !== undefined).map((f) => [f, body[f]])
+      LEAD_CLARIFY_FIELDS.filter((f) => body?.[f] !== undefined).map((f) => [f, body[f]])
     );
     let profileNote: string | null = null;
     if (Object.keys(profileInput).length > 0) {
       if (!dateField) {
-        return apiError('Уточнить данные клиента можно при назначении встречи или звонка', 'PROFILE_NOT_ALLOWED', 422);
+        return apiError('Уточнить данные клиента можно при назначении встречи, звонка или пробного периода', 'PROFILE_NOT_ALLOWED', 422);
       }
       const parsedProfile = LeadProfileUpdateSchema.safeParse(profileInput);
       if (!parsedProfile.success) {
@@ -92,7 +94,7 @@ export async function PATCH(
       }
       const { data: currentProfile, error: profileError } = await admin
         .from('leads')
-        .select('point_name, owner_name, address, preferred_plan_id')
+        .select('client_name, point_name, owner_name, address, preferred_plan_id')
         .eq('lead_id', id)
         .single();
       if (profileError) throw profileError;
@@ -131,6 +133,10 @@ export async function PATCH(
     if (error && missingColumnName(error) === 'cancel_reason_code') {
       const { cancel_reason_code: _code, ...withoutCode } = updatePayload;
       ({ data: updated, error } = await runUpdate(withoutCode));
+    }
+    // Новый код причины до миграции 056 — сохраняется как «Другое» с тем же текстом причины
+    if (error && isCancelReasonCodeCheckError(error)) {
+      ({ data: updated, error } = await runUpdate({ ...updatePayload, cancel_reason_code: 'other' }));
     }
 
     if (error) {

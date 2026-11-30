@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CalendarClock, PhoneCall } from 'lucide-react';
+import { CalendarClock, Hourglass, PhoneCall } from 'lucide-react';
 import { formatDateTime } from '@/lib/utils/format';
 import { bishkekDayBounds } from '@/lib/leads/stats';
 import { cn } from '@/lib/utils/cn';
@@ -10,6 +10,7 @@ interface LeadNextStepProps {
   status: string;
   meeting_at?: string | null;
   next_contact_at?: string | null;
+  trial_until?: string | null;
 }
 
 export type NextStepState = 'overdue' | 'today' | 'future';
@@ -33,16 +34,23 @@ const STATE_LABEL: Record<NextStepState, string> = {
   future: '',
 };
 
+/** Шаг по статусу: значок, подпись и дата */
+const STEP_META: Record<string, { icon: typeof CalendarClock; label: string; prefix: string }> = {
+  Встреча: { icon: CalendarClock, label: 'Встреча', prefix: '' },
+  Перезвонить: { icon: PhoneCall, label: 'Перезвонить', prefix: '' },
+  'Пробный период': { icon: Hourglass, label: 'Пробный период до', prefix: 'до ' },
+};
+
 /**
- * Следующий шаг по лиду: встреча («Встреча») или звонок («Перезвонить») с датой.
- * Сегодня — янтарная метка, просрочено — розовая. Для других статусов — «—».
+ * Следующий шаг по лиду: встреча («Встреча»), звонок («Перезвонить») или окончание пробного периода
+ * («Пробный период») с датой. Сегодня — янтарная метка, просрочено — розовая. Для других статусов — «—».
  */
-export function LeadNextStep({ status, meeting_at, next_contact_at }: LeadNextStepProps) {
-  const isMeeting = status === 'Встреча';
-  const iso = isMeeting ? meeting_at : status === 'Перезвонить' ? next_contact_at : null;
-  if (!iso) return <span className="text-zinc-400">—</span>;
+export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until }: LeadNextStepProps) {
+  const meta = STEP_META[status];
+  const iso = status === 'Встреча' ? meeting_at : status === 'Перезвонить' ? next_contact_at : status === 'Пробный период' ? trial_until : null;
+  if (!meta || !iso) return <span className="text-zinc-400">—</span>;
   const state = nextStepState(iso);
-  const Icon = isMeeting ? CalendarClock : PhoneCall;
+  const Icon = meta.icon;
   const note = STATE_LABEL[state];
   return (
     <span
@@ -51,11 +59,14 @@ export function LeadNextStep({ status, meeting_at, next_contact_at }: LeadNextSt
         'inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 max-w-full px-2 py-0.5 rounded-lg border text-[11px] font-semibold',
         STATE_CLASS[state]
       )}
-      title={`${isMeeting ? 'Встреча' : 'Перезвонить'}: ${formatDateTime(iso)}${note ? ` — ${note}` : ''}`}
+      title={`${meta.label}: ${formatDateTime(iso)}${note ? ` — ${note}` : ''}`}
     >
       <Icon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
       {/* «ДД.ММ.ГГГГ - чч:мм» без секунд */}
-      <span className="font-mono whitespace-nowrap">{formatDateTime(iso).slice(0, 18)}</span>
+      <span className="tabular-nums whitespace-nowrap">
+        {meta.prefix}
+        {formatDateTime(iso).slice(0, 18)}
+      </span>
       {note && <span className="whitespace-nowrap">· {note}</span>}
     </span>
   );

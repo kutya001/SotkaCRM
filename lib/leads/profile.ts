@@ -63,10 +63,22 @@ export function planSelectOptions(plans: LeadPlanOption[], currentPlanId?: strin
     .sort((a, b) => Number(a.price) - Number(b.price) || a.plan_name.localeCompare(b.plan_name, 'ru'));
 }
 
-export type LeadProfileValues = Record<LeadProfileField, string | null>;
+/**
+ * Поля «Уточнить данные клиента» (окно встречи, звонка и пробного периода; право — как на статус):
+ * имя клиента и анкета 052. Номер телефона сюда не входит — его меняет только право leads.edit_phone.
+ */
+export const LEAD_CLARIFY_FIELDS = ['client_name', ...LEAD_PROFILE_FIELDS] as const;
+export type LeadClarifyField = (typeof LEAD_CLARIFY_FIELDS)[number];
+
+/** Имя клиента — обязательное поле лида: при уточнении его можно изменить, но не очистить */
+export const CLIENT_NAME_MIN = 2;
+export const CLIENT_NAME_MAX = 200;
+
+export type LeadProfileValues = Record<LeadClarifyField, string | null>;
 
 /** Короткие подписи для записи в истории комментариев */
-const PROFILE_SHORT_LABELS: Record<LeadProfileField, string> = {
+const PROFILE_SHORT_LABELS: Record<LeadClarifyField, string> = {
+  client_name: 'имя',
   point_name: 'точка',
   owner_name: 'владелец',
   address: 'адрес',
@@ -80,23 +92,25 @@ export function normalizeProfileValue(value: unknown): string | null {
   return text === '' ? null : text;
 }
 
-/** Анкета лида из строки (поля, которых нет, — null) */
-export function pickLeadProfile(row: Partial<Record<LeadProfileField, unknown>> | null | undefined): LeadProfileValues {
-  return Object.fromEntries(LEAD_PROFILE_FIELDS.map((f) => [f, normalizeProfileValue(row?.[f])])) as LeadProfileValues;
+/** Имя клиента и анкета лида из строки (поля, которых нет, — null) */
+export function pickLeadProfile(row: Partial<Record<LeadClarifyField, unknown>> | null | undefined): LeadProfileValues {
+  return Object.fromEntries(LEAD_CLARIFY_FIELDS.map((f) => [f, normalizeProfileValue(row?.[f])])) as LeadProfileValues;
 }
 
 /**
- * Изменившиеся поля анкеты: учитываются только поля, присланные в `next`;
- * сравнение — после обрезки пробелов, пустое значение равно null.
+ * Изменившиеся поля (имя клиента и анкета): учитываются только поля, присланные в `next`;
+ * сравнение — после обрезки пробелов, пустое значение равно null. Пустое имя клиента не считается
+ * изменением (имя обязательно и не очищается).
  */
 export function diffLeadProfile(
-  before: Partial<Record<LeadProfileField, unknown>> | null | undefined,
-  next: Partial<Record<LeadProfileField, unknown>>
+  before: Partial<Record<LeadClarifyField, unknown>> | null | undefined,
+  next: Partial<Record<LeadClarifyField, unknown>>
 ): Partial<LeadProfileValues> {
   const changes: Partial<LeadProfileValues> = {};
-  for (const field of LEAD_PROFILE_FIELDS) {
+  for (const field of LEAD_CLARIFY_FIELDS) {
     if (!(field in next) || next[field] === undefined) continue;
     const value = normalizeProfileValue(next[field]);
+    if (field === 'client_name' && !value) continue;
     if (value !== normalizeProfileValue(before?.[field])) changes[field] = value;
   }
   return changes;
@@ -112,7 +126,7 @@ export function describeProfileChanges(
   planName?: (planId: string) => string | null | undefined
 ): string | null {
   const parts: string[] = [];
-  for (const field of LEAD_PROFILE_FIELDS) {
+  for (const field of LEAD_CLARIFY_FIELDS) {
     if (!(field in changes)) continue;
     const value = changes[field];
     const label = PROFILE_SHORT_LABELS[field];

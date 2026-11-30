@@ -18,6 +18,7 @@ export const CANCEL_REASONS: CancelReason[] = [
   { code: 'has_software', label: 'Уже есть программа' },
   { code: 'no_answer', label: 'Не отвечает', hint: 'Несколько попыток без ответа' },
   { code: 'not_target', label: 'Не целевой', hint: 'Не магазин, ошибся номером, спам' },
+  { code: 'trial_not_renewed', label: 'Не продлил после пробного периода', hint: 'Пробный тариф закончился, подписку не оплатил' },
   { code: 'other', label: 'Другое', commentRequired: true },
 ];
 

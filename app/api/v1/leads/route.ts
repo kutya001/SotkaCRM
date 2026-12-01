@@ -87,16 +87,20 @@ export async function GET(req: NextRequest) {
 
     // Группы колонок по миграциям: недостающая колонка выключает свою группу, запрос повторяется
     const TRIAL_COLUMNS = 'trial_until,';
-    const ready = { status: true, profile: true, trial: true };
+    const POSTPONED_COLUMNS = 'postponed_until,';
+    const ready = { status: true, profile: true, trial: true, postponed: true };
     const columnsFor = () =>
-      `${ready.status ? STATUS_V2_COLUMNS : ''}${ready.trial ? TRIAL_COLUMNS : ''}${ready.profile ? PROFILE_COLUMNS : ''}`;
+      `${ready.status ? STATUS_V2_COLUMNS : ''}${ready.trial ? TRIAL_COLUMNS : ''}${ready.postponed ? POSTPONED_COLUMNS : ''}${
+        ready.profile ? PROFILE_COLUMNS : ''
+      }`;
     let { data: leads, count, error } = await buildQuery(columnsFor(), ready.profile);
-    for (let attempt = 0; error && attempt < 3; attempt++) {
+    for (let attempt = 0; error && attempt < 4; attempt++) {
       const column = missingColumnName(error);
       if (!column) break;
-      if (column === 'trial_until' && ready.trial) ready.trial = false; // до миграции 055
+      if (column === 'postponed_until' && ready.postponed) ready.postponed = false; // до миграции 059
+      else if (column === 'trial_until' && ready.trial) ready.trial = false; // до миграции 055
       else if (isLeadProfileColumn(column) && ready.profile) ready.profile = false; // до миграции 052
-      else if (ready.status) Object.assign(ready, { status: false, trial: false, profile: false }); // до миграции 051
+      else if (ready.status) Object.assign(ready, { status: false, trial: false, postponed: false, profile: false }); // до миграции 051
       else break;
       ({ data: leads, count, error } = await buildQuery(columnsFor(), ready.profile));
     }
@@ -115,6 +119,8 @@ export async function GET(req: NextRequest) {
       profile_schema_ready: profileSchemaReady,
       /** false — миграции 054/055 не применены: статуса «Пробный период» нет */
       trial_schema_ready: ready.trial,
+      /** false — миграции 058/059 не применены: статуса «Отложен» нет */
+      postponed_schema_ready: ready.postponed,
     });
   } catch (err) {
     return handleApiError(err);

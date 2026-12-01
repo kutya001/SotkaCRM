@@ -19,12 +19,13 @@ export const LEAD_HISTORY_FIELDS: Record<string, string> = {
   preferred_plan_id: 'Желаемый тариф',
   meeting_at: 'Встреча',
   next_contact_at: 'Перезвонить',
+  postponed_until: 'Вернуться к клиенту',
   trial_until: 'Пробный период до',
   cancel_reason: 'Причина отмены',
   seller_phone: 'Продавец',
 };
 
-const DATE_FIELDS = new Set(['meeting_at', 'next_contact_at', 'trial_until']);
+const DATE_FIELDS = new Set(['meeting_at', 'next_contact_at', 'postponed_until', 'trial_until']);
 
 export interface LeadEventDto {
   event_id: string;

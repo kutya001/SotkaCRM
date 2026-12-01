@@ -13,7 +13,7 @@ import { buildCancelReason } from './cancel-reasons.ts';
  * - назначение ответственного: «leads.assign».
  * Полный доступ («*») проходит все проверки. Перевод в «Отмена» для всех требует причину из списка,
  * «Встреча» — дату встречи, «Перезвонить» — дату следующего контакта (051),
- * «Пробный период» — дату окончания пробного периода (055).
+ * «Пробный период» — дату окончания пробного периода (055), «Отложен» — дату возврата к клиенту (059).
  */
 
 /** Порядок статусов в интерфейсе (вкладки, канбан, отчеты) */
@@ -24,6 +24,7 @@ export const LEAD_STATUSES: readonly LeadStatus[] = [
   'Назначен',
   'Встреча',
   'Перезвонить',
+  'Отложен',
   'Пробный период',
   'Подписан',
   'Отмена',
@@ -33,6 +34,8 @@ export const CANCELLED_STATUS: LeadStatus = 'Отмена';
 export const NO_ANSWER_STATUS: LeadStatus = 'Нет ответа';
 export const MEETING_STATUS: LeadStatus = 'Встреча';
 export const CALLBACK_STATUS: LeadStatus = 'Перезвонить';
+/** Клиент просит вернуться позже (после сезона, через месяц); дата возврата обязательна */
+export const POSTPONED_STATUS: LeadStatus = 'Отложен';
 /** Клиент зарегистрировался на «Пробный тариф» (7 дней за 1 сом) и еще не оплатил подписку */
 export const TRIAL_STATUS: LeadStatus = 'Пробный период';
 /** Длительность пробного тарифа платформы, дней — дата окончания по умолчанию */
@@ -44,10 +47,11 @@ export const ACTIVE_LEAD_STATUSES: readonly LeadStatus[] = LEAD_STATUSES.filter(
 );
 
 /** Статусы с обязательной датой и поле этой даты */
-export type LeadDateField = 'meeting_at' | 'next_contact_at' | 'trial_until';
+export type LeadDateField = 'meeting_at' | 'next_contact_at' | 'postponed_until' | 'trial_until';
 export const STATUS_DATE_FIELD: Partial<Record<LeadStatus, LeadDateField>> = {
   Встреча: 'meeting_at',
   Перезвонить: 'next_contact_at',
+  Отложен: 'postponed_until',
   'Пробный период': 'trial_until',
 };
 
@@ -192,6 +196,7 @@ export interface StatusChangeInput {
   cancel_reason_code?: string | null;
   meeting_at?: string | null;
   next_contact_at?: string | null;
+  postponed_until?: string | null;
   trial_until?: string | null;
 }
 
@@ -203,6 +208,7 @@ export type StatusChangeBuild =
 const STATUS_DATE_REQUIRED: Record<LeadDateField, { code: string; message: string }> = {
   meeting_at: { code: 'MEETING_AT_REQUIRED', message: 'Укажите дату и время встречи' },
   next_contact_at: { code: 'NEXT_CONTACT_AT_REQUIRED', message: 'Укажите дату следующего контакта' },
+  postponed_until: { code: 'POSTPONED_UNTIL_REQUIRED', message: 'Укажите, когда вернуться к клиенту' },
   trial_until: { code: 'TRIAL_UNTIL_REQUIRED', message: 'Укажите дату окончания пробного периода' },
 };
 
@@ -232,7 +238,7 @@ export function buildStatusChange(status: LeadStatus | string, input: StatusChan
 /** Ошибка триггера trg_leads_status_dates (051): статус с датой без даты */
 export function isStatusDateDbError(err: unknown): boolean {
   const e = err as { hint?: string; message?: string } | null;
-  return Boolean(e && /meeting_at_required|next_contact_at_required|trial_until_required/.test(`${e.hint || ''} ${e.message || ''}`));
+  return Boolean(e && /meeting_at_required|next_contact_at_required|postponed_until_required|trial_until_required/.test(`${e.hint || ''} ${e.message || ''}`));
 }
 
 /**

@@ -104,12 +104,34 @@ import {
   BellRing,
   MapPin,
   Hourglass,
+  PauseCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/components/auth/AuthProvider';
 import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import type { LeadStatus, UserRole } from '@/types/database.types';
 import { EmployeeBadge, EmployeeColorDot } from '@/components/ui/EmployeeBadge';
+
+/** Дата статуса лида: встреча, звонок, возврат к клиенту или конец пробного периода */
+function statusDateOf(lead: LeadItem): string | null | undefined {
+  const field = statusDateField(lead.status);
+  return field ? lead[field] : null;
+}
+
+/** Кнопка переноса даты без смены статуса */
+function rescheduleLabel(status: string): string {
+  if (status === 'Встреча') return 'Перенести встречу';
+  if (status === 'Пробный период') return 'Продлить пробный период';
+  if (status === 'Отложен') return 'Перенести возврат';
+  return 'Перенести звонок';
+}
+
+function rescheduleIcon(status: string) {
+  if (status === 'Встреча') return CalendarClock;
+  if (status === 'Пробный период') return Hourglass;
+  if (status === 'Отложен') return PauseCircle;
+  return PhoneCall;
+}
 
 function LeadsContent() {
   const router = useRouter();
@@ -146,11 +168,14 @@ function LeadsContent() {
   const [statusSchemaReady, setStatusSchemaReady] = React.useState(true);
   // Миграции 054/055 применены: статус «Пробный период» доступен
   const [trialSchemaReady, setTrialSchemaReady] = React.useState(true);
+  // Миграции 058/059 применены: статус «Отложен» доступен
+  const [postponedSchemaReady, setPostponedSchemaReady] = React.useState(true);
   const statusAvailable = React.useCallback(
     (status: string) =>
       (statusSchemaReady || !(['Нет ответа', 'Встреча', 'Перезвонить'] as string[]).includes(status)) &&
-      (trialSchemaReady || status !== 'Пробный период'),
-    [statusSchemaReady, trialSchemaReady]
+      (trialSchemaReady || status !== 'Пробный период') &&
+      (postponedSchemaReady || status !== 'Отложен'),
+    [statusSchemaReady, trialSchemaReady, postponedSchemaReady]
   );
 
   // Анкета лида (052): точка, владелец, адрес, желаемый тариф; до миграции поля скрыты
@@ -322,6 +347,7 @@ function LeadsContent() {
       setLeads(items);
       setStatusSchemaReady(leadsRes.status_schema_ready !== false);
       setTrialSchemaReady(leadsRes.trial_schema_ready !== false);
+      setPostponedSchemaReady(leadsRes.postponed_schema_ready !== false);
       setProfileSchemaReady(leadsRes.profile_schema_ready !== false);
       setPlanOptions(plansRes.items || []);
       setTotalCount(total);
@@ -496,7 +522,13 @@ function LeadsContent() {
         minWidth: 170,
         sortable: false,
         renderCell: (row) => (
-          <LeadNextStep status={row.status} meeting_at={row.meeting_at} next_contact_at={row.next_contact_at} trial_until={row.trial_until} />
+          <LeadNextStep
+            status={row.status}
+            meeting_at={row.meeting_at}
+            next_contact_at={row.next_contact_at}
+            postponed_until={row.postponed_until}
+            trial_until={row.trial_until}
+          />
         ),
       },
       {
@@ -789,6 +821,16 @@ function LeadsContent() {
         isSystem: true,
         hidden: (lead) => lead.status !== 'Перезвонить',
         renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} next_contact_at={lead.next_contact_at} />,
+      },
+      {
+        name: 'postponed_until',
+        label: 'Вернуться к клиенту',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Дата задается при переводе в «Отложен», переносится кнопкой «Перенести возврат»
+        hidden: (lead) => lead.status !== 'Отложен',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} postponed_until={lead.postponed_until} />,
       },
       {
         name: 'trial_until',
@@ -1168,6 +1210,8 @@ function LeadsContent() {
           ? 'Встреча перенесена'
           : status === 'Пробный период'
           ? 'Пробный период продлен'
+          : status === 'Отложен'
+          ? 'Возврат к клиенту перенесен'
           : 'Звонок перенесен'
         : status === 'Встреча'
         ? 'Встреча назначена'
@@ -1175,6 +1219,10 @@ function LeadsContent() {
         ? 'Звонок запланирован'
         : status === 'Пробный период'
         ? 'Пробный период отмечен'
+        : status === 'Отложен'
+        ? single
+          ? 'Лид отложен'
+          : `Отложено лидов: ${dialog.leadIds.length}`
         : single
         ? `Статус изменен на «${status}»`
         : `Статус «${status}» — лидов: ${dialog.leadIds.length}`;
@@ -1207,7 +1255,7 @@ function LeadsContent() {
         leadIds: [lead.lead_id],
         clientName: lead.client_name,
         reschedule: true,
-        initial: status === 'Встреча' ? lead.meeting_at : status === 'Пробный период' ? lead.trial_until : lead.next_contact_at,
+        initial: statusDateOf(lead),
         profile: profileSchemaReady ? pickLeadProfile(lead) : null,
       });
     },
@@ -1420,7 +1468,13 @@ function LeadsContent() {
               </span>
             </div>
             {statusDateField(row.status) && (
-              <LeadNextStep status={row.status} meeting_at={row.meeting_at} next_contact_at={row.next_contact_at} trial_until={row.trial_until} />
+              <LeadNextStep
+            status={row.status}
+            meeting_at={row.meeting_at}
+            next_contact_at={row.next_contact_at}
+            postponed_until={row.postponed_until}
+            trial_until={row.trial_until}
+          />
             )}
             {duplicateCount(row) > 0 && (
               <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
@@ -1490,8 +1544,8 @@ function LeadsContent() {
           />
           {statusDateField(row.status) && canRescheduleLead(leadActor, row).ok && (
             <JournalMenuItem
-              icon={row.status === 'Встреча' ? CalendarClock : PhoneCall}
-              label={row.status === 'Встреча' ? 'Перенести встречу' : row.status === 'Пробный период' ? 'Продлить пробный период' : 'Перенести звонок'}
+              icon={rescheduleIcon(row.status)}
+              label={rescheduleLabel(row.status)}
               tone="warning"
               onClick={() => openReschedule(row)}
             />
@@ -1554,10 +1608,11 @@ function LeadsContent() {
     if (!canViewAllLeads && currentUserRole === 'consultant') {
       return ready([
         { id: 'all', label: 'Все в работе', count: stats.total, icon: LayoutList },
-        { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.trialDue, icon: BellRing },
+        { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue, icon: BellRing },
         { id: 'Назначен', label: 'Назначен', count: stats.assigned, icon: UserCheck },
         { id: 'Встреча', label: 'Встреча', count: stats.meeting, icon: CalendarClock },
         { id: 'Перезвонить', label: 'Перезвонить', count: stats.callback, icon: PhoneCall },
+        { id: 'Отложен', label: 'Отложен', count: stats.postponed, icon: PauseCircle },
         { id: 'Пробный период', label: 'Пробный период', count: stats.trial, icon: Hourglass },
         { id: 'Нет ответа', label: 'Нет ответа', count: stats.noAnswer, icon: PhoneOff },
         { id: 'Подписан', label: 'Подписан', count: stats.signed, icon: BadgeCheck },
@@ -1566,13 +1621,14 @@ function LeadsContent() {
     }
     return ready([
       { id: 'all', label: 'Все', count: stats.total, icon: LayoutList },
-      { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.trialDue, icon: BellRing },
+      { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue, icon: BellRing },
       { id: 'Открыт', label: 'Открыт', count: stats.open, icon: Inbox },
       { id: 'Нет ответа', label: 'Нет ответа', count: stats.noAnswer, icon: PhoneOff },
       { id: 'Обработан', label: 'Обработан', count: stats.processed, icon: CheckCircle2 },
       { id: 'Назначен', label: 'Назначен', count: stats.assigned, icon: UserCheck },
       { id: 'Встреча', label: 'Встреча', count: stats.meeting, icon: CalendarClock },
       { id: 'Перезвонить', label: 'Перезвонить', count: stats.callback, icon: PhoneCall },
+      { id: 'Отложен', label: 'Отложен', count: stats.postponed, icon: PauseCircle },
       { id: 'Пробный период', label: 'Пробный период', count: stats.trial, icon: Hourglass },
       { id: 'Подписан', label: 'Подписан', count: stats.signed, icon: BadgeCheck },
       { id: 'Отмена', label: 'Отмена', count: stats.cancelled, icon: XCircle },
@@ -1738,16 +1794,10 @@ function LeadsContent() {
                     variant="ghost"
                     size="sm"
                     className="bg-orange-500/10 hover:bg-orange-500/20 text-orange-700 dark:text-orange-300"
-                    leftIcon={
-                      lead.status === 'Встреча' ? (
-                        <CalendarClock className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      ) : (
-                        <PhoneCall className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      )
-                    }
+                    leftIcon={React.createElement(rescheduleIcon(lead.status), { className: 'w-3.5 h-3.5', strokeWidth: 1.75 })}
                     onClick={() => openReschedule(lead)}
                   >
-                    {lead.status === 'Встреча' ? 'Перенести встречу' : lead.status === 'Пробный период' ? 'Продлить пробный период' : 'Перенести звонок'}
+                    {rescheduleLabel(lead.status)}
                   </Button>
                 )}
               </>

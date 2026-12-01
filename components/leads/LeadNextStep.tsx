@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { CalendarClock, Hourglass, PhoneCall } from 'lucide-react';
+import { CalendarClock, Hourglass, PauseCircle, PhoneCall } from 'lucide-react';
 import { formatDateTime } from '@/lib/utils/format';
 import { bishkekDayBounds } from '@/lib/leads/stats';
 import { cn } from '@/lib/utils/cn';
@@ -11,6 +11,7 @@ interface LeadNextStepProps {
   meeting_at?: string | null;
   next_contact_at?: string | null;
   trial_until?: string | null;
+  postponed_until?: string | null;
 }
 
 export type NextStepState = 'overdue' | 'today' | 'future';
@@ -38,16 +39,26 @@ const STATE_LABEL: Record<NextStepState, string> = {
 const STEP_META: Record<string, { icon: typeof CalendarClock; label: string; prefix: string }> = {
   Встреча: { icon: CalendarClock, label: 'Встреча', prefix: '' },
   Перезвонить: { icon: PhoneCall, label: 'Перезвонить', prefix: '' },
+  Отложен: { icon: PauseCircle, label: 'Вернуться к клиенту', prefix: '' },
   'Пробный период': { icon: Hourglass, label: 'Пробный период до', prefix: 'до ' },
 };
 
 /**
- * Следующий шаг по лиду: встреча («Встреча»), звонок («Перезвонить») или окончание пробного периода
- * («Пробный период») с датой. Сегодня — янтарная метка, просрочено — розовая. Для других статусов — «—».
+ * Следующий шаг по лиду: встреча («Встреча»), звонок («Перезвонить»), возврат к клиенту («Отложен») или
+ * окончание пробного периода («Пробный период») с датой. Сегодня — янтарная метка, просрочено — розовая. Для других статусов — «—».
  */
-export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until }: LeadNextStepProps) {
+export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until, postponed_until }: LeadNextStepProps) {
   const meta = STEP_META[status];
-  const iso = status === 'Встреча' ? meeting_at : status === 'Перезвонить' ? next_contact_at : status === 'Пробный период' ? trial_until : null;
+  const iso =
+    status === 'Встреча'
+      ? meeting_at
+      : status === 'Перезвонить'
+      ? next_contact_at
+      : status === 'Отложен'
+      ? postponed_until
+      : status === 'Пробный период'
+      ? trial_until
+      : null;
   if (!meta || !iso) return <span className="text-zinc-400">—</span>;
   const state = nextStepState(iso);
   const Icon = meta.icon;

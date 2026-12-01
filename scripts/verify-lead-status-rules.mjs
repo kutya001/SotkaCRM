@@ -34,7 +34,7 @@ import { CANCEL_REASONS, buildCancelReason, cancelReasonLabel } from '../lib/lea
 import { allowedTaskTransitions, canAssignTask, canDeleteTask, canEditTaskFields, canManageTasks } from '../lib/tasks/rules.ts';
 import { STATUS_NOTE_MAX_LENGTH, STATUS_QUICK_NOTES, appendQuickNote, buildStatusComment } from '../lib/leads/status-comment.ts';
 import { readFileSync } from 'node:fs';
-import { countLeadStatuses, isLeadDueToday, isTrialDue, STATUS_COUNT_KEY } from '../lib/leads/stats.ts';
+import { countLeadStatuses, isLeadDueToday, isPostponedDue, isTrialDue, STATUS_COUNT_KEY } from '../lib/leads/stats.ts';
 
 const ME = 'user-me';
 const OTHER = 'user-other';
@@ -71,8 +71,8 @@ assert.equal(isLeadStatusRollback('Перезвонить', 'Назначен'),
 assert.equal(isLeadStatusRollback('Нет ответа', 'Открыт'), false);
 assert.equal(isLeadStatusRollback('Подписан', 'Перезвонить'), true, 'из «Подписан» в ожидание — откат');
 assert.equal(isLeadStatusRollback('Отмена', 'Перезвонить'), true);
-assert.deepEqual(LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Подписан', 'Отмена']);
-assert.deepEqual(ACTIVE_LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период']);
+assert.deepEqual(LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Подписан', 'Отмена']);
+assert.deepEqual(ACTIVE_LEAD_STATUSES, ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период']);
 // «Пробный период» (054/055) — между встречей и подписанием
 assert.equal(isLeadStatusRollback('Встреча', 'Пробный период'), false);
 assert.equal(isLeadStatusRollback('Назначен', 'Пробный период'), false);
@@ -122,11 +122,11 @@ assert.equal(canEditLeadFields(actor('smm'), lead('Открыт')), true);
 assert.equal(canEditLeadFields(actor('smm'), lead('Открыт', { created_by: OTHER, assigned_to: OTHER })), false);
 
 // --- Консультант: свои лиды, Назначен ↔ Встреча / Перезвонить / Нет ответа, в Отмену, без отката ---
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Назначен')), ['Нет ответа', 'Встреча', 'Перезвонить', 'Пробный период', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Встреча')), ['Нет ответа', 'Назначен', 'Перезвонить', 'Пробный период', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Перезвонить')), ['Нет ответа', 'Назначен', 'Встреча', 'Пробный период', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Нет ответа')), ['Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Отмена']);
-assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Пробный период')), ['Нет ответа', 'Перезвонить', 'Отмена'], 'из пробного: думает, нет ответа, отмена');
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Назначен')), ['Нет ответа', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Встреча')), ['Нет ответа', 'Назначен', 'Перезвонить', 'Отложен', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Перезвонить')), ['Нет ответа', 'Назначен', 'Встреча', 'Отложен', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Нет ответа')), ['Назначен', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Пробный период')), ['Нет ответа', 'Перезвонить', 'Отложен', 'Отмена'], 'из пробного: думает, отложить, нет ответа, отмена');
 assert.equal(canChangeLeadStatus(actor('smm'), lead('Обработан'), 'Пробный период').ok, false, 'СММ не ставит пробный период');
 assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Подписан')), ['Отмена']);
 assert.match(canChangeLeadStatus(actor('consultant'), lead('Встреча'), 'Обработан').reason, /прав/);
@@ -145,6 +145,7 @@ assert.deepEqual(allowedLeadTransitions(senior, lead('Подписан', { assig
   'Назначен',
   'Встреча',
   'Перезвонить',
+  'Отложен',
   'Пробный период',
   'Отмена',
 ]);
@@ -367,5 +368,66 @@ assert.match(canLinkLeadToSeller(actor('smm'), lead('Обработан')).reaso
 const leadsPageSrc = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
 assert.match(leadsPageSrc, /setMappingModal\(\{ isOpen: true, lead, viaStatus: true \}\)/, 'выбор «Подписан» открывает привязку');
 assert.match(leadsPageSrc, /withSignedOption\(/, '«Подписан» есть в списке статусов строки и карточки');
+
+// --- «Отложен»: клиент просит вернуться позже, дата возврата обязательна (058–059) ------------------
+assert.equal(statusDateField('Отложен'), 'postponed_until');
+assert.equal(buildStatusChange('Отложен', {}).ok, false);
+assert.equal(buildStatusChange('Отложен', {}).code, 'POSTPONED_UNTIL_REQUIRED');
+assert.deepEqual(buildStatusChange('Отложен', { postponed_until: '2027-01-01T06:00:00Z' }), {
+  ok: true,
+  updates: { status: 'Отложен', postponed_until: '2027-01-01T06:00:00.000Z' },
+});
+assert.equal(isStatusDateDbError({ hint: 'postponed_until_required' }), true);
+// Боковой статус: вход и выход — не откат, как у «Перезвонить»
+assert.equal(isLeadStatusRollback('Встреча', 'Отложен'), false);
+assert.equal(isLeadStatusRollback('Пробный период', 'Отложен'), false);
+assert.equal(isLeadStatusRollback('Отложен', 'Назначен'), false);
+assert.equal(isLeadStatusRollback('Отложен', 'Встреча'), false);
+assert.equal(isLeadStatusRollback('Подписан', 'Отложен'), true, 'из «Подписан» — только через отвязку');
+assert.deepEqual(
+  allowedLeadTransitions(actor('consultant'), lead('Отложен')),
+  ['Нет ответа', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Отмена'],
+  'из отложенного — любой рабочий статус'
+);
+assert.equal(canChangeLeadStatus(actor('smm'), lead('Обработан'), 'Отложен').ok, false, 'СММ не откладывает лиды');
+assert.ok(DEFAULT_ROLE_PERMISSIONS.consultant.includes('leads.status.Отложен'));
+assert.ok(!DEFAULT_ROLE_PERMISSIONS.smm.includes('leads.status.Отложен'));
+assert.equal(STATUS_COUNT_KEY['Отложен'], 'postponed');
+{
+  const now = new Date('2026-11-30T06:00:00Z'); // 12:00 по Бишкеку
+  const rows = [
+    { status: 'Отложен', postponed_until: '2026-11-30T15:00:00Z' }, // сегодня вечером (21:00 по Бишкеку)
+    { status: 'Отложен', postponed_until: '2026-11-01T06:00:00Z' }, // давно пора
+    { status: 'Отложен', postponed_until: '2026-12-30T06:00:00Z' }, // через месяц
+    { status: 'Перезвонить', postponed_until: '2026-11-01T06:00:00Z' }, // дата от прежнего статуса не считается
+  ];
+  assert.equal(isPostponedDue(rows[0], now), true);
+  assert.equal(isPostponedDue(rows[1], now), true);
+  assert.equal(isPostponedDue(rows[2], now), false);
+  assert.equal(isPostponedDue(rows[3], now), false);
+  assert.equal(isLeadDueToday(rows[0], now), true, 'отложенный в день возврата — «На сегодня»');
+  assert.equal(isLeadDueToday(rows[2], now), false);
+  const counts = countLeadStatuses(rows.slice(0, 3), now);
+  assert.equal(counts.postponed, 3);
+  assert.equal(counts.postponedDue, 2);
+}
+assert.equal(
+  buildStatusComment({ status: 'Отложен', comment: 'После сезона', date: '2027-01-01T06:00:00Z' }),
+  'Статус «Отложен» (вернуться 01.01.2027 - 12:00): После сезона'
+);
+assert.equal(
+  buildStatusComment({ status: 'Отложен', comment: 'Еще не открылись', date: '2027-02-01T06:00:00Z', reschedule: true }),
+  'Возврат к клиенту перенесен на 01.02.2027 - 12:00: Еще не открылись'
+);
+assert.equal(buildStatusComment({ status: 'Отложен', date: '2027-01-01T06:00:00Z' }), null, 'без комментария — без записи');
+assert.deepEqual(STATUS_QUICK_NOTES['Отложен'], ['После сезона', 'Нет денег сейчас', 'Открывает точку позже', 'Попросил вернуться через месяц']);
+// Миграции: значение enum — отдельно (058), дата, триггеры, RLS и право — в 059
+const m058 = readFileSync(new URL('../supabase/migrations/058_lead_status_postponed.sql', import.meta.url), 'utf8');
+assert.match(m058, /ADD VALUE IF NOT EXISTS 'Отложен' AFTER 'Перезвонить'/);
+const m059 = readFileSync(new URL('../supabase/migrations/059_lead_postponed_until.sql', import.meta.url), 'utf8');
+for (const t of ['postponed_until', 'postponed_until_required', "'leads.status.Отложен'", "'Отложен'::lead_status", 'leads_log_event']) {
+  assert.ok(m059.includes(t), `059: нет ${t}`);
+}
+assert.match(leadsPageSrc, /postponed_schema_ready/, 'страница скрывает «Отложен» до миграций');
 
 console.log('verify-lead-status-rules: все проверки пройдены');

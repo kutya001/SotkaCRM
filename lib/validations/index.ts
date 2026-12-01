@@ -156,7 +156,7 @@ export const PayoutsBatchSchema = z.discriminatedUnion('action', [
 
 export type PayoutsBatchInput = z.infer<typeof PayoutsBatchSchema>;
 
-export const LeadStatusSchema = z.enum(['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Подписан', 'Отмена'], {
+export const LeadStatusSchema = z.enum(['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Подписан', 'Отмена'], {
   message: 'Недопустимый статус лида',
 });
 
@@ -177,6 +177,7 @@ export const LeadsBatchActionSchema = z.object({
   meeting_at: z.string().optional().nullable(),
   next_contact_at: z.string().optional().nullable(),
   trial_until: z.string().optional().nullable(),
+  postponed_until: z.string().optional().nullable(),
   /** Комментарий к смене статуса — одна запись истории у каждого измененного лида */
   comment: z.string().max(STATUS_NOTE_MAX_LENGTH, `Комментарий не длиннее ${STATUS_NOTE_MAX_LENGTH} символов`).optional().nullable(),
   assigned_to: z.string().regex(PG_UUID_REGEX, 'Некорректный идентификатор сотрудника').nullable().optional(),

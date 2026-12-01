@@ -24,7 +24,7 @@ export interface PermissionModule {
   permissions: PermissionDef[];
 }
 
-export const LEAD_STATUS_KEYS = ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Пробный период', 'Подписан', 'Отмена'] as const;
+export const LEAD_STATUS_KEYS = ['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Подписан', 'Отмена'] as const;
 
 export const PERMISSION_MODULES: PermissionModule[] = [
   {
@@ -256,6 +256,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<SystemRoleCode, string[]> = {
     'leads.status.Назначен',
     'leads.status.Встреча',
     'leads.status.Перезвонить',
+    'leads.status.Отложен',
     'leads.status.Пробный период',
     'leads.status.Отмена',
     'leads.edit_details',
@@ -289,7 +290,7 @@ export const LEAD_STAGE_ORDER: Record<string, number> = {
 };
 
 /** Боковые статусы «ожидания»: вход в них и выход из них не считаются откатом */
-export const LEAD_SIDE_STATUSES: readonly string[] = ['Нет ответа', 'Перезвонить'];
+export const LEAD_SIDE_STATUSES: readonly string[] = ['Нет ответа', 'Перезвонить', 'Отложен'];
 
 /** Переход считается откатом, если целевой этап раньше текущего либо лид возвращается из «Отмена» */
 export function isLeadStatusRollback(from: string, to: string): boolean {

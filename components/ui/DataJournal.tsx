@@ -35,6 +35,7 @@ import {
   CalendarClock,
   PhoneCall,
   Hourglass,
+  PauseCircle,
   Tags,
   BarChart3,
   MoreHorizontal,
@@ -260,6 +261,13 @@ export const PIPELINE_STATUS_OPTIONS: StatusOption[] = [
     colorClass: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30',
     dotColor: 'bg-orange-500',
     icon: PhoneCall,
+  },
+  {
+    value: 'Отложен',
+    label: 'Отложен',
+    colorClass: 'bg-teal-500/15 text-teal-600 dark:text-teal-400 border-teal-500/30',
+    dotColor: 'bg-teal-500',
+    icon: PauseCircle,
   },
   {
     value: 'Пробный период',

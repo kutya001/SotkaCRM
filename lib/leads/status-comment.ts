@@ -57,17 +57,20 @@ export function buildStatusComment(input: StatusCommentInput): string | null {
   if (!note && !profileNote) return null;
 
   const trial = input.status === 'Пробный период';
+  const postponed = input.status === 'Отложен';
   if (input.reschedule && when) {
     return withNote(
       input.status === 'Встреча'
         ? `Встреча перенесена на ${when}`
         : trial
         ? `Пробный период продлен до ${when}`
+        : postponed
+        ? `Возврат к клиенту перенесен на ${when}`
         : `Звонок перенесен на ${when}`
     );
   }
   const detail = (input.detail || '').trim();
-  const bracket = when ? (trial ? `до ${when}` : when) : detail;
+  const bracket = when ? (trial ? `до ${when}` : postponed ? `вернуться ${when}` : when) : detail;
   return withNote(bracket ? `Статус «${input.status}» (${bracket})` : `Статус «${input.status}»`);
 }
 
@@ -78,6 +81,7 @@ export const STATUS_QUICK_NOTES: Partial<Record<string, readonly string[]>> = {
   'Назначен': ['Передаю консультанту', 'Клиент ждет звонка'],
   'Встреча': ['Выезд к клиенту', 'Видеозвонок', 'Клиент подтвердил время'],
   'Перезвонить': ['Думает', 'Обсудит с партнером', 'Просил перезвонить позже', 'Сравнивает с другими'],
+  'Отложен': ['После сезона', 'Нет денег сейчас', 'Открывает точку позже', 'Попросил вернуться через месяц'],
   'Пробный период': ['Зарегистрировался на пробный тариф', 'Показал кабинет', 'Помог добавить товары', 'Напомнить об оплате'],
 };
 

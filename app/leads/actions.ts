@@ -52,6 +52,8 @@ export interface LeadItem {
   next_contact_at?: string | null;
   /** Окончание пробного периода — статус «Пробный период» (055) */
   trial_until?: string | null;
+  /** Когда вернуться к клиенту — статус «Отложен» (059) */
+  postponed_until?: string | null;
   /** Анкета лида (052): название точки, владелец, адрес, желаемый тариф из справочника plans */
   point_name?: string | null;
   owner_name?: string | null;
@@ -569,8 +571,9 @@ export async function getLeadsStats(): Promise<LeadStatusCounts> {
     return query;
   };
 
-  // До миграции 055 нет trial_until, до 051 — дат встречи и звонка
-  let { data, error } = await load('status, meeting_at, next_contact_at, trial_until');
+  // До миграции 059 нет postponed_until, до 055 — trial_until, до 051 — дат встречи и звонка
+  let { data, error } = await load('status, meeting_at, next_contact_at, postponed_until, trial_until');
+  if (error) ({ data, error } = await load('status, meeting_at, next_contact_at, trial_until'));
   if (error) ({ data, error } = await load('status, meeting_at, next_contact_at'));
   if (error) ({ data, error } = await load('status'));
   if (error || !data) {

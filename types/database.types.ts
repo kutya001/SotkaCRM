@@ -521,6 +521,8 @@ export type Database = {
           preferred_plan_id: string | null
           /** Окончание пробного периода — статус «Пробный период» (055) */
           trial_until: string | null
+          /** Когда вернуться к клиенту — статус «Отложен» (059) */
+          postponed_until: string | null
         }
         Insert: {
           assigned_to?: string | null
@@ -547,6 +549,7 @@ export type Database = {
           address?: string | null
           preferred_plan_id?: string | null
           trial_until?: string | null
+          postponed_until?: string | null
         }
         Update: {
           assigned_to?: string | null
@@ -573,6 +576,7 @@ export type Database = {
           address?: string | null
           preferred_plan_id?: string | null
           trial_until?: string | null
+          postponed_until?: string | null
         }
         Relationships: [
           {
@@ -1528,7 +1532,7 @@ export type Database = {
         | "сопровождение"
         | "готов"
         | "отменен"
-      lead_status: "Открыт" | "Нет ответа" | "Обработан" | "Назначен" | "Встреча" | "Перезвонить" | "Пробный период" | "Подписан" | "Отмена"
+      lead_status: "Открыт" | "Нет ответа" | "Обработан" | "Назначен" | "Встреча" | "Перезвонить" | "Отложен" | "Пробный период" | "Подписан" | "Отмена"
       /** Подтверждение подключения администратором (миграция 037; VARCHAR с CHECK) */
       connection_confirmation_status: "pending" | "confirmed" | "rejected"
       maintenance_status: "начислено" | "выплачено" | "отменено"
@@ -1674,7 +1678,7 @@ export const Constants = {
         "готов",
         "отменен",
       ],
-      lead_status: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Пробный период", "Подписан", "Отмена"],
+      lead_status: ["Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Отложен", "Пробный период", "Подписан", "Отмена"],
       maintenance_status: ["начислено", "выплачено", "отменено"],
       payout_category_type: [
         "аванс",

@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowRightLeft, CalendarClock, ChevronDown, ClipboardList, Hourglass, PhoneCall } from 'lucide-react';
+import { ArrowRightLeft, CalendarClock, ChevronDown, ClipboardList, Hourglass, PauseCircle, PhoneCall } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { TRIAL_DAYS, statusDateField } from '@/lib/leads/status-rules';
@@ -22,7 +22,7 @@ export interface LeadStatusDialogState {
   status: string;
   leadIds: string[];
   clientName: string;
-  /** Перенос даты «Встреча» / «Перезвонить» без смены статуса */
+  /** Перенос даты статуса («Встреча», «Перезвонить», «Отложен», «Пробный период») без смены статуса */
   reschedule: boolean;
   /** Текущая дата (при переносе) */
   initial?: string | null;
@@ -35,7 +35,7 @@ export interface LeadStatusDialogState {
 }
 
 export interface LeadStatusDialogResult {
-  /** Дата встречи или следующего контакта в ISO — только для «Встреча» / «Перезвонить» */
+  /** Дата статуса в ISO (встреча, звонок, возврат к клиенту, конец пробного периода); иначе null */
   date: string | null;
   /** Комментарий (может быть пустым) */
   comment: string;
@@ -72,16 +72,35 @@ export const LEAD_DATE_PRESET_HOURS = [12, 15, 16, 18] as const;
 /** Пробный период: окончание через 7 дней (по умолчанию), продление — на 3 или 14 дней */
 const TRIAL_PRESET_DAYS = [TRIAL_DAYS, 3, 14] as const;
 
+/** Через столько календарных месяцев в 12:00 */
+function inMonths(months: number): Date {
+  const d = at(0, 12);
+  d.setMonth(d.getMonth() + months);
+  return d;
+}
+
+/** «Отложен»: вернуться к клиенту через 2 недели, месяц (по умолчанию) или 3 месяца */
+function postponePresets(): { label: string; date: Date }[] {
+  return [
+    { label: 'Через 2 недели', date: at(14, 12) },
+    { label: 'Через месяц', date: inMonths(1) },
+    { label: 'Через 3 месяца', date: inMonths(3) },
+  ];
+}
+
 function datePresets(status: string): { label: string; date: Date }[] {
   if (status === 'Пробный период') {
     return TRIAL_PRESET_DAYS.map((days) => ({ label: `Через ${days} ${days === 3 ? 'дня' : 'дней'}`, date: at(days, 12) }));
   }
+  if (status === 'Отложен') return postponePresets();
   return LEAD_DATE_PRESET_HOURS.map((hour) => ({ label: `Завтра ${hour}:00`, date: at(1, hour) }));
 }
 
-/** Дата по умолчанию: встреча и звонок — завтра в 12:00, пробный период — через 7 дней */
+/** Дата по умолчанию: встреча и звонок — завтра в 12:00, пробный период — через 7 дней, отложенный — через месяц */
 function defaultDate(status: string): Date {
-  return status === 'Пробный период' ? at(TRIAL_DAYS, 12) : at(1, LEAD_DATE_PRESET_HOURS[0]);
+  if (status === 'Пробный период') return at(TRIAL_DAYS, 12);
+  if (status === 'Отложен') return inMonths(1);
+  return at(1, LEAD_DATE_PRESET_HOURS[0]);
 }
 
 const chipClass = (active: boolean) =>
@@ -93,8 +112,8 @@ const chipClass = (active: boolean) =>
   );
 
 /**
- * Окно смены статуса лида: комментарий (попадает в историю комментариев лида), а для «Встреча» и
- * «Перезвонить» — еще дата с быстрыми вариантами. То же окно переносит дату без смены статуса и
+ * Окно смены статуса лида: комментарий (попадает в историю комментариев лида), а для статусов с датой
+ * («Встреча», «Перезвонить», «Отложен», «Пробный период») — еще дата с быстрыми вариантами. То же окно переносит дату без смены статуса и
  * работает для нескольких лидов сразу.
  */
 export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }: LeadStatusDialogProps) {
@@ -106,7 +125,8 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
 
   React.useEffect(() => {
     if (!state) return;
-    // Новая встреча или звонок — завтра в 12:00, пробный период — через 7 дней; при переносе — текущая дата
+    // Новая встреча или звонок — завтра в 12:00, пробный период — через 7 дней, отложенный — через месяц;
+    // при переносе — текущая дата
     setValue(toLocalInputValue(state.initial ? new Date(state.initial) : defaultDate(state.status)));
     setComment('');
     setProfile({ ...EMPTY_PROFILE, ...(state.profile || {}) });
@@ -118,13 +138,14 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
   const dated = Boolean(statusDateField(status));
   const isMeeting = status === 'Встреча';
   const isTrial = status === 'Пробный период';
+  const isPostponed = status === 'Отложен';
   const reschedule = Boolean(state?.reschedule);
   const many = (state?.leadIds.length || 0) > 1;
   const presets = React.useMemo(() => (dated ? datePresets(status) : []), [dated, status, state]);
   const quickNotes = STATUS_QUICK_NOTES[status] || [];
   const parsed = value ? new Date(value) : null;
   const dateValid = Boolean(parsed && !Number.isNaN(parsed.getTime()));
-  // Раздел уточнения — для встречи, звонка и пробного периода одного лида
+  // Раздел уточнения — для встречи, звонка, отложенного лида и пробного периода (один лид)
   const canClarify = dated && !many && Boolean(state?.profile);
   // Имя клиента можно уточнить, но не очистить
   const nameValid = !canClarify || (profile.client_name || '').trim().length >= 2;
@@ -153,6 +174,12 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
       : many
       ? 'Пробный период для выбранных лидов'
       : 'Пробный период'
+    : isPostponed
+    ? reschedule
+      ? 'Перенести возврат к клиенту'
+      : many
+      ? 'Отложить выбранные лиды'
+      : 'Отложить лид'
     : `Статус «${status}»`;
 
   const description = reschedule
@@ -161,6 +188,8 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
     ? 'Лид перейдет в статус «Встреча». В списке и канбане будет видно, к кому ехать сегодня.'
     : status === 'Перезвонить'
     ? 'Лид перейдет в статус «Перезвонить». В день звонка он появится во вкладке «На сегодня», просроченные подсветятся.'
+    : isPostponed
+    ? 'Клиент просит вернуться позже. В выбранный день лид появится во вкладке «На сегодня» — тогда свяжитесь с ним снова.'
     : isTrial
     ? 'Клиент зарегистрировался на «Пробный тариф» (7 дней за 1 сом). В последний день лид появится во вкладке «На сегодня» — пора предложить платный тариф. Когда клиент оплатит, привяжите лид к продавцу.'
     : many
@@ -182,8 +211,12 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
       title={title}
       subtitle={state?.clientName}
       tone="info"
-      icon={isMeeting ? CalendarClock : status === 'Перезвонить' ? PhoneCall : isTrial ? Hourglass : ArrowRightLeft}
-      confirmLabel={reschedule ? (isTrial ? 'Продлить' : 'Перенести') : isMeeting ? 'Назначить встречу' : 'Сменить статус'}
+      icon={
+        isMeeting ? CalendarClock : status === 'Перезвонить' ? PhoneCall : isTrial ? Hourglass : isPostponed ? PauseCircle : ArrowRightLeft
+      }
+      confirmLabel={
+        reschedule ? (isTrial ? 'Продлить' : 'Перенести') : isMeeting ? 'Назначить встречу' : isPostponed ? 'Отложить' : 'Сменить статус'
+      }
       cancelLabel="Назад"
       confirmDisabled={!valid}
       level={2}
@@ -203,7 +236,15 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
               })}
             </div>
             <FormField
-              label={isMeeting ? 'Дата и время встречи' : isTrial ? 'Окончание пробного периода' : 'Дата следующего контакта'}
+              label={
+                isMeeting
+                  ? 'Дата и время встречи'
+                  : isTrial
+                  ? 'Окончание пробного периода'
+                  : isPostponed
+                  ? 'Вернуться к клиенту'
+                  : 'Дата следующего контакта'
+              }
               required
               htmlFor="lead-status-date"
             >

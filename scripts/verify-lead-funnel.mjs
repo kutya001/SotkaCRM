@@ -224,7 +224,10 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   assert.equal(formatHistoryValue('point_name', null), '—');
   // Триггер пишет те же поля, что умеет показать окно
   const m057 = readFileSync(new URL('../supabase/migrations/057_lead_events_and_short_name.sql', import.meta.url), 'utf8');
-  for (const f of Object.keys(LEAD_HISTORY_FIELDS)) assert.ok(m057.includes(`'${f}'`), `057: поле ${f} не пишется в журнал`);
+  // Список полей триггера — последняя версия leads_log_event (059 добавила postponed_until)
+  const m059 = readFileSync(new URL('../supabase/migrations/059_lead_postponed_until.sql', import.meta.url), 'utf8');
+  const logFields = m059.slice(m059.indexOf('leads_log_event'));
+  for (const f of Object.keys(LEAD_HISTORY_FIELDS)) assert.ok(logFields.includes(`'${f}'`), `059: поле ${f} не пишется в журнал`);
   for (const t of ['CREATE TABLE IF NOT EXISTS public.lead_events', 'trg_leads_log_event', "'x-crm-actor'", "'service_role'", 'short_name VARCHAR(40)', "NOTIFY pgrst, 'reload schema'"]) {
     assert.ok(m057.includes(t), `057: нет ${t}`);
   }

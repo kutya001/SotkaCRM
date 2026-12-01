@@ -225,7 +225,9 @@ export interface LeadStatusExtra {
   comment?: string;
   /** Окончание пробного периода — статус «Пробный период» */
   trial_until?: string;
-  /** Уточнение данных клиента — только для «Встреча» / «Перезвонить» / «Пробный период» (null — очистить поле) */
+  /** Когда вернуться к клиенту — статус «Отложен» */
+  postponed_until?: string;
+  /** Уточнение данных клиента — только для статусов с датой: встреча, звонок, отложен, пробный период (null — очистить поле) */
   client_name?: string | null;
   point_name?: string | null;
   owner_name?: string | null;
@@ -512,6 +514,7 @@ export const api = {
       cancel_reason_code?: string;
       meeting_at?: string;
       next_contact_at?: string;
+      postponed_until?: string;
       trial_until?: string;
       comment?: string;
       assigned_to?: string | null;

@@ -30,12 +30,13 @@ export async function PATCH(
     const body = await req.json();
     const admin = createAdminClient();
 
-    const { status, cancel_reason, cancel_reason_code, meeting_at, next_contact_at, trial_until } = body as {
+    const { status, cancel_reason, cancel_reason_code, meeting_at, next_contact_at, postponed_until, trial_until } = body as {
       status: LeadStatus;
       cancel_reason?: string | null;
       cancel_reason_code?: string | null;
       meeting_at?: string | null;
       next_contact_at?: string | null;
+      postponed_until?: string | null;
       trial_until?: string | null;
     };
     // Комментарий к смене статуса — запись в историю комментариев лида
@@ -59,7 +60,7 @@ export async function PATCH(
     }
 
     const actor = leadActorFrom(ctx);
-    // Тот же статус «Встреча» / «Перезвонить» с новой датой — перенос встречи или звонка
+    // Тот же статус с датой («Встреча», «Перезвонить», «Отложен», «Пробный период») — перенос даты
     const reschedule = status === targetLead.status && Boolean(statusDateField(status));
     // Единые правила: область видимости, право «leads.status.<целевой>», откат — «leads.rollback»
     const check = reschedule ? canRescheduleLead(actor, targetLead) : canChangeLeadStatus(actor, targetLead, status);
@@ -68,7 +69,14 @@ export async function PATCH(
     }
 
     // Причина отмены из списка, дата встречи или следующего контакта (051)
-    const built = buildStatusChange(status, { cancel_reason, cancel_reason_code, meeting_at, next_contact_at, trial_until });
+    const built = buildStatusChange(status, {
+      cancel_reason,
+      cancel_reason_code,
+      meeting_at,
+      next_contact_at,
+      postponed_until,
+      trial_until,
+    });
     if (!built.ok) {
       return apiError(built.message, built.code, 422);
     }
@@ -86,7 +94,11 @@ export async function PATCH(
     let profileNote: string | null = null;
     if (Object.keys(profileInput).length > 0) {
       if (!dateField) {
-        return apiError('Уточнить данные клиента можно при назначении встречи, звонка или пробного периода', 'PROFILE_NOT_ALLOWED', 422);
+        return apiError(
+          'Уточнить данные клиента можно при назначении встречи, звонка, возврата к клиенту или пробного периода',
+          'PROFILE_NOT_ALLOWED',
+          422
+        );
       }
       const parsedProfile = LeadProfileUpdateSchema.safeParse(profileInput);
       if (!parsedProfile.success) {

@@ -18,6 +18,10 @@ export interface LeadStatusCounts {
   callbackDue: number;
   /** «Встреча» сегодня */
   meetingsToday: number;
+  /** «Отложен» */
+  postponed: number;
+  /** «Отложен», дата возврата которого наступила (сегодня или раньше) */
+  postponedDue: number;
   /** «Пробный период» */
   trial: number;
   /** «Пробный период», который заканчивается сегодня или уже закончился */
@@ -36,6 +40,8 @@ export const EMPTY_LEAD_STATUS_COUNTS: LeadStatusCounts = {
   cancelled: 0,
   callbackDue: 0,
   meetingsToday: 0,
+  postponed: 0,
+  postponedDue: 0,
   trial: 0,
   trialDue: 0,
 };
@@ -48,6 +54,7 @@ export const STATUS_COUNT_KEY: Record<string, keyof LeadStatusCounts> = {
   Назначен: 'assigned',
   Встреча: 'meeting',
   Перезвонить: 'callback',
+  Отложен: 'postponed',
   'Пробный период': 'trial',
   Подписан: 'signed',
   Отмена: 'cancelled',
@@ -69,6 +76,7 @@ export interface LeadStatsRow {
   meeting_at?: string | null;
   next_contact_at?: string | null;
   trial_until?: string | null;
+  postponed_until?: string | null;
 }
 
 /** Звонок, срок которого наступил (сегодня или просрочен) */
@@ -84,14 +92,22 @@ export function isMeetingToday(row: LeadStatsRow, now: Date = new Date()): boole
   return t >= start && t < end;
 }
 
+/** Отложенный лид: дата возврата наступила (сегодня или раньше) */
+export function isPostponedDue(row: LeadStatsRow, now: Date = new Date()): boolean {
+  return row.status === 'Отложен' && Boolean(row.postponed_until) && Date.parse(row.postponed_until as string) < bishkekDayBounds(now).end;
+}
+
 /** Пробный период заканчивается сегодня или уже закончился — пора предлагать платный тариф */
 export function isTrialDue(row: LeadStatsRow, now: Date = new Date()): boolean {
   return row.status === 'Пробный период' && Boolean(row.trial_until) && Date.parse(row.trial_until as string) < bishkekDayBounds(now).end;
 }
 
-/** Вкладка «На сегодня»: встречи сегодня, звонки, срок которых наступил, и заканчивающиеся пробные периоды */
+/**
+ * Вкладка «На сегодня»: встречи сегодня, звонки, срок которых наступил, отложенные лиды, к которым пора
+ * вернуться, и заканчивающиеся пробные периоды
+ */
 export function isLeadDueToday(row: LeadStatsRow, now: Date = new Date()): boolean {
-  return isCallbackDue(row, now) || isMeetingToday(row, now) || isTrialDue(row, now);
+  return isCallbackDue(row, now) || isMeetingToday(row, now) || isPostponedDue(row, now) || isTrialDue(row, now);
 }
 
 export function countLeadStatuses(rows: LeadStatsRow[], now: Date = new Date()): LeadStatusCounts {
@@ -102,6 +118,7 @@ export function countLeadStatuses(rows: LeadStatsRow[], now: Date = new Date()):
     if (isCallbackDue(row, now)) counts.callbackDue++;
     if (isMeetingToday(row, now)) counts.meetingsToday++;
     if (isTrialDue(row, now)) counts.trialDue++;
+    if (isPostponedDue(row, now)) counts.postponedDue++;
   }
   return counts;
 }

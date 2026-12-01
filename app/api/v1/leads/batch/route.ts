@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
       cancel_reason_code: parsed.data.cancel_reason_code ?? parsed.data.payload?.cancel_reason_code,
       meeting_at: parsed.data.meeting_at ?? parsed.data.payload?.meeting_at,
       next_contact_at: parsed.data.next_contact_at ?? parsed.data.payload?.next_contact_at,
+      postponed_until: parsed.data.postponed_until ?? parsed.data.payload?.postponed_until,
       trial_until: parsed.data.trial_until ?? parsed.data.payload?.trial_until,
     };
     const statusComment = String(parsed.data.comment ?? '').trim();

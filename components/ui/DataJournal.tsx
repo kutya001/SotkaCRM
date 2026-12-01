@@ -159,6 +159,20 @@ export interface DataJournalTab {
   icon?: React.ElementType;
 }
 
+/**
+ * Фильтр страницы вне колонок журнала (статус-вкладка, ответственный из ссылки): показывается чипом
+ * в строке «Активные фильтры», входит в счетчик кнопки «Фильтры» и снимается «Сбросить все»
+ */
+export interface JournalExternalFilter {
+  key: string;
+  label: string;
+  value: string;
+  /** Цветная точка перед значением: класс Tailwind (статус) или цвет (сотрудник) */
+  dotClassName?: string;
+  dotColor?: string;
+  onRemove: () => void;
+}
+
 /** Подсветка строки: предупреждение (например, дубль номера) — янтарный акцент и метка в карточке */
 export interface RowTone {
   tone: 'warning';
@@ -195,6 +209,10 @@ export interface DataJournalProps<T extends Record<string, any>> {
   totalCount?: number;
   defaultGroupBy?: string;
   onResetAllFilters?: () => void;
+  /** Фильтры страницы вне колонок — чипы, счетчик «Фильтры» и «Сбросить все» */
+  externalFilters?: JournalExternalFilter[];
+  /** Поля фильтров страницы — верх окна «Фильтры реестра» (изменить или дополнить отбор) */
+  externalFiltersPanel?: React.ReactNode;
   tabs?: DataJournalTab[];
   activeTab?: string;
   onTabChange?: (tabId: string) => void;
@@ -1592,6 +1610,8 @@ export function DataJournal<T extends Record<string, any>>({
   totalCount,
   defaultGroupBy,
   onResetAllFilters,
+  externalFilters,
+  externalFiltersPanel,
   tabs,
   activeTab,
   onTabChange,
@@ -2004,6 +2024,7 @@ export function DataJournal<T extends Record<string, any>>({
   }, [onSearchChange, urlSearchQuery]);
 
   const resetAllFilters = () => {
+    externalFilters?.forEach((f) => f.onRemove());
     setColumnFilters({});
     setSearchQuery('');
     setUrlSearchQuery('');
@@ -2210,6 +2231,9 @@ export function DataJournal<T extends Record<string, any>>({
   }, [effectiveSearch, columnFilters, pageSize, groupByField, activeTab]);
 
   const hasActiveFilters = totalActiveFilterCount > 0;
+  // Вместе с фильтрами страницы (статус, ответственный): счетчик кнопки «Фильтры» и строка чипов
+  const externalFilterCount = externalFilters?.length || 0;
+  const filterBadgeCount = totalActiveFilterCount + externalFilterCount;
   // Вкладки — клиентский фильтр уже загруженного набора, поэтому при них итог считается по данным
   const totalRows =
     hasActiveFilters || (tabs && tabs.length > 0) ? sortedData.length : (totalCount ?? sortedData.length);
@@ -2656,7 +2680,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setIsCardFiltersOpen(!isCardFiltersOpen)}
                 className={`h-9 md:h-11 w-9 md:w-auto p-0 md:px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center md:gap-2 transition-all island-interactive relative ${
-                  totalActiveFilterCount > 0
+                  filterBadgeCount > 0
                     ? 'bg-blue-500/15 border-blue-500/40 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'bg-white/60 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
                 }`}
@@ -2665,12 +2689,12 @@ export function DataJournal<T extends Record<string, any>>({
               >
                 <Filter
                   className="w-4 h-4"
-                  strokeWidth={totalActiveFilterCount > 0 ? 2.25 : 1.75}
+                  strokeWidth={filterBadgeCount > 0 ? 2.25 : 1.75}
                 />
                 <span className="hidden md:inline">Фильтры</span>
-                {totalActiveFilterCount > 0 && (
+                {filterBadgeCount > 0 && (
                   <span className="min-w-[18px] h-4.5 px-1 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center md:static absolute -top-1.5 -right-1.5 md:top-auto md:right-auto ring-2 md:ring-0 ring-white dark:ring-zinc-900">
-                    {totalActiveFilterCount}
+                    {filterBadgeCount}
                   </span>
                 )}
                 <ChevronDown className="w-3.5 h-3.5 text-zinc-400 hidden md:inline" strokeWidth={1.75} />
@@ -2681,7 +2705,7 @@ export function DataJournal<T extends Record<string, any>>({
                 open={isCardFiltersOpen}
                 onClose={() => setIsCardFiltersOpen(false)}
                 title="Фильтры реестра"
-                subtitle={totalActiveFilterCount > 0 ? `Активных фильтров: ${totalActiveFilterCount}` : 'Отбор по любому полю карточки'}
+                subtitle={filterBadgeCount > 0 ? `Активных фильтров: ${filterBadgeCount}` : 'Отбор по любому полю карточки'}
                 icon={Filter}
                 tone="info"
                 size="md"
@@ -2690,7 +2714,7 @@ export function DataJournal<T extends Record<string, any>>({
                   <>
                     <button
                       type="button"
-                      disabled={totalActiveFilterCount === 0}
+                      disabled={filterBadgeCount === 0}
                       onClick={resetAllFilters}
                       className="text-xs text-rose-600 dark:text-rose-400 hover:text-rose-700 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 font-medium"
                     >
@@ -2708,6 +2732,11 @@ export function DataJournal<T extends Record<string, any>>({
                 }
               >
                 <div ref={cardFiltersRef} className="space-y-2">
+                    {externalFiltersPanel && (
+                      <div className="rounded-xl border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30 p-3">
+                        {externalFiltersPanel}
+                      </div>
+                    )}
                     {initialColumns
                       .filter(
                         (col) =>
@@ -3039,10 +3068,34 @@ export function DataJournal<T extends Record<string, any>>({
         </div>
       </div>
 
-      {/* Индикаторы активных фильтров (Чипы) */}
-      {hasActiveFilters && (
+      {/* Индикаторы активных фильтров (Чипы): фильтры страницы, затем фильтры колонок */}
+      {filterBadgeCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-1">
           <span className="text-[11px] font-medium text-zinc-400">Активные фильтры:</span>
+          {externalFilters?.map((f) => (
+            <span
+              key={`external-${f.key}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs border border-blue-500/20"
+            >
+              <span className="font-semibold">{f.label}:</span>
+              {(f.dotClassName || f.dotColor) && (
+                <span
+                  className={`w-2 h-2 rounded-full flex-shrink-0 ${f.dotClassName || ''}`}
+                  style={f.dotColor ? { backgroundColor: f.dotColor } : undefined}
+                />
+              )}
+              <span className="truncate max-w-[160px]">{f.value}</span>
+              <button
+                type="button"
+                onClick={f.onRemove}
+                className="hover:text-rose-500 ml-0.5"
+                title="Снять фильтр"
+                aria-label={`Снять фильтр «${f.label}»`}
+              >
+                <X className="w-3 h-3" strokeWidth={2} />
+              </button>
+            </span>
+          ))}
           {Object.entries(columnFilters).map(([colKey, f]) => {
             const col = initialColumns.find((c) => c.key === colKey);
             if (!isColumnFilterActive(f)) return null;

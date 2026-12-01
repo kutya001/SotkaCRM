@@ -8,6 +8,7 @@ import {
   JournalMenuItem,
   type ColumnDef,
   type DataJournalTab,
+  type JournalExternalFilter,
   type RowTone,
   PIPELINE_STATUS_OPTIONS,
 } from '@/components/ui/DataJournal';
@@ -212,8 +213,9 @@ function LeadsContent() {
 
   // Единый поиск и фильтры верхней панели
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [filterStatus, setFilterStatus] = React.useState<string>('all');
-  const [filterConsultant, setFilterConsultant] = React.useState<string>('all');
+  // Начальные значения — из ссылки (?status=…&assigned=…), чтобы отбор из сводки на главной был виден сразу
+  const [filterStatus, setFilterStatus] = React.useState<string>(() => searchParams.get('status') || 'all');
+  const [filterConsultant, setFilterConsultant] = React.useState<string>(() => searchParams.get('assigned') || 'all');
 
   // Состояние модального окна EntityModal
   const [modalState, setModalState] = React.useState<{
@@ -391,13 +393,35 @@ function LeadsContent() {
     return consultants[0]?.user_id || '';
   }, [canAssignLeads, currentUserId, consultants]);
 
-  // Фильтры из ссылки (?status=…&assigned=<id|unassigned>) — переход из сводки «Лиды по сотрудникам» на главной
+  // Фильтры и ссылка совпадают: ?status=…&assigned=<id|unassigned> (переход из сводки «Лиды по сотрудникам»
+  // на главной) задает отбор, а смена вкладки или снятие фильтра переписывает ссылку — обновление страницы
+  // не возвращает снятый фильтр. Своя запись в ссылку (syncedQueryRef) обратно в фильтры не применяется.
+  const syncedQueryRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    const status = searchParams.get('status');
-    const assigned = searchParams.get('assigned');
-    if (status) setFilterStatus(status);
-    if (assigned) setFilterConsultant(assigned);
+    if (searchParams.toString() === syncedQueryRef.current) return;
+    setFilterStatus(searchParams.get('status') || 'all');
+    setFilterConsultant(searchParams.get('assigned') || 'all');
   }, [searchParams]);
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const wanted: Record<string, string | null> = {
+      status: filterStatus === 'all' ? null : filterStatus,
+      assigned: filterConsultant === 'all' ? null : filterConsultant,
+    };
+    let changed = false;
+    for (const [key, value] of Object.entries(wanted)) {
+      if (params.get(key) === value) continue;
+      if (value) params.set(key, value);
+      else params.delete(key);
+      changed = true;
+    }
+    if (!changed) return;
+    // ?action=create — разовая команда: после смены фильтра форма создания не открывается повторно
+    params.delete('action');
+    const query = params.toString();
+    syncedQueryRef.current = query;
+    window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
+  }, [filterStatus, filterConsultant]);
 
   // Автоматическое открытие формы создания при переходе по ?action=create (кнопка FAB)
   React.useEffect(() => {
@@ -1281,8 +1305,17 @@ function LeadsContent() {
   const activeFilterCount =
     (filterStatus !== 'all' ? 1 : 0) + (filterConsultant !== 'all' ? 1 : 0);
 
-  // Содержимое всплывающего окна фильтров TopHeader
-  const filterContent = (
+  // Ответственный из ссылки может не входить в список консультантов (администратор, отключенный сотрудник)
+  const consultantFilterOptions = React.useMemo(() => {
+    const options = consultants.map((c) => ({ user_id: c.user_id, name: nameOf(c.user_id, c.full_name) }));
+    if (filterConsultant !== 'all' && filterConsultant !== 'unassigned' && !options.some((o) => o.user_id === filterConsultant)) {
+      options.unshift({ user_id: filterConsultant, name: nameOf(filterConsultant) });
+    }
+    return options;
+  }, [consultants, filterConsultant, nameOf]);
+
+  // Поля фильтров страницы: окно фильтров шапки и верх окна «Фильтры» реестра
+  const filterFields = (
     <div className="space-y-3.5">
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
@@ -1314,13 +1347,20 @@ function LeadsContent() {
         >
           <option value="all">Все консультанты</option>
           <option value="unassigned">— Без консультанта —</option>
-          {consultants.map((c) => (
+          {consultantFilterOptions.map((c) => (
             <option key={c.user_id} value={c.user_id}>
-              ● {nameOf(c.user_id, c.full_name)}
+              ● {c.name}
             </option>
           ))}
         </select>
       </div>
+    </div>
+  );
+
+  // Содержимое всплывающего окна фильтров TopHeader
+  const filterContent = (
+    <div className="space-y-3.5">
+      {filterFields}
 
       {activeFilterCount > 0 && (
         <button
@@ -1337,6 +1377,32 @@ function LeadsContent() {
       )}
     </div>
   );
+
+  // Статус и ответственный — чипами в строке «Активные фильтры» реестра (снять — крестиком)
+  const externalFilters: JournalExternalFilter[] = React.useMemo(() => {
+    const chips: JournalExternalFilter[] = [];
+    if (filterStatus !== 'all') {
+      const option = PIPELINE_STATUS_OPTIONS.find((o) => o.value === filterStatus);
+      chips.push({
+        key: 'status',
+        label: 'Статус',
+        value: filterStatus === 'today' ? 'На сегодня' : filterStatus,
+        dotClassName: option?.dotColor,
+        onRemove: () => setFilterStatus('all'),
+      });
+    }
+    if (filterConsultant !== 'all') {
+      const consultant = consultants.find((c) => c.user_id === filterConsultant);
+      chips.push({
+        key: 'assigned',
+        label: 'Ответственный',
+        value: filterConsultant === 'unassigned' ? 'Без ответственного' : nameOf(filterConsultant, consultant?.full_name),
+        dotColor: filterConsultant === 'unassigned' ? '#9CA3AF' : consultant?.color || undefined,
+        onRemove: () => setFilterConsultant('all'),
+      });
+    }
+    return chips;
+  }, [filterStatus, filterConsultant, consultants, nameOf]);
 
   // Канбан: колонки по статусам воронки или по ответственным; перенос — по тем же правилам, что и в реестре
   const leadsKanban: KanbanConfig<LeadItem> = React.useMemo(() => {
@@ -1668,6 +1734,8 @@ function LeadsContent() {
           tabs={leadTabs}
           activeTab={filterStatus}
           onTabChange={setFilterStatus}
+          externalFilters={externalFilters}
+          externalFiltersPanel={filterFields}
           enableSelection={canBulkLeads}
           selectedIds={selectedLeadIds}
           onSelectionChange={setSelectedLeadIds}

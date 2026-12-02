@@ -956,6 +956,17 @@ const TABLE_HEAD_GRID =
  * Компаратор свойств строки таблицы для React.memo
  * Предотвращает каскадный ре-рендер всей таблицы при обновлении отдельной строки
  */
+/**
+ * Те же колонки в том же порядке. Перестановка не меняет число колонок, поэтому сравнения длины мало:
+ * мемоизированные строки и карточки оставались со старым порядком ячеек под новым заголовком.
+ * Новые объекты колонок (страница пересобрала колонки) тоже перерисовывают строку — у ячеек свежие renderCell.
+ */
+function sameColumns<T extends Record<string, any>>(prev: ColumnDef<T>[], next: ColumnDef<T>[]): boolean {
+  if (prev === next) return true;
+  if (prev.length !== next.length) return false;
+  return prev.every((col, index) => col === next[index]);
+}
+
 function areRowPropsEqual<T extends Record<string, any>>(
   prevProps: DataJournalTableRowProps<T>,
   nextProps: DataJournalTableRowProps<T>
@@ -1016,10 +1027,8 @@ function areRowPropsEqual<T extends Record<string, any>>(
   );
   if (wasCopied !== isCopied) return false;
 
-  // 5. Проверка структуры видимых колонок
-  if (prevProps.orderedColumns !== nextProps.orderedColumns) {
-    if (prevProps.orderedColumns.length !== nextProps.orderedColumns.length) return false;
-  }
+  // 5. Те же видимые колонки в том же порядке (перестановка, показ и скрытие, новые колонки страницы)
+  if (!sameColumns(prevProps.orderedColumns, nextProps.orderedColumns)) return false;
 
   return true;
 }
@@ -1311,9 +1320,7 @@ export function areCardPropsEqual<T extends Record<string, any>>(
   );
   if (wasCopied !== isCopied) return false;
 
-  if (prevProps.orderedColumns !== nextProps.orderedColumns) {
-    if (prevProps.orderedColumns.length !== nextProps.orderedColumns.length) return false;
-  }
+  if (!sameColumns(prevProps.orderedColumns, nextProps.orderedColumns)) return false;
 
   return true;
 }

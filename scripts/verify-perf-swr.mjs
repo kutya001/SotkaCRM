@@ -126,6 +126,14 @@ async function runPerfSwrVerification() {
       throw new Error(`В DataJournal.tsx отсутствует оптимизационный компонент: "${token}"`);
     }
   }
+  // Мемоизированные строки и карточки перерисовываются при перестановке колонок (а не только при смене их числа)
+  const sameColumnsCalls = dataJournalContent.match(/sameColumns\(prevProps\.orderedColumns, nextProps\.orderedColumns\)/g) || [];
+  if (sameColumnsCalls.length !== 2) {
+    throw new Error('DataJournal: строки и карточки должны сравнивать порядок колонок через sameColumns');
+  }
+  if (/orderedColumns\.length !== nextProps\.orderedColumns\.length\) return false;\s*\}/.test(dataJournalContent)) {
+    throw new Error('DataJournal: сравнение колонок только по числу — после перестановки ячейки не совпадут с заголовком');
+  }
   console.log('✓ DataJournal: стабилизация коллбэков, memo для карточек и изоляция контекстного меню ПКМ подтверждены\n');
 
   console.log('=== ВСЕ 5 БЛОКОВ ПРОВЕРКИ ПРОИЗВОДИТЕЛЬНОСТИ УСПЕШНО ПРОЙДЕНЫ (EXIT 0) ===');

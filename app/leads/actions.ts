@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireAuth } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { CancelReasonSchema, LeadCreateSchema, normalizeNullableUuid } from '@/lib/validations';
+import { clientNameOrDefault } from '@/lib/leads/client-name';
 import {
   canAssignLead,
   canChangeLeadStatus,
@@ -363,7 +364,7 @@ export async function updateLead(
 
     // Права на имя и номер проверены выше; Instagram — только при полном редактировании
     if (fullEdit || wantsNameEdit || wantsPhoneEdit) {
-      if (updates.client_name !== undefined) payload.client_name = updates.client_name.trim();
+      if (updates.client_name !== undefined) payload.client_name = clientNameOrDefault(updates.client_name);
       if (fullEdit && updates.instagram !== undefined) {
         payload.instagram = updates.instagram && updates.instagram.trim() !== '' ? updates.instagram.trim() : null;
       }

@@ -8,6 +8,7 @@ import {
   JournalMenuItem,
   type ColumnDef,
   type DataJournalTab,
+  type JournalExternalFilter,
   type RowTone,
   PIPELINE_STATUS_OPTIONS,
 } from '@/components/ui/DataJournal';
@@ -27,6 +28,8 @@ import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
 import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
+import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '@/lib/leads/client-name';
+import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { type LeadPlanOption, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
@@ -212,8 +215,9 @@ function LeadsContent() {
 
   // Единый поиск и фильтры верхней панели
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [filterStatus, setFilterStatus] = React.useState<string>('all');
-  const [filterConsultant, setFilterConsultant] = React.useState<string>('all');
+  // Начальные значения — из ссылки (?status=…&assigned=…), чтобы отбор из сводки на главной был виден сразу
+  const [filterStatus, setFilterStatus] = React.useState<string>(() => searchParams.get('status') || 'all');
+  const [filterConsultant, setFilterConsultant] = React.useState<string>(() => searchParams.get('assigned') || 'all');
 
   // Состояние модального окна EntityModal
   const [modalState, setModalState] = React.useState<{
@@ -391,13 +395,35 @@ function LeadsContent() {
     return consultants[0]?.user_id || '';
   }, [canAssignLeads, currentUserId, consultants]);
 
-  // Фильтры из ссылки (?status=…&assigned=<id|unassigned>) — переход из сводки «Лиды по сотрудникам» на главной
+  // Фильтры и ссылка совпадают: ?status=…&assigned=<id|unassigned> (переход из сводки «Лиды по сотрудникам»
+  // на главной) задает отбор, а смена вкладки или снятие фильтра переписывает ссылку — обновление страницы
+  // не возвращает снятый фильтр. Своя запись в ссылку (syncedQueryRef) обратно в фильтры не применяется.
+  const syncedQueryRef = React.useRef<string | null>(null);
   React.useEffect(() => {
-    const status = searchParams.get('status');
-    const assigned = searchParams.get('assigned');
-    if (status) setFilterStatus(status);
-    if (assigned) setFilterConsultant(assigned);
+    if (searchParams.toString() === syncedQueryRef.current) return;
+    setFilterStatus(searchParams.get('status') || 'all');
+    setFilterConsultant(searchParams.get('assigned') || 'all');
   }, [searchParams]);
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const wanted: Record<string, string | null> = {
+      status: filterStatus === 'all' ? null : filterStatus,
+      assigned: filterConsultant === 'all' ? null : filterConsultant,
+    };
+    let changed = false;
+    for (const [key, value] of Object.entries(wanted)) {
+      if (params.get(key) === value) continue;
+      if (value) params.set(key, value);
+      else params.delete(key);
+      changed = true;
+    }
+    if (!changed) return;
+    // ?action=create — разовая команда: после смены фильтра форма создания не открывается повторно
+    params.delete('action');
+    const query = params.toString();
+    syncedQueryRef.current = query;
+    window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
+  }, [filterStatus, filterConsultant]);
 
   // Автоматическое открытие формы создания при переходе по ?action=create (кнопка FAB)
   React.useEffect(() => {
@@ -459,8 +485,13 @@ function LeadsContent() {
         cardTitle: true,
         renderCell: (row) => (
           <div className="space-y-0.5 min-w-0">
-            <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-              {row.client_name}
+            <p
+              className={cn(
+                'font-semibold truncate',
+                isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-900 dark:text-zinc-100'
+              )}
+            >
+              {row.client_name || UNNAMED_CLIENT}
             </p>
             {row.point_name && (
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 truncate">
@@ -686,25 +717,97 @@ function LeadsContent() {
   // Конфигурация полей EntityModal (мемоизирована для предотвращения сброса формы при ререндере)
   const entityFields: EntityFieldConfig<LeadItem>[] = React.useMemo(
     () => [
+      // Сначала главное: номер, имя и ответственный (в форме и в карточке), затем остальное
       {
-        name: 'lead_id',
-        label: 'ID заявки (UUID)',
-        immutable: true,
-        isSystem: true,
-      },
-      {
-        name: 'created_at',
-        label: 'Дата поступления',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
+        name: 'phone',
+        label: 'Номер телефона',
+        type: 'phone',
+        required: true,
+        // Номер при создании вводит автор лида, менять потом — только с правом «leads.edit_phone»
+        immutable: modalState.mode !== 'create' && !canEditPhone,
+        helperText: modalState.mode !== 'create' && !canEditPhone ? 'Номер меняет только администратор' : undefined,
       },
       {
         name: 'client_name',
         label: profileSchemaReady ? 'Имя клиента' : 'Имя клиента или название точки',
-        required: true,
         immutable: !canEditDetails,
-        placeholder: profileSchemaReady ? 'Например: Айбек' : 'Например: Айбек (Магазин Береке)',
+        placeholder: UNNAMED_CLIENT,
+        // Имя часто неизвестно при первом звонке: пустое сохраняется как «Без имени»
+        helperText: 'Необязательно: если оставить пустым, сохранится «Без имени»',
+      },
+      {
+        name: 'assigned_to',
+        label: 'Ответственный консультант',
+        type: 'select',
+        disabled: !canAssignLeads,
+        immutable: !canAssignLeads,
+        isSystem: !canAssignLeads && !canViewAllLeads && currentUserRole === 'smm',
+        defaultValue: !canAssignLeads && currentUserRole === 'consultant' ? currentUserId : '',
+        helperText: canAssignLeads
+          ? 'Назначение из «Открыт»/«Обработан» переводит лид в «Назначен»'
+          : currentUserRole === 'consultant'
+          ? 'Лид закреплен за вами'
+          : 'Консультанта назначает сотрудник с правом назначения',
+        options: [
+          { value: '', label: '— Не назначен —' },
+          ...consultants.map((c) => ({
+            value: c.user_id,
+            label: `● ${nameOf(c.user_id, c.full_name)} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
+          })),
+        ],
+        // В карточке — имя и цвет сотрудника вместо идентификатора
+        renderCustomView: (_val, lead) =>
+          lead.assigned_user ? (
+            <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
+          ) : (
+            <span className="text-zinc-400">— Не назначен —</span>
+          ),
+      },
+      {
+        name: 'status',
+        label: 'Этап воронки',
+        type: 'status',
+        // Новый лид всегда «Открыт»; смена — только из панели быстрых действий по правилам ролей
+        isSystem: true,
+      },
+      {
+        name: 'meeting_at',
+        label: 'Встреча',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Дата задается при переводе в «Встреча» и переносится кнопкой «Перенести встречу»
+        hidden: (lead) => lead.status !== 'Встреча',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} meeting_at={lead.meeting_at} />,
+      },
+      {
+        name: 'next_contact_at',
+        label: 'Перезвонить',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        hidden: (lead) => lead.status !== 'Перезвонить',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} next_contact_at={lead.next_contact_at} />,
+      },
+      {
+        name: 'postponed_until',
+        label: 'Вернуться к клиенту',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Дата задается при переводе в «Отложен», переносится кнопкой «Перенести возврат»
+        hidden: (lead) => lead.status !== 'Отложен',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} postponed_until={lead.postponed_until} />,
+      },
+      {
+        name: 'trial_until',
+        label: 'Пробный период',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Окончание задается при переводе в «Пробный период», продлевается кнопкой «Продлить пробный период»
+        hidden: (lead) => lead.status !== 'Пробный период',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} trial_until={lead.trial_until} />,
       },
       // Анкета лида (052): до миграции поля скрыты
       {
@@ -754,93 +857,10 @@ function LeadsContent() {
         },
       },
       {
-        name: 'phone',
-        label: 'Номер телефона',
-        type: 'phone',
-        required: true,
-        // Номер при создании вводит автор лида, менять потом — только с правом «leads.edit_phone»
-        immutable: modalState.mode !== 'create' && !canEditPhone,
-        helperText: modalState.mode !== 'create' && !canEditPhone ? 'Номер меняет только администратор' : undefined,
-      },
-      {
         name: 'instagram',
         label: 'Instagram аккаунт',
         immutable: !canEditFullLead,
         placeholder: '@username или ссылка',
-      },
-      {
-        name: 'status',
-        label: 'Этап воронки',
-        type: 'status',
-        // Новый лид всегда «Открыт»; смена — только из панели быстрых действий по правилам ролей
-        isSystem: true,
-      },
-      {
-        name: 'assigned_to',
-        label: 'Ответственный консультант',
-        type: 'select',
-        disabled: !canAssignLeads,
-        immutable: !canAssignLeads,
-        isSystem: !canAssignLeads && !canViewAllLeads && currentUserRole === 'smm',
-        defaultValue: !canAssignLeads && currentUserRole === 'consultant' ? currentUserId : '',
-        helperText: canAssignLeads
-          ? 'Назначение из «Открыт»/«Обработан» переводит лид в «Назначен»'
-          : currentUserRole === 'consultant'
-          ? 'Лид закреплен за вами'
-          : 'Консультанта назначает сотрудник с правом назначения',
-        options: [
-          { value: '', label: '— Не назначен —' },
-          ...consultants.map((c) => ({
-            value: c.user_id,
-            label: `● ${nameOf(c.user_id, c.full_name)} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
-          })),
-        ],
-        // В карточке — имя и цвет сотрудника вместо идентификатора
-        renderCustomView: (_val, lead) =>
-          lead.assigned_user ? (
-            <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
-          ) : (
-            <span className="text-zinc-400">— Не назначен —</span>
-          ),
-      },
-      {
-        name: 'meeting_at',
-        label: 'Встреча',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        // Дата задается при переводе в «Встреча» и переносится кнопкой «Перенести встречу»
-        hidden: (lead) => lead.status !== 'Встреча',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} meeting_at={lead.meeting_at} />,
-      },
-      {
-        name: 'next_contact_at',
-        label: 'Перезвонить',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        hidden: (lead) => lead.status !== 'Перезвонить',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} next_contact_at={lead.next_contact_at} />,
-      },
-      {
-        name: 'postponed_until',
-        label: 'Вернуться к клиенту',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        // Дата задается при переводе в «Отложен», переносится кнопкой «Перенести возврат»
-        hidden: (lead) => lead.status !== 'Отложен',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} postponed_until={lead.postponed_until} />,
-      },
-      {
-        name: 'trial_until',
-        label: 'Пробный период',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        // Окончание задается при переводе в «Пробный период», продлевается кнопкой «Продлить пробный период»
-        hidden: (lead) => lead.status !== 'Пробный период',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} trial_until={lead.trial_until} />,
       },
       {
         name: 'comment',
@@ -884,6 +904,19 @@ function LeadsContent() {
         immutable: true,
         isSystem: true,
         hidden: (lead) => !isCancelStatus(lead.status),
+      },
+      {
+        name: 'created_at',
+        label: 'Дата поступления',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+      },
+      {
+        name: 'lead_id',
+        label: 'ID заявки (UUID)',
+        immutable: true,
+        isSystem: true,
       },
     ],
     [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById, nameOf]
@@ -1102,8 +1135,9 @@ function LeadsContent() {
   };
 
   const handleCreateLead = async (newLeadData: Partial<LeadItem>) => {
-    if (!newLeadData.client_name || !newLeadData.phone) {
-      throw new Error('Заполните имя клиента и номер телефона');
+    // Номер обязателен, имя — нет: пустое сохраняется как «Без имени»
+    if (!newLeadData.phone) {
+      throw new Error('Укажите номер телефона');
     }
 
     // Без права назначения лид либо закрепляется за собой (консультант), либо остается свободным
@@ -1115,7 +1149,7 @@ function LeadsContent() {
 
     try {
       await api.leads.create({
-        client_name: newLeadData.client_name,
+        client_name: clientNameOrDefault(newLeadData.client_name),
         phone: newLeadData.phone,
         country_code: newLeadData.country_code || '996',
         instagram: newLeadData.instagram || undefined,
@@ -1281,8 +1315,17 @@ function LeadsContent() {
   const activeFilterCount =
     (filterStatus !== 'all' ? 1 : 0) + (filterConsultant !== 'all' ? 1 : 0);
 
-  // Содержимое всплывающего окна фильтров TopHeader
-  const filterContent = (
+  // Ответственный из ссылки может не входить в список консультантов (администратор, отключенный сотрудник)
+  const consultantFilterOptions = React.useMemo(() => {
+    const options = consultants.map((c) => ({ user_id: c.user_id, name: nameOf(c.user_id, c.full_name) }));
+    if (filterConsultant !== 'all' && filterConsultant !== 'unassigned' && !options.some((o) => o.user_id === filterConsultant)) {
+      options.unshift({ user_id: filterConsultant, name: nameOf(filterConsultant) });
+    }
+    return options;
+  }, [consultants, filterConsultant, nameOf]);
+
+  // Поля фильтров страницы: окно фильтров шапки и верх окна «Фильтры» реестра
+  const filterFields = (
     <div className="space-y-3.5">
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
@@ -1314,13 +1357,20 @@ function LeadsContent() {
         >
           <option value="all">Все консультанты</option>
           <option value="unassigned">— Без консультанта —</option>
-          {consultants.map((c) => (
+          {consultantFilterOptions.map((c) => (
             <option key={c.user_id} value={c.user_id}>
-              ● {nameOf(c.user_id, c.full_name)}
+              ● {c.name}
             </option>
           ))}
         </select>
       </div>
+    </div>
+  );
+
+  // Содержимое всплывающего окна фильтров TopHeader
+  const filterContent = (
+    <div className="space-y-3.5">
+      {filterFields}
 
       {activeFilterCount > 0 && (
         <button
@@ -1337,6 +1387,32 @@ function LeadsContent() {
       )}
     </div>
   );
+
+  // Статус и ответственный — чипами в строке «Активные фильтры» реестра (снять — крестиком)
+  const externalFilters: JournalExternalFilter[] = React.useMemo(() => {
+    const chips: JournalExternalFilter[] = [];
+    if (filterStatus !== 'all') {
+      const option = PIPELINE_STATUS_OPTIONS.find((o) => o.value === filterStatus);
+      chips.push({
+        key: 'status',
+        label: 'Статус',
+        value: filterStatus === 'today' ? 'На сегодня' : filterStatus,
+        dotClassName: option?.dotColor,
+        onRemove: () => setFilterStatus('all'),
+      });
+    }
+    if (filterConsultant !== 'all') {
+      const consultant = consultants.find((c) => c.user_id === filterConsultant);
+      chips.push({
+        key: 'assigned',
+        label: 'Ответственный',
+        value: filterConsultant === 'unassigned' ? 'Без ответственного' : nameOf(filterConsultant, consultant?.full_name),
+        dotColor: filterConsultant === 'unassigned' ? '#9CA3AF' : consultant?.color || undefined,
+        onRemove: () => setFilterConsultant('all'),
+      });
+    }
+    return chips;
+  }, [filterStatus, filterConsultant, consultants, nameOf]);
 
   // Канбан: колонки по статусам воронки или по ответственным; перенос — по тем же правилам, что и в реестре
   const leadsKanban: KanbanConfig<LeadItem> = React.useMemo(() => {
@@ -1668,6 +1744,8 @@ function LeadsContent() {
           tabs={leadTabs}
           activeTab={filterStatus}
           onTabChange={setFilterStatus}
+          externalFilters={externalFilters}
+          externalFiltersPanel={filterFields}
           enableSelection={canBulkLeads}
           selectedIds={selectedLeadIds}
           onSelectionChange={setSelectedLeadIds}

@@ -753,27 +753,40 @@ export default function ConnectionsPage() {
     );
   }
 
-  // Конфигурация колонок DataJournal (мемоизирована для стабилизации виртуализатора)
+  // Конфигурация колонок DataJournal (мемоизирована для стабилизации виртуализатора).
+  // Одна колонка — один параметр в одну строку: магазин и причина отклонения — отдельными колонками
   const columns: ColumnDef<ConnectionItem>[] = React.useMemo(
     () => [
       {
         key: 'seller_name',
-        label: 'Продавец / Магазин',
-        width: 220,
-        minWidth: 180,
+        label: 'Продавец',
+        width: 200,
+        minWidth: 160,
         sortable: true,
         filterable: true,
+        cardTitle: true,
         renderCell: (row) => (
-          <div className="flex flex-col">
-            <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-xs truncate">
-              {row.seller_name}
-            </span>
-            <div className="flex items-center gap-1 text-[11px] text-zinc-400 mt-0.5">
-              <Store className="w-3 h-3 flex-shrink-0" strokeWidth={1.5} />
-              <span className="truncate">{row.store || 'Без магазина'}</span>
-            </div>
-          </div>
+          <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-xs truncate" title={row.seller_name || undefined}>
+            {row.seller_name}
+          </span>
         ),
+      },
+      {
+        key: 'store',
+        label: 'Магазин',
+        width: 180,
+        minWidth: 140,
+        sortable: true,
+        filterable: true,
+        renderCell: (row) =>
+          row.store ? (
+            <span className="inline-flex items-center gap-1 min-w-0 max-w-full text-xs text-zinc-600 dark:text-zinc-300" title={row.store}>
+              <Store className="w-3 h-3 flex-shrink-0 text-zinc-400" strokeWidth={1.5} />
+              <span className="truncate">{row.store}</span>
+            </span>
+          ) : (
+            <span className="text-[11px] text-zinc-400">Без магазина</span>
+          ),
       },
       {
         key: 'seller_phone',
@@ -808,18 +821,20 @@ export default function ConnectionsPage() {
               </span>
             );
           }
+          // Одной строкой: первый — основной участник, бонус делится поровну
           return (
-            <div className="flex flex-col gap-0.5 min-w-0">
-              {people.map((p, i) => (
-                <div key={p.user_id} className="flex items-center gap-1 min-w-0">
-                  <EmployeeBadge name={p.full_name} color={p.color} size={people.length > 1 ? 'xs' : 'sm'} />
-                  {people.length > 1 && (
-                    <span className="text-[10px] font-mono text-zinc-400 flex-shrink-0" title={i === 0 ? 'Основной участник' : 'Участник'}>
-                      1/{people.length}
-                    </span>
-                  )}
-                </div>
+            <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+              {people.map((p) => (
+                <EmployeeBadge key={p.user_id} name={p.full_name} color={p.color} size={people.length > 1 ? 'xs' : 'sm'} />
               ))}
+              {people.length > 1 && (
+                <span
+                  className="text-[10px] font-mono text-zinc-400 flex-shrink-0"
+                  title="Первый — основной участник; бонус делится поровну"
+                >
+                  1/{people.length}
+                </span>
+              )}
             </div>
           );
         },
@@ -827,41 +842,51 @@ export default function ConnectionsPage() {
       {
         key: 'maintenance_assignments',
         label: 'Сопровождает',
-        width: 200,
+        width: 240,
         minWidth: 170,
         sortable: false,
         filterable: false,
+        // Месяцы сопровождения одной строкой: номер месяца, сотрудники, отметка начисления; подробно — в подсказке
         renderCell: (row) => {
           const total = Math.max(1, Number(row.maintenance_months_total || row.maintenance_months_limit || 2));
-          const months = Array.from({ length: Math.min(total, 4) }, (_, i) => i + 1);
+          const defaultPeople = row.participants && row.participants.length > 0 ? row.participants : row.manager_user ? [row.manager_user] : [];
+          const months = Array.from({ length: Math.min(total, 4) }, (_, i) => {
+            const index = i + 1;
+            const rows = (row.maintenance_assignments || []).filter((x) => x.month_index === index);
+            const isDefault = rows.length === 0;
+            const names = isDefault
+              ? defaultPeople.map((p) => p.full_name)
+              : rows.map((r) => r.user?.full_name || 'сотрудник');
+            const accrued = rows.some((r) => r.status === 'accrued');
+            return { index, isDefault, names, accrued };
+          });
+          const hint = [
+            ...months.map(
+              (m) =>
+                `${m.index} мес.: ${m.names.length > 0 ? m.names.join(', ') : 'участники'}${
+                  m.accrued ? ' — начислено' : !m.isDefault ? ' — ждет начисления' : ''
+                }`
+            ),
+            ...(total > 4 ? [`+${total - 4} мес.`] : []),
+          ].join('\n');
           return (
-            <div className="flex flex-col gap-0.5 min-w-0">
-              {months.map((index) => {
-                const rows = (row.maintenance_assignments || []).filter((x) => x.month_index === index);
-                const isDefault = rows.length === 0;
-                const defaultPeople = row.participants && row.participants.length > 0 ? row.participants : row.manager_user ? [row.manager_user] : [];
-                const names = isDefault
-                  ? defaultPeople.map((p) => p.full_name)
-                  : rows.map((r) => r.user?.full_name || 'сотрудник');
-                const accrued = rows.some((r) => r.status === 'accrued');
-                return (
-                  <div key={index} className="flex items-center gap-1.5 min-w-0 text-[11px]">
-                    <span className="w-4 text-right font-mono text-zinc-400 flex-shrink-0">{index}</span>
-                    <span
-                      className={`truncate ${isDefault ? 'text-zinc-500 dark:text-zinc-400' : 'font-semibold text-zinc-800 dark:text-zinc-200'}`}
-                      title={names.join(', ')}
-                    >
-                      {names.length > 0 ? names.join(', ') : 'участники'}
-                    </span>
-                    {accrued ? (
-                      <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={2.5} aria-label="Начислено" />
-                    ) : !isDefault ? (
-                      <Hourglass className="w-3 h-3 text-amber-500 flex-shrink-0" strokeWidth={2} aria-label="Ждет начисления" />
-                    ) : null}
-                  </div>
-                );
-              })}
-              {total > 4 && <span className="text-[10px] text-zinc-400 pl-5">+{total - 4} мес.</span>}
+            <div className="flex items-center gap-2.5 min-w-0 overflow-hidden text-[11px]" title={hint}>
+              {months.map((m) => (
+                <span key={m.index} className="inline-flex items-center gap-1 min-w-0">
+                  <span className="font-mono text-zinc-400 flex-shrink-0">{m.index}</span>
+                  <span
+                    className={`truncate ${m.isDefault ? 'text-zinc-500 dark:text-zinc-400' : 'font-semibold text-zinc-800 dark:text-zinc-200'}`}
+                  >
+                    {m.names.length > 0 ? m.names.join(', ') : 'участники'}
+                  </span>
+                  {m.accrued ? (
+                    <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={2.5} aria-label="Начислено" />
+                  ) : !m.isDefault ? (
+                    <Hourglass className="w-3 h-3 text-amber-500 flex-shrink-0" strokeWidth={2} aria-label="Ждет начисления" />
+                  ) : null}
+                </span>
+              ))}
+              {total > 4 && <span className="text-[10px] text-zinc-400 flex-shrink-0">+{total - 4} мес.</span>}
             </div>
           );
         },
@@ -876,16 +901,23 @@ export default function ConnectionsPage() {
         sortable: true,
         filterable: true,
         groupable: true,
-        renderCell: (row) => (
-          <div className="flex flex-col gap-0.5">
-            <ConfirmationBadge status={row.confirmation_status} />
-            {row.confirmation_status === 'rejected' && row.rejection_reason && (
-              <span className="text-[10px] text-zinc-400 truncate max-w-[170px]" title={row.rejection_reason}>
-                {row.rejection_reason}
-              </span>
-            )}
-          </div>
-        ),
+        renderCell: (row) => <ConfirmationBadge status={row.confirmation_status} />,
+      },
+      {
+        key: 'rejection_reason',
+        label: 'Причина отклонения',
+        width: 200,
+        minWidth: 150,
+        sortable: true,
+        filterable: true,
+        renderCell: (row) =>
+          row.confirmation_status === 'rejected' && row.rejection_reason ? (
+            <span className="text-[11px] text-zinc-600 dark:text-zinc-300 truncate block" title={row.rejection_reason}>
+              {row.rejection_reason}
+            </span>
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
       },
       {
         key: 'assigned_at',

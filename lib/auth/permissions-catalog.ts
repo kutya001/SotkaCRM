@@ -58,6 +58,7 @@ export const PERMISSION_MODULES: PermissionModule[] = [
       { key: 'leads.bulk', label: 'Массовые действия', hint: 'Выбор строк: смена статуса, назначение, удаление' },
       { key: 'leads.scripts', label: 'Открывать скрипты продаж' },
       { key: 'leads.scripts_manage', label: 'Редактировать шаблоны скриптов и тарифы', hint: 'Тексты скриптов продаж и окна WhatsApp, свои шаблоны, параметры тарифов в шпаргалке' },
+      { key: 'leads.operators', label: 'Коды мобильных операторов', hint: 'Какие первые 3 цифры номера относятся к Beeline, О! и MEGA — метка оператора и фильтр «Оператор»' },
     ],
   },
   {

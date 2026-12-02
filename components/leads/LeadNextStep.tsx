@@ -12,6 +12,8 @@ interface LeadNextStepProps {
   next_contact_at?: string | null;
   trial_until?: string | null;
   postponed_until?: string | null;
+  /** Одной строкой (таблица): пометка «сегодня» / «просрочено» не уходит на вторую строку */
+  singleLine?: boolean;
 }
 
 export type NextStepState = 'overdue' | 'today' | 'future';
@@ -47,7 +49,7 @@ const STEP_META: Record<string, { icon: typeof CalendarClock; label: string; pre
  * Следующий шаг по лиду: встреча («Встреча»), звонок («Перезвонить»), возврат к клиенту («Отложен») или
  * окончание пробного периода («Пробный период») с датой. Сегодня — янтарная метка, просрочено — розовая. Для других статусов — «—».
  */
-export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until, postponed_until }: LeadNextStepProps) {
+export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until, postponed_until, singleLine }: LeadNextStepProps) {
   const meta = STEP_META[status];
   const iso =
     status === 'Встреча'
@@ -66,8 +68,9 @@ export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until,
   return (
     <span
       className={cn(
-        // Переносится на узких карточках: дата не обрезается, пометка уходит на вторую строку
-        'inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5 max-w-full px-2 py-0.5 rounded-lg border text-[11px] font-semibold',
+        // В карточках переносится: дата не обрезается, пометка уходит на вторую строку; в таблице — одна строка
+        'inline-flex items-center gap-x-1.5 gap-y-0.5 max-w-full px-2 py-0.5 rounded-lg border text-[11px] font-semibold',
+        singleLine ? 'flex-nowrap whitespace-nowrap' : 'flex-wrap',
         STATE_CLASS[state]
       )}
       title={`${meta.label}: ${formatDateTime(iso)}${note ? ` — ${note}` : ''}`}

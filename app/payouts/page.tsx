@@ -93,6 +93,14 @@ function BulkField({
   );
 }
 
+/** Строка реестра: вложенные значения продублированы плоскими полями — у каждой колонки своя сортировка и фильтр */
+type PayoutRow = PayoutItem & {
+  /** Логин получателя (колонка «Логин») */
+  recipient_login: string | null;
+  /** Подключение-источник операции (колонка «Источник») */
+  source_label: string | null;
+};
+
 /** Сумма в сомах: разделители тысяч, до 2 знаков после запятой */
 function formatSom(value: number): string {
   return `${Number(value || 0).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сом`;
@@ -277,6 +285,17 @@ export default function PayoutsPage() {
     const kind = selectedTab === 'accruals' ? 'accrual' : selectedTab === 'deductions' ? 'deduction' : 'payout';
     return payouts.filter((p) => classifySalaryOperation(p) === kind);
   }, [payouts, selectedTab]);
+
+  // Строки реестра: плоские поля для колонок «Логин» и «Источник» (сортировка и фильтры)
+  const payoutRows: PayoutRow[] = React.useMemo(
+    () =>
+      visiblePayouts.map((p) => ({
+        ...p,
+        recipient_login: p.recipient?.login ?? null,
+        source_label: p.connection_id ? p.source_name || p.store || p.seller_name || 'Подключение' : null,
+      })),
+    [visiblePayouts]
+  );
 
   // При смене фильтров и вкладки выбор строк сбрасывается: выбранные операции могли исчезнуть из списка
   React.useEffect(() => {
@@ -478,8 +497,9 @@ export default function PayoutsPage() {
     }
   };
 
-  // Колонки реестра DataJournal
-  const columns: ColumnDef<PayoutItem>[] = React.useMemo(
+  // Колонки реестра DataJournal: одна колонка — один параметр в одну строку
+  // (логин, основание, источник и телефон продавца — отдельными колонками)
+  const columns: ColumnDef<PayoutRow>[] = React.useMemo(
     () => [
       {
         key: 'payout_id',
@@ -504,17 +524,28 @@ export default function PayoutsPage() {
         cardTitle: true,
         textValue: (row) => row.recipient?.full_name || 'Неизвестный',
         renderCell: (row) => (
-          <div className="flex items-center gap-2">
-            <EmployeeBadge
-              name={row.recipient?.full_name || 'Неизвестный'}
-              color={row.recipient?.color}
-              size="sm"
-            />
-            <span className="text-[10px] text-zinc-400 font-mono">
-              @{row.recipient?.login || 'user'}
-            </span>
-          </div>
+          <EmployeeBadge
+            name={row.recipient?.full_name || 'Неизвестный'}
+            color={row.recipient?.color}
+            size="sm"
+          />
         ),
+      },
+      {
+        // Служебная: скрыта по умолчанию, включается в настройке колонок
+        key: 'recipient_login',
+        label: 'Логин',
+        width: 140,
+        minWidth: 100,
+        sortable: true,
+        filterable: true,
+        technical: true,
+        renderCell: (row) =>
+          row.recipient_login ? (
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">@{row.recipient_login}</span>
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
       },
       {
         key: 'operation_sign',
@@ -670,41 +701,59 @@ export default function PayoutsPage() {
       },
       {
         key: 'note',
-        label: 'Основание / Источник',
-        width: 260,
-        minWidth: 190,
+        label: 'Основание',
+        width: 240,
+        minWidth: 160,
         sortable: false,
         filterable: true,
         renderCell: (row) => (
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200 truncate block" title={row.note || ''}>
-              {row.note || '—'}
-            </span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {row.connection_id && (
-                <Link
-                  href={`/connections?search=${encodeURIComponent(row.connection_id)}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-[10px] transition-colors cursor-pointer"
-                  title="Перейти к сделке (Подключение)"
-                >
-                  <ExternalLink className="w-2.5 h-2.5" />
-                  <span>{row.source_name || row.store || row.seller_name || 'Подключение'}</span>
-                </Link>
-              )}
-              {row.seller_phone && (
-                <Link
-                  href={`/sellers?search=${encodeURIComponent(row.seller_phone)}`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="font-mono text-[10px] text-zinc-400 hover:text-blue-500 transition-colors"
-                  title="Перейти к продавцу"
-                >
-                  {formatPhoneDisplay(row.seller_phone)}
-                </Link>
-              )}
-            </div>
-          </div>
+          <span className="text-xs font-medium text-zinc-700 dark:text-zinc-200 truncate block" title={row.note || ''}>
+            {row.note || '—'}
+          </span>
         ),
+      },
+      {
+        key: 'source_label',
+        label: 'Источник',
+        width: 180,
+        minWidth: 130,
+        sortable: true,
+        filterable: true,
+        renderCell: (row) =>
+          row.connection_id ? (
+            <Link
+              href={`/connections?search=${encodeURIComponent(row.connection_id)}`}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 min-w-0 max-w-full px-1.5 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-[10px] transition-colors cursor-pointer"
+              title="Перейти к сделке (Подключение)"
+            >
+              <ExternalLink className="w-2.5 h-2.5 flex-shrink-0" />
+              <span className="truncate">{row.source_label}</span>
+            </Link>
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
+      },
+      {
+        key: 'seller_phone',
+        label: 'Телефон продавца',
+        width: 160,
+        minWidth: 130,
+        sortable: true,
+        filterable: true,
+        renderCell: (row) =>
+          row.seller_phone ? (
+            <Link
+              href={`/sellers?search=${encodeURIComponent(row.seller_phone)}`}
+              onClick={(e) => e.stopPropagation()}
+              className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-blue-500 transition-colors"
+              title="Перейти к продавцу"
+            >
+              {formatPhoneDisplay(row.seller_phone)}
+            </Link>
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
       },
     ],
     []
@@ -919,8 +968,8 @@ export default function PayoutsPage() {
     >
       <div className="space-y-4">
         {/* Универсальный реестр DataJournal: сводка, вкладки видов операций и действия — в стандартном тулбаре */}
-        <DataJournal<PayoutItem>
-          data={visiblePayouts}
+        <DataJournal<PayoutRow>
+          data={payoutRows}
           columns={columns}
           keyField="payout_id"
           storageKey="salary_operations_journal"

@@ -179,18 +179,130 @@ export const KG_OPERATORS: Record<MobileOperatorId, MobileOperator> = {
   mega: { id: 'mega', name: 'MEGA', company: 'Альфа Телеком' },
 };
 
+export const KG_OPERATOR_IDS: readonly MobileOperatorId[] = ['beeline', 'o', 'mega'];
+
 const range = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, i) => String(from + i));
 
+/** Коды операторов: списки по оператору — значения по умолчанию и правки администратора (миграция 060) */
+export type OperatorPrefixLists = Record<MobileOperatorId, string[]>;
+
 /**
- * Код оператора — первые 3 цифры национального номера (после 0 или +996).
+ * Код оператора — первые 3 цифры национального номера (после 0 или +996). Значения по умолчанию:
  * Beeline: 600, 770–779, 220–228, 996. О!: 700–709, 500–505, 507–509.
  * MEGA: 550–559, 990, 995, 997–999, 755, 880, 888 (бывший Salam).
+ * Администратор меняет списки в окне «Коды операторов» (таблица mobile_operator_prefixes).
  */
-const KG_OPERATOR_PREFIXES: Record<string, MobileOperatorId> = Object.fromEntries([
-  ...['600', ...range(770, 779), ...range(220, 228), '996'].map((p) => [p, 'beeline'] as const),
-  ...[...range(700, 709), ...range(500, 505), ...range(507, 509)].map((p) => [p, 'o'] as const),
-  ...[...range(550, 559), '990', '995', '997', '998', '999', '755', '880', '888'].map((p) => [p, 'mega'] as const),
-]);
+export const DEFAULT_KG_OPERATOR_PREFIXES: Readonly<OperatorPrefixLists> = {
+  beeline: ['600', ...range(770, 779), ...range(220, 228), '996'],
+  o: [...range(700, 709), ...range(500, 505), ...range(507, 509)],
+  mega: [...range(550, 559), '990', '995', '997', '998', '999', '755', '880', '888'],
+};
+
+/** Код → оператор для быстрого поиска */
+export function buildOperatorPrefixMap(lists: Readonly<OperatorPrefixLists>): Record<string, MobileOperatorId> {
+  const map: Record<string, MobileOperatorId> = {};
+  for (const id of KG_OPERATOR_IDS) for (const prefix of lists[id] || []) map[prefix] = id;
+  return map;
+}
+
+let activeOperatorLists: OperatorPrefixLists = cloneOperatorLists(DEFAULT_KG_OPERATOR_PREFIXES);
+let activeOperatorMap: Record<string, MobileOperatorId> = buildOperatorPrefixMap(activeOperatorLists);
+
+function cloneOperatorLists(lists: Readonly<OperatorPrefixLists>): OperatorPrefixLists {
+  return { beeline: [...lists.beeline], o: [...lists.o], mega: [...lists.mega] };
+}
+
+/**
+ * Действующие коды для detectMobileOperator: правки администратора из базы (null — значения по умолчанию).
+ * Оператор без своего списка берет список по умолчанию.
+ */
+export function setOperatorPrefixes(lists: Partial<OperatorPrefixLists> | null): void {
+  const next = cloneOperatorLists(DEFAULT_KG_OPERATOR_PREFIXES);
+  for (const id of KG_OPERATOR_IDS) {
+    const custom = lists?.[id];
+    if (custom) next[id] = [...custom];
+  }
+  activeOperatorLists = next;
+  activeOperatorMap = buildOperatorPrefixMap(next);
+}
+
+/** Действующие коды операторов (копия) */
+export function getOperatorPrefixes(): OperatorPrefixLists {
+  return cloneOperatorLists(activeOperatorLists);
+}
+
+/**
+ * Разбор списка кодов из поля ввода: «770-779, 220–228 600; 996» → коды по возрастанию без повторов.
+ * Диапазон «770-779» раскрывается (не больше 100 кодов за раз); всё, что не код из 3 цифр, — в invalid.
+ */
+export function parsePrefixList(text: string): { prefixes: string[]; invalid: string[] } {
+  const prefixes = new Set<string>();
+  const invalid: string[] = [];
+  for (const token of String(text || '').split(/[\s,;]+/).filter(Boolean)) {
+    const rangeMatch = token.match(/^(\d{3})[-–—](\d{3})$/);
+    if (rangeMatch) {
+      const from = Number(rangeMatch[1]);
+      const to = Number(rangeMatch[2]);
+      if (to < from || to - from >= 100) invalid.push(token);
+      else range(from, to).forEach((p) => prefixes.add(p));
+    } else if (/^\d{3}$/.test(token)) {
+      prefixes.add(token);
+    } else {
+      invalid.push(token);
+    }
+  }
+  return { prefixes: Array.from(prefixes).sort(), invalid };
+}
+
+/** Список кодов для показа: подряд идущие сворачиваются в диапазон — «220–228, 600, 770–779, 996» */
+export function formatPrefixList(prefixes: readonly string[]): string {
+  const sorted = Array.from(new Set(prefixes)).filter((p) => /^\d{3}$/.test(p)).sort();
+  const parts: string[] = [];
+  let i = 0;
+  while (i < sorted.length) {
+    let j = i;
+    while (j + 1 < sorted.length && Number(sorted[j + 1]) === Number(sorted[j]) + 1) j++;
+    // Два соседних кода — через запятую, три и больше — диапазоном
+    if (j - i >= 2) parts.push(`${sorted[i]}–${sorted[j]}`);
+    else for (let k = i; k <= j; k++) parts.push(sorted[k]);
+    i = j + 1;
+  }
+  return parts.join(', ');
+}
+
+/** Не больше кодов у одного оператора */
+export const OPERATOR_PREFIXES_MAX = 300;
+
+/**
+ * Проверка списков кодов перед сохранением: только коды из 3 цифр, один код — у одного оператора,
+ * у каждого оператора хотя бы один код. Возвращает списки по возрастанию.
+ */
+export function validateOperatorPrefixes(
+  input: Partial<Record<MobileOperatorId, unknown>>
+): { ok: true; lists: OperatorPrefixLists } | { ok: false; message: string } {
+  const lists = {} as OperatorPrefixLists;
+  const owner = new Map<string, MobileOperatorId>();
+  for (const id of KG_OPERATOR_IDS) {
+    const raw = input[id];
+    if (!Array.isArray(raw)) return { ok: false, message: `Нет списка кодов для ${KG_OPERATORS[id].name}` };
+    const bad = raw.find((p) => typeof p !== 'string' || !/^\d{3}$/.test(p));
+    if (bad !== undefined) return { ok: false, message: `${KG_OPERATORS[id].name}: «${String(bad)}» — не код из 3 цифр` };
+    const unique = Array.from(new Set(raw as string[])).sort();
+    if (unique.length === 0) return { ok: false, message: `${KG_OPERATORS[id].name}: укажите хотя бы один код` };
+    if (unique.length > OPERATOR_PREFIXES_MAX) {
+      return { ok: false, message: `${KG_OPERATORS[id].name}: не больше ${OPERATOR_PREFIXES_MAX} кодов` };
+    }
+    for (const prefix of unique) {
+      const other = owner.get(prefix);
+      if (other) {
+        return { ok: false, message: `Код ${prefix} указан и у ${KG_OPERATORS[other].name}, и у ${KG_OPERATORS[id].name}` };
+      }
+      owner.set(prefix, id);
+    }
+    lists[id] = unique;
+  }
+  return { ok: true, lists };
+}
 
 /**
  * Оператор кыргызстанского мобильного номера: «0700 123 456», «+996 700 123 456», национальный номер
@@ -221,6 +333,6 @@ export function detectMobileOperator(raw: unknown, countryCode?: string | null):
   // Местный формат «0550…» во время ввода: мобильные номера Кыргызстана не начинаются с 0
   if (national.startsWith('0')) national = national.slice(1);
   if (national.length < 3) return null;
-  const id = KG_OPERATOR_PREFIXES[national.slice(0, 3)];
+  const id = activeOperatorMap[national.slice(0, 3)];
   return id ? KG_OPERATORS[id] : null;
 }

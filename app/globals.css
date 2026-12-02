@@ -161,3 +161,23 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/*
+ * Компактный вид таблиц DataJournal (кнопка «Компактные строки»): строки ниже, текст в одну строку.
+ * Селекторы сильнее утилит py-3 у ячеек, поэтому работают без правки каждой колонки.
+ */
+.dj-compact > thead > tr > th {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+.dj-compact > tbody > tr > td {
+  padding-top: 0.25rem;
+  padding-bottom: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  white-space: nowrap;
+}
+.dj-compact > tbody > tr > td select {
+  height: 1.5rem;
+}
+

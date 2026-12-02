@@ -7,6 +7,7 @@ import { AppLayout } from '@/components/layout/AppLayout';
 import {
   DataJournal,
   JournalMenuItem,
+  PIPELINE_STATUS_OPTIONS,
   type ColumnDef,
   type StatusOption,
   type DataJournalTab,
@@ -119,6 +120,22 @@ const SUBSCRIPTION_OPTIONS: StatusOption[] = [
   },
 ];
 
+/** Строка реестра: вложенные значения продублированы плоскими полями — у каждой колонки своя сортировка и фильтр */
+type SellerRow = SellerItem & {
+  /** Статус связанного лида (колонка «Статус лида») */
+  linked_lead_status: string | null;
+  /** Подтверждение текущего подключения (колонка «Подтверждение») */
+  connection_confirmation: string | null;
+};
+
+const CONNECTION_CONFIRMATION_FILTER_OPTIONS = [
+  { value: 'pending', label: 'Ожидает подтверждения' },
+  { value: 'confirmed', label: 'Подтверждено' },
+  { value: 'rejected', label: 'Отклонено' },
+];
+
+const LEAD_STATUS_FILTER_OPTIONS = PIPELINE_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+
 function subscriptionStateOf(seller: Pick<SellerItem, 'subscription_state'>): 'active' | 'inactive' | 'unknown' {
   return seller.subscription_state === 'active' || seller.subscription_state === 'inactive'
     ? seller.subscription_state
@@ -139,16 +156,31 @@ function subscriptionHint(seller: SellerItem): string {
   return parts.join('\n');
 }
 
-/** Бейдж статуса подтверждения подключения администратором (миграция 037) */
+/** Бейдж статуса подтверждения подключения администратором (миграция 037); showConfirmed — метка и для подтвержденного */
 function ConnectionConfirmationBadge({
   status,
   reason,
   size = 'sm',
+  showConfirmed = false,
 }: {
   status?: string | null;
   reason?: string | null;
   size?: 'xs' | 'sm';
+  showConfirmed?: boolean;
 }) {
+  if (status === 'confirmed' && showConfirmed) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-md font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 ${
+          size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+        }`}
+        title="Подключение подтверждено администратором"
+      >
+        <CheckCircle2 className="w-3 h-3" strokeWidth={2} />
+        Подтверждено
+      </span>
+    );
+  }
   if (status === 'pending') {
     return (
       <span
@@ -376,6 +408,17 @@ export default function SellersPage() {
       return true;
     });
   }, [baseSellers, curatorTab, currentUserId, filterActive, filterManager, filterSubscription]);
+
+  // Строки реестра: плоские поля для колонок «Статус лида» и «Подтверждение» (сортировка и фильтры)
+  const sellerRows: SellerRow[] = React.useMemo(
+    () =>
+      visibleSellers.map((s) => ({
+        ...s,
+        linked_lead_status: s.linked_lead?.status ?? null,
+        connection_confirmation: s.connection?.confirmation_status ?? null,
+      })),
+    [visibleSellers]
+  );
 
   // Разделение по подписке Sotka HQ в текущей выборке (модерация): для показателей и фильтра
   const subscriptionCounts = React.useMemo(() => {
@@ -681,11 +724,11 @@ export default function SellersPage() {
 
   /**
    * Консультант продавца для не-администратора: бейдж и статус подтверждения.
-   * В ячейке реестра — только отображение («Взять себе» — в контекстном меню строки);
-   * кнопка «Взять себе» остается только в карточке продавца (allowTake).
+   * В ячейке реестра (inCell) — только участники одной строкой: подтверждение — отдельная колонка,
+   * «Взять себе» — в контекстном меню строки; кнопка «Взять себе» остается только в карточке продавца (allowTake).
    */
   const renderCuratorReadOnly = React.useCallback(
-    (seller: SellerItem, size: 'xs' | 'sm' = 'sm', allowTake = false) => {
+    (seller: SellerItem, size: 'xs' | 'sm' = 'sm', allowTake = false, inCell = false) => {
       if (canTakeSeller(seller)) {
         if (allowTake) {
           return (
@@ -722,6 +765,16 @@ export default function SellersPage() {
       if (people.length === 0) {
         return <span className="text-[11px] text-zinc-400 italic">— Не назначен —</span>;
       }
+      if (inCell) {
+        return (
+          <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+            {people.map((p) => (
+              <EmployeeBadge key={p.user_id} name={p.full_name} color={p.color} size={people.length > 1 ? 'xs' : size} />
+            ))}
+            {people.length > 1 && <span className="text-[10px] font-mono text-zinc-400 flex-shrink-0">1/{people.length}</span>}
+          </div>
+        );
+      }
       return (
         <div className="flex flex-col items-start gap-1 min-w-0">
           <div className="flex flex-wrap items-center gap-1">
@@ -742,7 +795,9 @@ export default function SellersPage() {
   );
 
   // Конфигурация колонок DataJournal (мемоизирована для стабилизации виртуализатора)
-  const columns: ColumnDef<SellerItem>[] = React.useMemo(
+  // Одна колонка — один параметр в одну строку: магазин, тариф подписки, списания, сотрудники,
+  // подтверждение и статус лида — отдельными колонками со своей сортировкой и фильтром
+  const columns: ColumnDef<SellerRow>[] = React.useMemo(
     () => [
       {
         key: 'seller_name',
@@ -751,36 +806,32 @@ export default function SellersPage() {
         sortable: true,
         filterable: true,
         cardTitle: true,
-        textValue: (row: SellerItem) => row.seller_name || row.store || 'Без имени',
-        renderCell: (row: SellerItem) => (
-          <div className="flex items-center gap-2.5">
-            <div className={`w-7 h-7 rounded-lg flex items-center justify-center font-medium text-xs flex-shrink-0 ${
+        textValue: (row: SellerRow) => row.seller_name || row.store || 'Без имени',
+        renderCell: (row: SellerRow) => (
+          <div className="flex items-center gap-2 min-w-0">
+            <div className={`w-6 h-6 rounded-lg flex items-center justify-center font-medium text-xs flex-shrink-0 ${
               row.is_deleted_from_source
                 ? 'bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400'
                 : 'bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400'
             }`}>
               <Store className="w-3.5 h-3.5" strokeWidth={1.75} />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 truncate">
-                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                  {row.seller_name || 'Не указано'}
-                </span>
-                {row.is_deleted_from_source && (
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex-shrink-0">
-                    Удален в HQ
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                {row.store || 'Без названия'}
-              </div>
-            </div>
+            <span
+              className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate"
+              title={row.seller_name || undefined}
+            >
+              {row.seller_name || 'Не указано'}
+            </span>
+            {row.is_deleted_from_source && (
+              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex-shrink-0">
+                Удален в HQ
+              </span>
+            )}
           </div>
         ),
       },
       {
-        // Статусная колонка: в карточке метка подписки выводится в шапке, в таблице — с тарифом
+        // Статусная колонка: в карточке метка подписки выводится в шапке; тариф — колонка «Тариф подписки»
         key: 'subscription_state',
         label: 'Подписка',
         type: 'status',
@@ -790,45 +841,37 @@ export default function SellersPage() {
         filterable: true,
         groupable: true,
         statusOptions: SUBSCRIPTION_OPTIONS,
-        renderCell: (row: SellerItem) => {
+        renderCell: (row: SellerRow) => {
           const opt = SUBSCRIPTION_OPTIONS.find((o) => o.value === subscriptionStateOf(row)) || SUBSCRIPTION_OPTIONS[2];
           const Icon = opt.icon;
           return (
-            <div className="min-w-0" title={subscriptionHint(row)}>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${opt.colorClass}`}
-              >
-                {Icon && <Icon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />}
-                {opt.label}
-              </span>
-              {row.hq_tariff && (
-                <div className="mt-0.5 text-[10px] text-zinc-500 dark:text-zinc-400 truncate">{row.hq_tariff}</div>
-              )}
-            </div>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${opt.colorClass}`}
+              title={subscriptionHint(row)}
+            >
+              {Icon && <Icon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />}
+              {opt.label}
+            </span>
           );
         },
       },
       {
-        key: 'linked_lead',
-        label: 'Связанный лид',
-        width: 170,
-        minWidth: 140,
-        sortable: false,
-        renderCell: (row: SellerItem) => {
-          if (!row.linked_lead) {
-            return <span className="text-[11px] text-zinc-400">Прямое подключение</span>;
-          }
-          return (
-            <div className="flex flex-col">
-              <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                {row.linked_lead.client_name}
-              </span>
-              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                Лид: {row.linked_lead.status}
-              </span>
-            </div>
-          );
-        },
+        key: 'hq_tariff',
+        label: 'Тариф подписки',
+        width: 150,
+        minWidth: 120,
+        sortable: true,
+        filterable: true,
+        groupable: true,
+        filterType: 'select',
+        renderCell: (row: SellerRow) =>
+          row.hq_tariff ? (
+            <span className="text-xs text-zinc-700 dark:text-zinc-300 truncate" title={row.hq_tariff}>
+              {row.hq_tariff}
+            </span>
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
       },
       {
         key: 'store',
@@ -883,33 +926,47 @@ export default function SellersPage() {
       },
       {
         key: 'hq_topups_total',
-        label: 'Пополнения / Списания HQ',
-        width: 175,
-        minWidth: 150,
+        label: 'Пополнения HQ',
+        type: 'number',
+        width: 140,
+        minWidth: 120,
         sortable: true,
-        filterable: false,
-        textValue: (row: SellerItem) =>
-          row.hq_tx_synced_at ? `+${Number(row.hq_topups_total) || 0} / -${Number(row.hq_charges_total) || 0}` : '',
-        renderCell: (row: SellerItem) => {
+        filterable: true,
+        renderCell: (row: SellerRow) => {
           if (!row.hq_tx_synced_at) {
             return <span className="text-[11px] text-zinc-400 italic">нет данных</span>;
           }
-          const topups = Number(row.hq_topups_total) || 0;
-          const charges = Number(row.hq_charges_total) || 0;
           return (
-            <div
-              className="flex flex-col gap-0.5 font-mono text-[11px] leading-tight"
+            <span
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-600 dark:text-emerald-400"
               title={`Транзакции Sotka HQ на ${formatDateTime(row.hq_tx_synced_at)}`}
             >
-              <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                <ArrowDownToLine className="w-3 h-3" strokeWidth={2} />
-                +{topups.toLocaleString('ru-RU')}
-              </span>
-              <span className="flex items-center gap-1 text-rose-600 dark:text-rose-400">
-                <ArrowUpFromLine className="w-3 h-3" strokeWidth={2} />
-                −{charges.toLocaleString('ru-RU')}
-              </span>
-            </div>
+              <ArrowDownToLine className="w-3 h-3 flex-shrink-0" strokeWidth={2} />
+              +{(Number(row.hq_topups_total) || 0).toLocaleString('ru-RU')}
+            </span>
+          );
+        },
+      },
+      {
+        key: 'hq_charges_total',
+        label: 'Списания HQ',
+        type: 'number',
+        width: 140,
+        minWidth: 120,
+        sortable: true,
+        filterable: true,
+        renderCell: (row: SellerRow) => {
+          if (!row.hq_tx_synced_at) {
+            return <span className="text-[11px] text-zinc-400 italic">нет данных</span>;
+          }
+          return (
+            <span
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-600 dark:text-rose-400"
+              title={`Транзакции Sotka HQ на ${formatDateTime(row.hq_tx_synced_at)}`}
+            >
+              <ArrowUpFromLine className="w-3 h-3 flex-shrink-0" strokeWidth={2} />
+              −{(Number(row.hq_charges_total) || 0).toLocaleString('ru-RU')}
+            </span>
           );
         },
       },
@@ -983,15 +1040,26 @@ export default function SellersPage() {
       },
       {
         key: 'outlets_count',
-        label: 'Точек / Сотр.',
-        width: 120,
-        minWidth: 100,
+        label: 'Точек',
+        type: 'number',
+        width: 100,
+        minWidth: 80,
         sortable: true,
-        filterable: false,
-        renderCell: (row: SellerItem) => (
-          <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono">
-            {row.outlets_count} / {row.employees_count}
-          </span>
+        filterable: true,
+        renderCell: (row: SellerRow) => (
+          <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono">{row.outlets_count}</span>
+        ),
+      },
+      {
+        key: 'employees_count',
+        label: 'Сотрудников',
+        type: 'number',
+        width: 120,
+        minWidth: 90,
+        sortable: true,
+        filterable: true,
+        renderCell: (row: SellerRow) => (
+          <span className="text-xs text-zinc-600 dark:text-zinc-400 font-mono">{row.employees_count}</span>
         ),
       },
       {
@@ -1021,7 +1089,28 @@ export default function SellersPage() {
           ...managers.map((m) => ({ value: m.user_id, label: m.full_name })),
         ],
         // Назначение сотрудников — в меню строки («Подключить…» / «Сотрудники подключения…»); ячейка — только отображение
-        renderCell: (row: SellerItem) => renderCuratorReadOnly(row, 'sm'),
+        renderCell: (row: SellerRow) => renderCuratorReadOnly(row, 'sm', false, true),
+      },
+      {
+        key: 'connection_confirmation',
+        label: 'Подтверждение',
+        width: 190,
+        minWidth: 160,
+        sortable: true,
+        filterable: true,
+        groupable: true,
+        filterType: 'select',
+        filterOptions: CONNECTION_CONFIRMATION_FILTER_OPTIONS,
+        renderCell: (row: SellerRow) =>
+          row.connection_confirmation ? (
+            <ConnectionConfirmationBadge
+              status={row.connection_confirmation}
+              reason={row.connection?.rejection_reason}
+              showConfirmed
+            />
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
       },
       {
         key: 'linked_lead',
@@ -1030,21 +1119,16 @@ export default function SellersPage() {
         minWidth: 145,
         sortable: false,
         filterable: false,
-        renderCell: (row: SellerItem) => {
+        renderCell: (row: SellerRow) => {
           if (row.linked_lead) {
             return (
-              <div className="flex items-center gap-1.5" title={`Лид: ${row.linked_lead.client_name}`}>
+              <div className="flex items-center gap-1.5 min-w-0" title={`Лид: ${row.linked_lead.client_name}`}>
                 <span className="w-5 h-5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                  <UserCheck className="w-3 h-3" />
+                  <UserCheck className="w-3 h-3" strokeWidth={2} />
                 </span>
-                <div className="truncate">
-                  <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate block">
-                    {row.linked_lead.client_name}
-                  </span>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    {row.linked_lead.status}
-                  </span>
-                </div>
+                <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
+                  {row.linked_lead.client_name}
+                </span>
               </div>
             );
           }
@@ -1061,12 +1145,27 @@ export default function SellersPage() {
             );
           }
 
-          return (
-            <span className="text-[11px] text-zinc-400 italic">
-              {row.manager_id ? 'Подключен' : '—'}
-            </span>
-          );
+          return <span className="text-[11px] text-zinc-400">—</span>;
         },
+      },
+      {
+        key: 'linked_lead_status',
+        label: 'Статус лида',
+        width: 150,
+        minWidth: 120,
+        sortable: true,
+        filterable: true,
+        groupable: true,
+        filterType: 'select',
+        filterOptions: LEAD_STATUS_FILTER_OPTIONS,
+        renderCell: (row: SellerRow) =>
+          row.linked_lead_status ? (
+            <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium truncate">
+              {row.linked_lead_status}
+            </span>
+          ) : (
+            <span className="text-[11px] text-zinc-400">—</span>
+          ),
       },
     ],
     [canLinkLead, managers, hasAvailableLeads, renderCuratorReadOnly, canViewAllSellers, isParticipantOfSeller]
@@ -1595,7 +1694,7 @@ export default function SellersPage() {
           </div>
         ) : (
           <DataJournal
-            data={visibleSellers}
+            data={sellerRows}
             columns={columns}
             keyField="seller_phone"
             storageKey="sotka_sellers_journal"

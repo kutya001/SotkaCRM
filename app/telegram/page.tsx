@@ -317,18 +317,34 @@ export default function TelegramPage() {
       },
       {
         key: 'title',
-        label: 'Сообщение',
-        width: 320,
-        minWidth: 200,
+        label: 'Заголовок',
+        width: 240,
+        minWidth: 160,
         sortable: true,
         filterable: true,
         cardTitle: true,
         renderCell: (row) => (
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">{row.title}</div>
-            {row.body && <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{row.body.split('\n')[0]}</div>}
+          <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate" title={row.title}>
+            {row.title}
           </div>
         ),
+      },
+      {
+        // Текст одной строкой (переносы — пробелами), полностью — в окне «Открыть текст»
+        key: 'body',
+        label: 'Текст',
+        width: 320,
+        minWidth: 180,
+        sortable: false,
+        filterable: true,
+        renderCell: (row) =>
+          row.body ? (
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate" title={row.body}>
+              {row.body.replace(/\s+/g, ' ').trim()}
+            </div>
+          ) : (
+            <span className="text-xs text-zinc-400">—</span>
+          ),
       },
       {
         key: 'status',

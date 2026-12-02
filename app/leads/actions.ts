@@ -55,6 +55,8 @@ export interface LeadItem {
   trial_until?: string | null;
   /** Когда вернуться к клиенту — статус «Отложен» (059) */
   postponed_until?: string | null;
+  /** Оператор по номеру (beeline | o | mega, '' — не определен): вычисляется в браузере для колонки и фильтра */
+  operator?: string;
   /** Анкета лида (052): название точки, владелец, адрес, желаемый тариф из справочника plans */
   point_name?: string | null;
   owner_name?: string | null;

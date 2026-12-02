@@ -513,6 +513,76 @@ const openapi = {
         }
       }
     },
+    "/api/v1/settings/operators": {
+      get: {
+        tags: ["Leads"],
+        summary: "Коды мобильных операторов Кыргызстана",
+        description: "Первые 3 цифры номера для Beeline, О! и MEGA: правка администратора (миграция 060) или значения по умолчанию. Любой вошедший сотрудник. can_manage — есть ли право leads.operators.",
+        responses: {
+          200: {
+            description: "Коды операторов",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    operators: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          id: { type: "string", enum: ["beeline", "o", "mega"] },
+                          name: { type: "string", example: "Beeline" },
+                          company: { type: "string", example: "Скай Мобайл" },
+                          prefixes: { type: "array", items: { type: "string", pattern: "^[0-9]{3}$" }, example: ["600", "770"] },
+                          customized: { type: "boolean", description: "Коды изменены администратором" }
+                        }
+                      }
+                    },
+                    defaults: { type: "object", description: "Коды по умолчанию: { beeline: [...], o: [...], mega: [...] }" },
+                    schema_ready: { type: "boolean", description: "false — миграция 060 не применена" },
+                    can_manage: { type: "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      put: {
+        tags: ["Leads"],
+        summary: "Сохранить коды мобильных операторов",
+        description: "Право leads.operators. Коды из 3 цифр, один код — у одного оператора, у каждого хотя бы один (не больше 300). Ответ — как у GET.",
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["operators"],
+                properties: {
+                  operators: {
+                    type: "object",
+                    required: ["beeline", "o", "mega"],
+                    properties: {
+                      beeline: { type: "array", items: { type: "string", pattern: "^[0-9]{3}$" } },
+                      o: { type: "array", items: { type: "string", pattern: "^[0-9]{3}$" } },
+                      mega: { type: "array", items: { type: "string", pattern: "^[0-9]{3}$" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          200: { description: "Коды сохранены" },
+          403: { description: "Нет права leads.operators" },
+          422: { description: "Ошибка в кодах (повтор между операторами, не 3 цифры, пустой список)" },
+          503: { description: "Миграция 060 не применена" }
+        }
+      }
+    },
     "/api/v1/leads/plans": {
       get: {
         tags: ["Leads"],

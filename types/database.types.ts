@@ -951,6 +951,28 @@ export type Database = {
         Relationships: []
       }
       /** Комментарии к лидам с историей (миграция 048) */
+      mobile_operator_prefixes: {
+        Row: {
+          /** beeline | o | mega (060) */
+          operator_id: string
+          prefixes: string[]
+          updated_by: string | null
+          updated_at: string
+        }
+        Insert: {
+          operator_id: string
+          prefixes?: string[]
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Update: {
+          operator_id?: string
+          prefixes?: string[]
+          updated_by?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       lead_events: {
         Row: {
           event_id: string

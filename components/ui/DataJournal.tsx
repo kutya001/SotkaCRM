@@ -40,6 +40,7 @@ import {
   BarChart3,
   MoreHorizontal,
   RefreshCw,
+  Rows4,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { createPortal } from 'react-dom';
@@ -49,6 +50,7 @@ import { formatPhoneDisplay, telHref, waHref } from '@/lib/utils/phone';
 import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { KanbanBoard, type KanbanConfig } from '@/components/ui/KanbanBoard';
+import { mergeColumnOrder } from '@/lib/utils/column-order';
 
 function UrlSearchParamsSync({ onQuery }: { onQuery: (q: string) => void }) {
   const searchParams = useSearchParams();
@@ -230,6 +232,9 @@ export interface DataJournalProps<T extends Record<string, any>> {
 }
 
 type JournalViewMode = 'table' | 'cards' | 'kanban';
+
+/** Компактные строки таблиц — общая настройка всех модулей */
+const COMPACT_ROWS_STORAGE_KEY = 'datajournal_compact_rows';
 
 const VIEW_MODE_META: Record<JournalViewMode, { label: string; icon: React.ElementType }> = {
   table: { label: 'Табличный вид', icon: Table2 },
@@ -1690,6 +1695,22 @@ export function DataJournal<T extends Record<string, any>>({
   const viewModes: JournalViewMode[] = kanban ? ['table', 'cards', 'kanban'] : ['table', 'cards'];
   const [viewMode, setViewMode] = React.useState<JournalViewMode>('table');
   const [isClient, setIsClient] = React.useState(false);
+  // Компактные строки таблицы: одна настройка для всех таблиц (localStorage), класс dj-compact — app/globals.css
+  const [compactRows, setCompactRows] = React.useState(false);
+  React.useEffect(() => {
+    try {
+      setCompactRows(localStorage.getItem(COMPACT_ROWS_STORAGE_KEY) === '1');
+    } catch {}
+  }, []);
+  const toggleCompactRows = () => {
+    setCompactRows((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(COMPACT_ROWS_STORAGE_KEY, next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  };
   const hasKanban = Boolean(kanban);
 
   React.useEffect(() => {
@@ -1750,10 +1771,8 @@ export function DataJournal<T extends Record<string, any>>({
       if (savedOrder) {
         const parsedOrder = JSON.parse(savedOrder) as string[];
         if (Array.isArray(parsedOrder)) {
-          // Сохраненный порядок применяется к известным колонкам, новые колонки добавляются в конец
-          const known = parsedOrder.filter((key) => initialColumns.some((c) => c.key === key));
-          const missing = initialColumns.map((c) => c.key).filter((key) => !known.includes(key));
-          setColumnsOrder([...known, ...missing]);
+          // Сохраненный порядок применяется к известным колонкам, новая колонка встает рядом со своей соседкой
+          setColumnsOrder(mergeColumnOrder(parsedOrder, initialColumns.map((c) => c.key)));
         }
       }
 
@@ -2263,7 +2282,7 @@ export function DataJournal<T extends Record<string, any>>({
   const rowVirtualizer = useVirtualizer({
     count: paginatedData.length,
     getScrollElement: () => tableContainerRef.current,
-    estimateSize: () => 57,
+    estimateSize: () => (compactRows ? 33 : 57),
     overscan: 8,
     getItemKey: (index) => String(paginatedData[index]?.[keyField] ?? index),
   });
@@ -3049,6 +3068,25 @@ export function DataJournal<T extends Record<string, any>>({
             );
           })()}
 
+          {/* Компактные строки — только для таблицы */}
+          {viewMode === 'table' && (
+            <button
+              type="button"
+              onClick={toggleCompactRows}
+              aria-pressed={compactRows}
+              data-tour="journal-density"
+              className={`h-9 md:h-11 w-9 md:w-11 rounded-xl border flex items-center justify-center transition-all island-interactive flex-shrink-0 ${
+                compactRows
+                  ? 'bg-blue-500/15 border-blue-500/40 text-blue-600 dark:text-blue-400'
+                  : 'bg-white/60 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
+              }`}
+              title={compactRows ? 'Компактные строки включены — вернуть обычные' : 'Компактные строки: больше записей на экране'}
+              aria-label="Компактные строки"
+            >
+              <Rows4 className="w-4 h-4" strokeWidth={1.75} />
+            </button>
+          )}
+
           {/* Переключатель вида на компьютере (Таблица / Карточки / Канбан) */}
           <div data-tour="journal-view" className="hidden md:flex items-center bg-zinc-200/60 dark:bg-zinc-800/60 p-1 rounded-xl border border-zinc-200/40 dark:border-zinc-700/40 h-11 flex-shrink-0">
             {viewModes.map((mode) => {
@@ -3182,7 +3220,7 @@ export function DataJournal<T extends Record<string, any>>({
             className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-280px)] min-h-[320px] flex-1"
           >
             {/* border-separate: границы ячеек остаются на месте у закрепленных шапки и первой колонки */}
-            <table className="w-full min-w-full text-left border-separate border-spacing-0">
+            <table className={`w-full min-w-full text-left border-separate border-spacing-0 ${compactRows ? 'dj-compact' : ''}`}>
               {/* Sticky-шапка */}
               <thead className="sticky top-0 z-30">
                 <tr className={TABLE_HEAD_GRID}>

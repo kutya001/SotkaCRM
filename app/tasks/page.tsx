@@ -324,13 +324,30 @@ export default function TasksPage() {
         filterable: true,
         cardTitle: true,
         renderCell: (row) => (
-          <div className="min-w-0">
-            <div className={`text-xs font-semibold truncate ${row.status === 'Выполнен' || row.status === 'Отмена' ? 'text-zinc-400 line-through' : 'text-zinc-900 dark:text-zinc-100'}`}>
-              {row.title}
-            </div>
-            {row.description && <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{row.description.split('\n')[0]}</div>}
+          <div
+            className={`text-xs font-semibold truncate ${row.status === 'Выполнен' || row.status === 'Отмена' ? 'text-zinc-400 line-through' : 'text-zinc-900 dark:text-zinc-100'}`}
+            title={row.title}
+          >
+            {row.title}
           </div>
         ),
+      },
+      {
+        // Описание одной строкой (переносы — пробелами), полный текст — в подсказке и карточке задачи
+        key: 'description',
+        label: 'Описание',
+        width: 280,
+        minWidth: 160,
+        sortable: false,
+        filterable: true,
+        renderCell: (row) =>
+          row.description ? (
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate" title={row.description}>
+              {row.description.replace(/\s+/g, ' ').trim()}
+            </div>
+          ) : (
+            <span className="text-xs text-zinc-400">—</span>
+          ),
       },
       {
         key: 'status',

@@ -7,6 +7,8 @@ import type { LeadPlanOption } from '@/lib/leads/profile';
 import type { LeadStatusMatrix } from '@/lib/leads/matrix';
 import type { SalesCatalog } from '@/lib/sales/catalog';
 import type { LeadEventDto } from '@/lib/leads/history';
+import type { OperatorPrefixLists } from '@/lib/utils/phone';
+import type { OperatorPrefixesDto } from '@/lib/services/operator-prefixes';
 
 /** Журнал изменений лида */
 export interface LeadHistoryDto {
@@ -299,6 +301,23 @@ export const api = {
     get: (key: string) => memoryCache.get(key),
     get size() {
       return memoryCache.size;
+    },
+  },
+
+  // Настройки: коды мобильных операторов (060)
+  settings: {
+    operators: (options?: { bypassCache?: boolean }) =>
+      request<OperatorPrefixesDto & { can_manage: boolean }>('/api/v1/settings/operators', {
+        method: 'GET',
+        bypassCache: options?.bypassCache,
+      }),
+    saveOperators: async (operators: OperatorPrefixLists) => {
+      const res = await request<OperatorPrefixesDto & { can_manage: boolean }>('/api/v1/settings/operators', {
+        method: 'PUT',
+        body: JSON.stringify({ operators }),
+      });
+      invalidateNamespaces('settings');
+      return res;
     },
   },
 

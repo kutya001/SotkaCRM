@@ -31,7 +31,9 @@ import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatus
 import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '@/lib/leads/client-name';
 import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
-import { formatPhoneDisplay } from '@/lib/utils/phone';
+import { KG_OPERATORS, KG_OPERATOR_IDS, detectMobileOperator, formatPhoneDisplay, type MobileOperatorId } from '@/lib/utils/phone';
+import { useOperatorPrefixes } from '@/components/phone/OperatorPrefixesProvider';
+import { OperatorPrefixesModal } from '@/components/phone/OperatorPrefixesModal';
 import { type LeadPlanOption, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
 import {
   LEAD_STATUSES,
@@ -108,6 +110,7 @@ import {
   MapPin,
   Hourglass,
   PauseCircle,
+  RadioTower,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/components/auth/AuthProvider';
@@ -157,6 +160,7 @@ function LeadsContent() {
   const canLinkSeller = user.can('leads.link_seller');
   const canUnlinkSeller = user.can('leads.unlink_seller');
   const canOpenScripts = user.can('leads.scripts');
+  const canManageOperators = user.can('leads.operators');
   const canEditFullLead = user.can('leads.edit');
   // Имя клиента и анкета — полное редактирование или «Уточнять данные клиента»; номер — только «leads.edit_phone»
   const canEditDetails = canEditFullLead || user.can('leads.edit_details');
@@ -193,6 +197,9 @@ function LeadsContent() {
 
   // Состояние шторки скриптов продаж
   const [isScriptsOpen, setIsScriptsOpen] = React.useState(false);
+  // Окно «Коды операторов»
+  const [isOperatorsOpen, setIsOperatorsOpen] = React.useState(false);
+  const closeOperators = React.useCallback(() => setIsOperatorsOpen(false), []);
   // Окно WhatsApp с выбором скрипта (без права «Скрипты продаж» — прямая ссылка wa.me)
   const [waTarget, setWaTarget] = React.useState<WhatsAppTarget | null>(null);
   const openWhatsApp = React.useCallback((lead: LeadItem) => {
@@ -477,36 +484,62 @@ function LeadsContent() {
       },
       {
         key: 'client_name',
-        label: 'Клиент / Торговая точка',
-        width: 200,
-        minWidth: 150,
+        label: 'Клиент',
+        width: 180,
+        minWidth: 130,
         sortable: true,
         filterable: true,
         cardTitle: true,
         renderCell: (row) => (
-          <div className="space-y-0.5 min-w-0">
-            <p
-              className={cn(
-                'font-semibold truncate',
-                isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-900 dark:text-zinc-100'
-              )}
-            >
-              {row.client_name || UNNAMED_CLIENT}
-            </p>
-            {row.point_name && (
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 truncate">
-                <Store className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={1.75} />
-                <span className="truncate">{row.point_name}</span>
-              </p>
+          <span
+            className={cn(
+              'block font-semibold truncate',
+              isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-900 dark:text-zinc-100'
             )}
-            {row.instagram && (
-              <p className="text-[11px] text-zinc-400 flex items-center gap-1 truncate">
-                <Instagram className="w-3 h-3 text-pink-500 flex-shrink-0" strokeWidth={1.75} />
-                <span>{row.instagram}</span>
-              </p>
-            )}
-          </div>
+            title={row.client_name || UNNAMED_CLIENT}
+          >
+            {row.client_name || UNNAMED_CLIENT}
+          </span>
         ),
+      },
+      // Каждый параметр — своей колонкой: точка и Instagram отдельно от имени (фильтр и сортировка по каждому)
+      ...(profileSchemaReady
+        ? ([
+            {
+              key: 'point_name',
+              label: 'Торговая точка',
+              width: 180,
+              minWidth: 130,
+              sortable: true,
+              filterable: true,
+              renderCell: (row) =>
+                row.point_name ? (
+                  <span className="flex items-center gap-1 min-w-0" title={row.point_name}>
+                    <Store className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={1.75} />
+                    <span className="truncate">{row.point_name}</span>
+                  </span>
+                ) : (
+                  <span className="text-zinc-400">—</span>
+                ),
+            },
+          ] as ColumnDef<LeadItem>[])
+        : []),
+      {
+        key: 'instagram',
+        label: 'Instagram',
+        width: 160,
+        minWidth: 120,
+        sortable: true,
+        filterable: true,
+        renderCell: (row) =>
+          row.instagram ? (
+            <span className="flex items-center gap-1 min-w-0" title={row.instagram}>
+              <Instagram className="w-3 h-3 text-pink-500 flex-shrink-0" strokeWidth={1.75} />
+              <span className="truncate">{row.instagram}</span>
+            </span>
+          ) : (
+            <span className="text-zinc-400">—</span>
+          ),
       },
       {
         key: 'phone',
@@ -522,7 +555,6 @@ function LeadsContent() {
           return (
             <span className="inline-flex items-center gap-1.5 min-w-0">
               <span className="tabular-nums text-zinc-800 dark:text-zinc-200 truncate">{formatPhoneDisplay(row.phone, row.country_code)}</span>
-              <OperatorBadge phone={row.phone} countryCode={row.country_code} />
               {others > 0 && (
                 <span
                   className="flex-shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
@@ -534,6 +566,24 @@ function LeadsContent() {
             </span>
           );
         },
+      },
+      {
+        key: 'operator',
+        label: 'Оператор',
+        width: 120,
+        minWidth: 100,
+        sortable: true,
+        filterable: true,
+        groupable: true,
+        filterType: 'select',
+        // Оператор по первым 3 цифрам номера; коды правит администратор («Коды операторов»)
+        filterOptions: [
+          ...KG_OPERATOR_IDS.map((id) => ({ value: id, label: KG_OPERATORS[id].name })),
+          { value: '', label: 'Не определен' },
+        ],
+        textValue: (row) => (row.operator ? KG_OPERATORS[row.operator as MobileOperatorId]?.name || '' : ''),
+        renderCell: (row) =>
+          row.operator ? <OperatorBadge phone={row.phone} countryCode={row.country_code} /> : <span className="text-zinc-400">—</span>,
       },
       {
         key: 'status',
@@ -549,8 +599,8 @@ function LeadsContent() {
       {
         key: 'next_step',
         label: 'Следующий шаг',
-        width: 210,
-        minWidth: 170,
+        width: 260,
+        minWidth: 200,
         sortable: false,
         renderCell: (row) => (
           <LeadNextStep
@@ -559,6 +609,7 @@ function LeadsContent() {
             next_contact_at={row.next_contact_at}
             postponed_until={row.postponed_until}
             trial_until={row.trial_until}
+            singleLine
           />
         ),
       },
@@ -648,10 +699,11 @@ function LeadsContent() {
               renderCell: (row) => {
                 const plan = row.preferred_plan_id ? planById.get(row.preferred_plan_id) : null;
                 if (!row.preferred_plan_id) return <span className="text-zinc-400">—</span>;
+                // Одна строка: тариф и его цена
                 return (
-                  <span className="inline-flex flex-col min-w-0">
-                    <span className="font-medium text-zinc-800 dark:text-zinc-200 truncate">{plan?.plan_name || row.preferred_plan_id}</span>
-                    {plan && <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums truncate">{planPriceLabel(plan)}</span>}
+                  <span className="block truncate" title={plan ? `${plan.plan_name} · ${planPriceLabel(plan)}` : row.preferred_plan_id}>
+                    <span className="font-medium text-zinc-800 dark:text-zinc-200">{plan?.plan_name || row.preferred_plan_id}</span>
+                    {plan && <span className="text-zinc-500 dark:text-zinc-400 tabular-nums"> · {planPriceLabel(plan)}</span>}
                   </span>
                 );
               },
@@ -1570,8 +1622,16 @@ function LeadsContent() {
   }, [consultants, leads, leadActor, canLinkSeller, changeLeadStatus, showToast, duplicateCount, statusAvailable, nameOf]);
 
   // Фильтрация лидов по статусу и консультанту
+  // Оператор по номеру — для колонки и фильтра «Оператор»; пересчет после загрузки или правки кодов
+  const { version: operatorsVersion } = useOperatorPrefixes();
+  const leadRows = React.useMemo(
+    () => leads.map((lead) => ({ ...lead, operator: detectMobileOperator(lead.phone, lead.country_code)?.id ?? '' })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- operatorsVersion: коды операторов сменились
+    [leads, operatorsVersion]
+  );
+
   const filteredLeads = React.useMemo(() => {
-    return leads.filter((lead) => {
+    return leadRows.filter((lead) => {
       if (filterStatus === 'today') {
         if (!isDueToday(lead)) return false;
       } else if (filterStatus !== 'all' && lead.status !== filterStatus) return false;
@@ -1581,7 +1641,7 @@ function LeadsContent() {
       }
       return true;
     });
-  }, [leads, filterStatus, filterConsultant]);
+  }, [leadRows, filterStatus, filterConsultant]);
 
   // Контекстные действия тулбара реестра Лидов (ЯРУС 3)
   const leadActions = (
@@ -1599,6 +1659,19 @@ function LeadsContent() {
         <BookOpen className="w-4 h-4 text-purple-500 flex-shrink-0" strokeWidth={1.75} />
         <span className="hidden md:inline">Скрипты продаж</span>
       </button>
+      )}
+      {/* Коды мобильных операторов — по ним метка и фильтр «Оператор» (право leads.operators) */}
+      {canManageOperators && (
+        <button
+          type="button"
+          onClick={() => setIsOperatorsOpen(true)}
+          data-tour="leads-operators"
+          className="h-9 md:h-11 w-9 md:w-11 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 flex items-center justify-center transition-all active:scale-95 shadow-sm border border-zinc-200/50 dark:border-zinc-700/50 island-interactive flex-shrink-0"
+          title="Коды операторов"
+          aria-label="Коды операторов"
+        >
+          <RadioTower className="w-4 h-4 text-sky-500" strokeWidth={1.75} />
+        </button>
       )}
     </div>
   );
@@ -1669,6 +1742,7 @@ function LeadsContent() {
     modalState.isOpen ||
     mappingModal.isOpen ||
     isScriptsOpen ||
+    isOperatorsOpen ||
     waTarget !== null ||
     commentsTarget !== null ||
     cancelDialog.isOpen ||
@@ -1913,6 +1987,8 @@ function LeadsContent() {
         )}
 
         {/* 5. Шторка базы знаний скриптов продаж */}
+        {canManageOperators && <OperatorPrefixesModal open={isOperatorsOpen} onClose={closeOperators} />}
+
         {isScriptsOpen && (
           <SalesScriptsSheet
             isOpen={isScriptsOpen}

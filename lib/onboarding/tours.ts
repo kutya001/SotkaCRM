@@ -132,7 +132,7 @@ export const TOURS: TourDef[] = [
     route: '/leads',
     title: 'Лиды',
     permission: 'leads.menu',
-    version: 9,
+    version: 10,
     steps: [
       {
         id: 'intro',
@@ -161,11 +161,24 @@ export const TOURS: TourDef[] = [
         bodyMobile: 'Кнопка переключает вид: таблица, карточки, канбан. В канбане карточку переносят, удерживая ее.',
       },
       {
+        id: 'density',
+        target: 'journal-density',
+        title: 'Компактные строки',
+        body: 'Делает строки таблицы ниже — на экране помещается вдвое больше лидов. Настройка общая для всех таблиц.',
+      },
+      {
         id: 'scripts',
         target: 'leads-scripts',
         title: 'Скрипты продаж',
         body: 'Готовые сообщения в порядке диалога и шпаргалка по тарифам. Нажатие на карточку скрипта копирует текст.',
         permission: 'leads.scripts',
+      },
+      {
+        id: 'operators',
+        target: 'leads-operators',
+        title: 'Коды операторов',
+        body: 'Какие первые 3 цифры номера относятся к Beeline, О! и MEGA. По ним ставится метка оператора и работает фильтр колонки «Оператор».',
+        permission: 'leads.operators',
       },
       {
         id: 'whatsapp',

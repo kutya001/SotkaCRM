@@ -14,7 +14,15 @@ import {
   waHref,
   detectMobileOperator,
   KG_OPERATORS,
+  KG_OPERATOR_IDS,
+  DEFAULT_KG_OPERATOR_PREFIXES,
+  formatPrefixList,
+  getOperatorPrefixes,
+  parsePrefixList,
+  setOperatorPrefixes,
+  validateOperatorPrefixes,
 } from '../lib/utils/phone.ts';
+import { readFileSync } from 'node:fs';
 import { formatDate, formatDateTime, formatDateOnly, formatMonth } from '../lib/utils/format.ts';
 
 // --- Нормализация национального номера ---------------------------------------------------
@@ -113,6 +121,43 @@ assert.equal(op('9001234567', '7'), null);
 assert.equal(op('+7 900 123 45 67'), null);
 assert.equal(op(''), null);
 assert.equal(KG_OPERATORS.mega.company, 'Альфа Телеком');
+
+// --- Коды операторов, которые правит администратор (060) ------------------------------------
+assert.deepEqual(parsePrefixList('770-779, 220–228 600; 996'), {
+  prefixes: ['220', '221', '222', '223', '224', '225', '226', '227', '228', '600', '770', '771', '772', '773', '774', '775', '776', '777', '778', '779', '996'],
+  invalid: [],
+});
+assert.deepEqual(parsePrefixList('700, 70, abc, 779-770, 100-300').invalid, ['70', 'abc', '779-770', '100-300'], 'плохие коды и диапазоны');
+assert.deepEqual(parsePrefixList('').prefixes, []);
+assert.equal(formatPrefixList(DEFAULT_KG_OPERATOR_PREFIXES.beeline), '220–228, 600, 770–779, 996');
+assert.equal(formatPrefixList(['501', '500', '507']), '500, 501, 507', 'два подряд — через запятую');
+assert.deepEqual(parsePrefixList(formatPrefixList(DEFAULT_KG_OPERATOR_PREFIXES.mega)).prefixes, [...DEFAULT_KG_OPERATOR_PREFIXES.mega].sort());
+{
+  const ok = validateOperatorPrefixes({ beeline: ['770'], o: ['700', '700', '500'], mega: ['550'] });
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.lists.o, ['500', '700'], 'без повторов, по возрастанию');
+  assert.match(validateOperatorPrefixes({ beeline: ['770'], o: ['770'], mega: ['550'] }).message, /770.*Beeline.*О!/, 'один код у двух операторов');
+  assert.match(validateOperatorPrefixes({ beeline: ['77'], o: ['700'], mega: ['550'] }).message, /не код из 3 цифр/);
+  assert.match(validateOperatorPrefixes({ beeline: [], o: ['700'], mega: ['550'] }).message, /хотя бы один код/);
+  assert.match(validateOperatorPrefixes({ beeline: ['770'], o: ['700'] }).message, /Нет списка кодов для MEGA/);
+}
+// Правка кодов меняет определение оператора; null — обратно к кодам по умолчанию
+setOperatorPrefixes({ ...DEFAULT_KG_OPERATOR_PREFIXES, mega: [...DEFAULT_KG_OPERATOR_PREFIXES.mega, '506'] });
+assert.equal(op('506123456', '996'), 'mega', 'новый код MEGA');
+assert.deepEqual(getOperatorPrefixes().mega.includes('506'), true);
+setOperatorPrefixes({ o: ['506'] });
+assert.equal(op('506123456', '996'), 'o', 'у оператора без своего списка — коды по умолчанию, у О! — свой');
+assert.equal(op('700123456', '996'), null, '700 убран из О!');
+assert.equal(op('550123456', '996'), 'mega');
+setOperatorPrefixes(null);
+assert.equal(op('700123456', '996'), 'o');
+assert.equal(op('506123456', '996'), null);
+assert.deepEqual(KG_OPERATOR_IDS, ['beeline', 'o', 'mega']);
+const opMigration = readFileSync(new URL('../supabase/migrations/060_mobile_operator_prefixes.sql', import.meta.url), 'utf8');
+for (const t of ['mobile_operator_prefixes', "operator_id IN ('beeline', 'o', 'mega')", 'ENABLE ROW LEVEL SECURITY', "NOTIFY pgrst"]) {
+  assert.ok(opMigration.includes(t), `060: нет ${t}`);
+}
+assert.ok(!/\bDROP\b|\bDELETE\b/.test(opMigration), '060 без DROP/DELETE');
 
 // --- Даты: «ДД.ММ.ГГГГ - чч:мм:сс», DATE без сдвига, «ММ.ГГГГ» ---------------------------
 assert.equal(formatDateTime('2026-03-05T18:04:09Z'), '06.03.2026 - 00:04:09', 'UTC → Бишкек (+6)');

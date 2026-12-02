@@ -7,11 +7,11 @@ import { TopHeader } from '@/components/layout/TopHeader';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { MobileBottomBar } from '@/components/layout/MobileBottomBar';
 import { FAB } from '@/components/layout/FAB';
+import { OperatorPrefixesProvider } from '@/components/phone/OperatorPrefixesProvider';
 import { useToast } from '@/components/ui/Toast';
 import { useUser } from '@/components/auth/AuthProvider';
 import { EmployeeNamesProvider } from '@/components/employees/EmployeeNamesProvider';
 import { GuideProvider } from '@/components/onboarding/GuideProvider';
-import { Plus } from 'lucide-react';
 
 /**
  * Постоянная оболочка приложения: сайдбар, шапки, область контента, FAB и нижняя панель
@@ -140,6 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AppShellContext.Provider value={contextValue}>
       <EmployeeNamesProvider>
+      <OperatorPrefixesProvider>
       <GuideProvider>
       <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-white dark:selection:text-zinc-900">
         {/* ДЕСКТОПНЫЙ СЛОЙ (экран >= 1024px) */}
@@ -179,29 +180,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="app-content mx-auto w-full px-0 sm:px-2 lg:px-4">{children}</div>
         </main>
 
-        {/* Мобильная кнопка FAB под большой палец правой руки */}
+        {/* Мобильная кнопка FAB под большой палец правой руки (только экраны < 1024px) */}
         {canCreate && (onCreateClick || pathname === '/leads') && !hideFab && (
           <FAB onClick={handleFabClick} label={createTooltip} />
         )}
 
-        {/* Десктопная кнопка добавления в правом нижнем углу */}
-        {canCreate && onCreateClick && !hideFab && (
-          <button
-            type="button"
-            onClick={onCreateClick}
-            data-tour="create"
-            className="hidden lg:flex fixed bottom-8 right-8 z-40 w-12 h-12 rounded-2xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 shadow-xl items-center justify-center hover:scale-105 active:scale-95 transition-all duration-150 border border-white/20 dark:border-zinc-800/40 cursor-pointer island-interactive group"
-            title={createTooltip}
-            aria-label={createTooltip}
-          >
-            <Plus className="w-5 h-5" strokeWidth={2.5} />
-            <span className="sr-only">{createTooltip}</span>
-          </button>
-        )}
+        {/* На ПК отдельной угловой кнопки нет: «+» — в панели таблицы модуля (DataJournal) */}
 
         <MobileBottomBar userRole={role} />
       </div>
       </GuideProvider>
+      </OperatorPrefixesProvider>
       </EmployeeNamesProvider>
     </AppShellContext.Provider>
   );

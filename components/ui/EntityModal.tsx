@@ -14,6 +14,7 @@ import {
   RotateCcw,
   Trash2,
   FileText,
+  ChevronDown,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
 import { PIPELINE_STATUS_OPTIONS, type StatusOption } from './DataJournal';
@@ -27,6 +28,83 @@ import { cn } from '@/lib/utils/cn';
 import { OperatorBadge } from './OperatorBadge';
 
 export type EntityModalMode = 'view' | 'edit' | 'create';
+
+export type EntityQuickTone = 'blue' | 'emerald' | 'purple' | 'sky' | 'orange' | 'amber' | 'zinc';
+
+const QUICK_TONE_CLASS: Record<EntityQuickTone, string> = {
+  blue: 'bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400',
+  emerald: 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400',
+  purple: 'bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400',
+  sky: 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300',
+  orange: 'bg-orange-500/10 hover:bg-orange-500/20 text-orange-700 dark:text-orange-300',
+  amber: 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300',
+  zinc: 'bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200',
+};
+
+export interface EntityQuickButtonProps {
+  icon: React.ElementType;
+  label: React.ReactNode;
+  /** Полная подпись во всплывающей подсказке (на телефоне подпись короткая) */
+  title?: string;
+  tone?: EntityQuickTone;
+  /** Готовые классы цвета вместо tone (например, цвет текущего статуса) */
+  toneClassName?: string;
+  onClick?: () => void;
+  href?: string;
+  target?: string;
+  disabled?: boolean;
+  /** Значок справа от подписи (например, стрелка раскрытия) */
+  trailing?: React.ReactNode;
+  'aria-expanded'?: boolean;
+  'data-tour'?: string;
+}
+
+/**
+ * Кнопка быстрого действия карточки: на телефоне — плитка (значок над короткой подписью, ровная сетка),
+ * на компьютере — компактная кнопка в строку. Используется в шапке EntityModal и страницами (headerActions).
+ */
+export function EntityQuickButton({
+  icon: Icon,
+  label,
+  title,
+  tone = 'zinc',
+  toneClassName,
+  onClick,
+  href,
+  target,
+  disabled,
+  trailing,
+  ...rest
+}: EntityQuickButtonProps) {
+  const className = cn(
+    'min-w-0 rounded-xl font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+    'flex flex-col items-center justify-center gap-1 h-14 px-0.5 text-[11px] leading-tight tracking-tight text-center',
+    'sm:flex-row sm:h-8 sm:px-3 sm:gap-1.5 sm:text-xs',
+    toneClassName || QUICK_TONE_CLASS[tone]
+  );
+  const content = (
+    <>
+      <Icon className="w-4 h-4 sm:w-3.5 sm:h-3.5 flex-shrink-0" strokeWidth={1.75} />
+      <span className="flex items-center gap-0.5 min-w-0 max-w-full">
+        <span className="truncate">{label}</span>
+        {trailing}
+      </span>
+    </>
+  );
+  const labelText = title || (typeof label === 'string' ? label : undefined);
+  if (href) {
+    return (
+      <a href={href} target={target} rel={target ? 'noreferrer' : undefined} className={className} title={labelText} {...rest}>
+        {content}
+      </a>
+    );
+  }
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className={className} title={labelText} {...rest}>
+      {content}
+    </button>
+  );
+}
 
 export type EntityFieldType =
   | 'text'
@@ -96,8 +174,10 @@ export interface EntityModalProps<T extends Record<string, any>> {
   onLinkSeller?: (data: T) => void;
   /** Кнопка WhatsApp вызывает обработчик (например, выбор скрипта) вместо прямой ссылки wa.me */
   onWhatsApp?: (data: T) => void;
-  /** Дополнительные быстрые действия в панели под шапкой (режим просмотра), например «Комментарий» */
+  /** Дополнительные быстрые действия в первой строке (рядом со «Звонок», «WhatsApp»), лучше — EntityQuickButton */
   headerActions?: (data: T) => React.ReactNode;
+  /** Вторая строка действий рядом с кнопкой статуса (например, «Комментарий», «Уточнить данные») */
+  secondaryActions?: (data: T) => React.ReactNode;
   /** Значения формы изменились (например, для проверки дубликата номера) */
   onFormChange?: (data: Record<string, any>, mode: EntityModalMode) => void;
   /** Поля с предупреждением: янтарная рамка, сохранение не блокируется */
@@ -164,6 +244,7 @@ export function EntityModal<T extends Record<string, any>>({
   onLinkSeller,
   onWhatsApp,
   headerActions,
+  secondaryActions,
   onFormChange,
   fieldWarnings,
   renderFieldExtra,
@@ -182,6 +263,11 @@ export function EntityModal<T extends Record<string, any>>({
   const [formData, setFormData] = React.useState<Record<string, any>>({});
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [copiedFieldName, setCopiedFieldName] = React.useState<string | null>(null);
+  // Список статусов раскрывается кнопкой «Статус» (вместо длинной ленты статусов)
+  const [statusPickerOpen, setStatusPickerOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!isOpen) setStatusPickerOpen(false);
+  }, [isOpen, data]);
 
   // Синхронизация режима и данных при открытии
   React.useEffect(() => {
@@ -238,6 +324,7 @@ export function EntityModal<T extends Record<string, any>>({
   // Быстрая смена статуса из панели действий
   const handleQuickStatusChange = async (newStatus: string) => {
     if (!onStatusChange) return;
+    setStatusPickerOpen(false);
     setIsSubmitting(true);
     try {
       const result = await onStatusChange(newStatus);
@@ -314,67 +401,94 @@ export function EntityModal<T extends Record<string, any>>({
 
   const showCustomTab = Boolean(activeTab && activeTab !== 'main' && renderTabContent && mode === 'view');
 
-  // Панель быстрых действий и вкладки (под шапкой в режиме просмотра)
+  // Панель быстрых действий и вкладки (под шапкой в режиме просмотра). На телефоне — плитки ровной сеткой:
+  // первая строка — связь (звонок, WhatsApp, привязка, страница), вторая — статус и рабочие действия
+  const currentStatusOpt = statusOptions.find((o) => o.value === currentStatus);
+  const secondary = mode === 'view' && data ? secondaryActions?.(data) : null;
+  const showStatusRow = Boolean(currentStatusOpt || canQuickChangeStatus || secondary);
   const headerExtra =
     mode === 'view' && data ? (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            {hasPhone && (
-              <>
-                <ButtonLink href={telHref(currentPhone, currentPhoneCountry)} variant="ghost" size="sm" className="bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400" leftIcon={<Phone className="w-3.5 h-3.5" strokeWidth={1.75} />} title="Позвонить">
-                  Звонок
-                </ButtonLink>
-                {onWhatsApp ? (
-                  <Button variant="ghost" size="sm" className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400" leftIcon={<MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />} title="WhatsApp" onClick={() => onWhatsApp(data)}>
-                    WhatsApp
-                  </Button>
-                ) : (
-                  <ButtonLink href={waHref(currentPhone, currentPhoneCountry)} target="_blank" variant="ghost" size="sm" className="bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400" leftIcon={<MessageCircle className="w-3.5 h-3.5" strokeWidth={1.75} />} title="WhatsApp">
-                    WhatsApp
-                  </ButtonLink>
-                )}
-              </>
-            )}
-            {onLinkSeller && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400"
-                onClick={() => onLinkSeller(data)}
-                leftIcon={<Link2 className="w-3.5 h-3.5" strokeWidth={1.75} />}
-              >
-                Привязать
-              </Button>
-            )}
-            {headerActions?.(data)}
-          </div>
-
-          {canQuickChangeStatus && (
-            <div className="flex items-center gap-1 overflow-x-auto py-0.5 max-w-full">
-              {quickStatusOptions.map((opt) => {
-                const isActive = currentStatus === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => handleQuickStatusChange(opt.value)}
-                    disabled={isSubmitting || isActive}
-                    className={cn(
-                      'h-7 px-2.5 rounded-full text-[11px] font-semibold border transition-all flex items-center gap-1.5 whitespace-nowrap cursor-pointer disabled:cursor-default',
-                      isActive
-                        ? `${opt.colorClass} ring-2 ring-zinc-400/40 font-bold`
-                        : 'bg-white/50 dark:bg-zinc-900/50 text-zinc-500 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-200/60 dark:hover:bg-zinc-800'
-                    )}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${opt.dotColor || 'bg-current'}`} />
-                    <span>{opt.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+      <div className="space-y-2">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))] gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+          {hasPhone && (
+            <>
+              <EntityQuickButton icon={Phone} label="Звонок" title="Позвонить" tone="blue" href={telHref(currentPhone, currentPhoneCountry)} />
+              {onWhatsApp ? (
+                <EntityQuickButton icon={MessageCircle} label="WhatsApp" tone="emerald" onClick={() => onWhatsApp(data)} />
+              ) : (
+                <EntityQuickButton icon={MessageCircle} label="WhatsApp" tone="emerald" href={waHref(currentPhone, currentPhoneCountry)} target="_blank" />
+              )}
+            </>
           )}
+          {onLinkSeller && (
+            <EntityQuickButton icon={Link2} label="Привязать" title="Привязать к продавцу платформы" tone="purple" onClick={() => onLinkSeller(data)} />
+          )}
+          {headerActions?.(data)}
         </div>
+
+        {showStatusRow && (
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(4.25rem,1fr))] gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+            {currentStatusOpt &&
+              (canQuickChangeStatus ? (
+                <EntityQuickButton
+                  icon={currentStatusOpt.icon || ChevronDown}
+                  label={currentStatusOpt.label}
+                  title="Сменить статус"
+                  toneClassName={cn('border', currentStatusOpt.colorClass)}
+                  onClick={() => setStatusPickerOpen((v) => !v)}
+                  disabled={isSubmitting}
+                  aria-expanded={statusPickerOpen}
+                  trailing={<ChevronDown className={cn('w-3 h-3 flex-shrink-0 transition-transform', statusPickerOpen && 'rotate-180')} strokeWidth={2} />}
+                  data-tour="entity-status"
+                />
+              ) : (
+                <span
+                  className={cn(
+                    'min-w-0 rounded-xl border font-semibold flex flex-col items-center justify-center gap-1 h-14 px-1 text-[11px] text-center sm:flex-row sm:h-8 sm:px-3 sm:text-xs',
+                    currentStatusOpt.colorClass
+                  )}
+                  title="Статус"
+                >
+                  {currentStatusOpt.icon && <currentStatusOpt.icon className="w-4 h-4 sm:w-3.5 sm:h-3.5" strokeWidth={1.75} />}
+                  <span className="truncate max-w-full">{currentStatusOpt.label}</span>
+                </span>
+              ))}
+            {secondary}
+          </div>
+        )}
+
+        {/* Выбор нового статуса: раскрывается кнопкой статуса, сворачивается после выбора */}
+        {statusPickerOpen && canQuickChangeStatus && (
+          <div className="p-2 rounded-2xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/70 dark:border-zinc-700/60 space-y-1.5">
+            <p className="px-1 text-[11px] font-semibold text-zinc-500 dark:text-zinc-400">Сменить статус на</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              {quickStatusOptions
+                .filter((opt) => opt.value !== currentStatus)
+                .map((opt) => {
+                  const Icon = opt.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleQuickStatusChange(opt.value)}
+                      disabled={isSubmitting}
+                      className={cn(
+                        'h-10 px-2.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 min-w-0 transition-all active:scale-[0.98] disabled:opacity-50',
+                        opt.colorClass
+                      )}
+                    >
+                      {Icon ? (
+                        <Icon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
+                      ) : (
+                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${opt.dotColor || 'bg-current'}`} />
+                      )}
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
 
         {tabs && tabs.length > 0 && (
           <div className="flex gap-1 overflow-x-auto -mb-4 border-b border-zinc-200/70 dark:border-zinc-800/70">
@@ -465,8 +579,8 @@ export function EntityModal<T extends Record<string, any>>({
     if (field.type === 'phone') {
       const code = formData[field.countryCodeKey || 'country_code'];
       return (
-        <ReadOnlyValue mono className="font-semibold gap-2">
-          <span>{formatPhoneDisplay(val, code)}</span>
+        <ReadOnlyValue className="font-semibold tabular-nums gap-x-2 gap-y-1 flex-wrap">
+          <span className="whitespace-nowrap">{formatPhoneDisplay(val, code)}</span>
           <OperatorBadge phone={val} countryCode={code} />
         </ReadOnlyValue>
       );
@@ -632,7 +746,8 @@ export function EntityModal<T extends Record<string, any>>({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {/* Просмотр — две колонки и на телефоне (больше полей на экране), правка — одна колонка на телефоне */}
+          <div className={cn('grid sm:grid-cols-2', mode === 'view' ? 'grid-cols-2 gap-x-2.5 gap-y-3 sm:gap-4' : 'grid-cols-1 gap-4')}>
             {visibleFields.map((field) => {
               const fieldKey = String(field.name);
               const val = formData[fieldKey];
@@ -643,7 +758,7 @@ export function EntityModal<T extends Record<string, any>>({
                 <FormField
                   key={fieldKey}
                   htmlFor={!isImmutable && mode !== 'view' ? fieldKey : undefined}
-                  className={isFull ? 'sm:col-span-2' : undefined}
+                  className={isFull ? (mode === 'view' ? 'col-span-2' : 'sm:col-span-2') : undefined}
                   label={
                     <>
                       {isImmutable && <Lock className="w-3 h-3 text-zinc-400" strokeWidth={1.75} />}
@@ -651,7 +766,9 @@ export function EntityModal<T extends Record<string, any>>({
                     </>
                   }
                   required={field.required && mode !== 'view' && !isImmutable}
-                  labelRight={isImmutable && !field.renderCustomView ? 'клик для копирования' : undefined}
+                  labelRight={
+                    isImmutable && !field.renderCustomView ? <span className="hidden sm:inline">клик для копирования</span> : undefined
+                  }
                   hint={mode !== 'view' && !isImmutable ? field.helperText : undefined}
                 >
                   <div className={fieldWarnings?.[fieldKey] ? 'rounded-xl ring-2 ring-amber-400/70 dark:ring-amber-500/60' : undefined}>

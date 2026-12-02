@@ -51,6 +51,7 @@ import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { KanbanBoard, type KanbanConfig } from '@/components/ui/KanbanBoard';
 import { mergeColumnOrder } from '@/lib/utils/column-order';
+import { cn } from '@/lib/utils/cn';
 
 function UrlSearchParamsSync({ onQuery }: { onQuery: (q: string) => void }) {
   const searchParams = useSearchParams();
@@ -117,6 +118,9 @@ const VISIBILITY_VERSION = 2;
 /** Сетка карточек: на телефоне одна колонка, шире — столько колонок, сколько помещается карточек от 19rem */
 const CARD_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-4';
 
+/** Телефон: карточный вид — компактный список, меню строки и смена статуса — шторки снизу */
+const PHONE_MAX_WIDTH = 768;
+
 /** Значение ячейки без renderCell: даты и месяцы форматируются по типу колонки */
 function formatPlainValue<T extends Record<string, any>>(col: ColumnDef<T>, val: unknown): string {
   if (val === null || val === undefined || val === '') return '—';
@@ -181,6 +185,13 @@ export interface RowTone {
   label: string;
 }
 
+export interface JournalListItemConfig<T> {
+  /** Первая строка (крупно), например номер телефона */
+  primary?: (row: T) => React.ReactNode;
+  /** Вторая строка (мелко), например «28.11 14:50 · Айбек» */
+  secondary?: (row: T) => React.ReactNode;
+}
+
 export interface DataJournalProps<T extends Record<string, any>> {
   data: T[];
   columns: ColumnDef<T>[];
@@ -207,6 +218,11 @@ export interface DataJournalProps<T extends Record<string, any>> {
   onContextMenuOpen?: (row: T) => void;
   onCreateClick?: () => void;
   renderCard?: (row: T) => React.ReactNode;
+  /**
+   * Строка компактного списка на телефоне (карточный вид на экранах < 768px): первая строка крупно,
+   * вторая мелко; справа — статус-кнопка и «⋯». По умолчанию — заголовок карточки и телефон.
+   */
+  listItem?: JournalListItemConfig<T>;
   emptyMessage?: string;
   totalCount?: number;
   defaultGroupBy?: string;
@@ -1335,10 +1351,199 @@ export const DataJournalCard = React.memo(
   areCardPropsEqual
 ) as typeof DataJournalCardInner;
 
+interface DataJournalListItemProps<T extends Record<string, any>> {
+  row: T;
+  rowKey: string;
+  orderedColumns: ColumnDef<T>[];
+  initialColumns: ColumnDef<T>[];
+  listItem?: JournalListItemConfig<T>;
+  rowTone?: RowTone | null;
+  /** Статусы для смены (null — статус только меткой) */
+  statusOptions: StatusOption[] | null;
+  onRowClick?: (row: T) => void;
+  onOpenStatus?: (row: T, options: StatusOption[]) => void;
+  onRowContextMenu?: (e: React.MouseEvent, row: T) => void;
+}
+
+/**
+ * Строка компактного списка (карточный вид на телефоне): первая строка крупно, вторая мелко,
+ * справа — кнопка статуса (открывает выбор статуса) и «⋯» (меню действий шторкой). Высота ~50 px —
+ * на экране телефона помещается 8–9 записей.
+ */
+const DataJournalListItemInner = <T extends Record<string, any>>({
+  row,
+  rowKey,
+  orderedColumns,
+  initialColumns,
+  listItem,
+  rowTone,
+  statusOptions,
+  onRowClick,
+  onOpenStatus,
+  onRowContextMenu,
+}: DataJournalListItemProps<T>) => {
+  const phoneCol = initialColumns.find((c) => c.type === 'phone');
+  const rawPhone = phoneCol?.phoneAccessor ? phoneCol.phoneAccessor(row) : phoneCol ? String(row[phoneCol.key] || '') : '';
+  const phoneText = rawPhone.replace(/\D/g, '') ? formatPhoneDisplay(rawPhone) : null;
+  const titleCol =
+    initialColumns.find((c) => c.cardTitle) ||
+    orderedColumns.find((c) => c.type !== 'status' && c.type !== 'phone' && !c.technical && columnTextValue(c, row) !== null);
+  const titleText = titleCol ? columnTextValue(titleCol, row) : null;
+
+  const statusCol = initialColumns.find((c) => c.type === 'status');
+  const statusVal = statusCol ? row[statusCol.key] : null;
+  const statusOpt =
+    statusCol && statusVal
+      ? (statusCol.statusOptions || PIPELINE_STATUS_OPTIONS).find((o) => o.value === statusVal) || {
+          value: String(statusVal),
+          label: String(statusVal),
+          colorClass: 'bg-zinc-500/15 text-zinc-600 border-zinc-500/30',
+        }
+      : null;
+  const canChange = Boolean(onOpenStatus && statusOptions && statusOptions.some((o) => o.value !== statusVal));
+
+  const primary = listItem?.primary ? listItem.primary(row) : titleText || phoneText || 'Без названия';
+  const secondary = listItem?.secondary ? listItem.secondary(row) : titleText && phoneText ? phoneText : null;
+  const StatusIcon = statusOpt?.icon;
+
+  return (
+    <div
+      data-tour="journal-row"
+      onClick={() => onRowClick?.(row)}
+      onContextMenu={(e) => {
+        if (onRowContextMenu) {
+          e.preventDefault();
+          onRowContextMenu(e, row);
+        }
+      }}
+      title={rowTone?.label}
+      className={cn(
+        'flex items-center gap-2 pl-3 pr-1 py-1.5 min-h-[50px] cursor-pointer transition-colors active:bg-zinc-100 dark:active:bg-zinc-800',
+        rowTone && 'bg-amber-50/80 dark:bg-amber-950/20 shadow-[inset_3px_0_0_0_rgb(245,158,11)]'
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate flex items-center gap-1.5 min-w-0">{primary}</div>
+        {secondary && <div className="mt-0.5 text-[11px] leading-4 text-zinc-500 dark:text-zinc-400 truncate">{secondary}</div>}
+      </div>
+
+      {statusOpt &&
+        (canChange ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenStatus?.(row, statusOptions || []);
+            }}
+            className={cn(
+              'h-7 max-w-[42%] pl-2 pr-1.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 flex-shrink-0 active:scale-95 transition-transform',
+              statusOpt.colorClass
+            )}
+            title="Сменить статус"
+            aria-label={`Статус «${statusOpt.label}» — сменить`}
+            data-tour="row-status"
+          >
+            {StatusIcon && <StatusIcon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />}
+            <span className="truncate">{statusOpt.label}</span>
+            <ChevronDown className="w-3 h-3 flex-shrink-0 opacity-70" strokeWidth={2} />
+          </button>
+        ) : (
+          <span
+            className={cn(
+              'h-7 max-w-[42%] px-2 rounded-full border text-[11px] font-semibold flex items-center gap-1 flex-shrink-0',
+              statusOpt.colorClass
+            )}
+          >
+            {StatusIcon && <StatusIcon className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={2} />}
+            <span className="truncate">{statusOpt.label}</span>
+          </span>
+        ))}
+
+      <button
+        type="button"
+        onClick={(e) => onRowContextMenu?.(e, row)}
+        className="h-10 w-9 rounded-xl flex items-center justify-center text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex-shrink-0"
+        title="Действия"
+        aria-label="Действия"
+        data-tour="row-menu"
+      >
+        <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
+      </button>
+    </div>
+  );
+};
+
+const DataJournalListItem = React.memo(DataJournalListItemInner, (prev, next) => {
+  if (prev.rowKey !== next.rowKey || prev.row !== next.row) return false;
+  if (prev.statusOptions !== next.statusOptions || prev.listItem !== next.listItem) return false;
+  if (prev.rowTone?.label !== next.rowTone?.label) return false;
+  return sameColumns(prev.orderedColumns, next.orderedColumns);
+}) as typeof DataJournalListItemInner;
+
+/** Выбор нового статуса шторкой снизу (телефон, кнопка статуса в строке списка) */
+function StatusSheet({
+  title,
+  current,
+  options,
+  onPick,
+  onClose,
+}: {
+  title: string;
+  current: string;
+  options: StatusOption[];
+  onPick: (opt: StatusOption) => void;
+  onClose: () => void;
+}) {
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[1200] flex items-end" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/30 animate-in fade-in duration-150" />
+      <div
+        role="dialog"
+        aria-label="Сменить статус"
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-h-[80vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200/80 dark:border-zinc-800 shadow-2xl px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] animate-in slide-in-from-bottom-6 duration-200"
+      >
+        <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+        <p className="px-1 text-sm font-bold text-zinc-900 dark:text-zinc-100">Сменить статус</p>
+        <p className="px-1 pb-3 text-xs text-zinc-500 dark:text-zinc-400 truncate">{title}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {options
+            .filter((o) => o.value !== current)
+            .map((opt) => {
+              const Icon = opt.icon;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => onPick(opt)}
+                  className={cn(
+                    'h-12 px-3 rounded-2xl border text-sm font-semibold flex items-center gap-2 min-w-0 active:scale-[0.98] transition-transform',
+                    opt.colorClass
+                  )}
+                >
+                  {Icon ? (
+                    <Icon className="w-4 h-4 flex-shrink-0" strokeWidth={1.75} />
+                  ) : (
+                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${opt.dotColor || 'bg-current'}`} />
+                  )}
+                  <span className="truncate">{opt.label}</span>
+                </button>
+              );
+            })}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 interface ContextMenuPayload<T> {
   x: number;
   y: number;
   row: T;
+  /** Телефон: меню — шторка снизу с крупными пунктами */
+  sheet: boolean;
 }
 
 /**
@@ -1359,7 +1564,8 @@ function useContextMenuController<T>(onContextMenuOpen?: (row: T) => void) {
       const y =
         e.clientY + menuH > window.innerHeight ? window.innerHeight - menuH - 12 : e.clientY;
 
-      listenersRef.current.forEach((cb) => cb({ x, y, row }));
+      const sheet = window.innerWidth < PHONE_MAX_WIDTH;
+      listenersRef.current.forEach((cb) => cb({ x, y, row, sheet }));
       if (onContextMenuOpen) {
         onContextMenuOpen(row);
       }
@@ -1422,6 +1628,99 @@ function DataJournalContextMenuInner<T extends Record<string, any>>({
 
   if (!menu || typeof document === 'undefined') return null;
 
+  const phoneCol = initialColumns.find((c) => c.type === 'phone');
+  const rawPhone = phoneCol?.phoneAccessor
+    ? phoneCol.phoneAccessor(menu.row)
+    : phoneCol
+    ? String(menu.row[phoneCol.key] || '')
+    : '';
+  const cleanDigits = rawPhone.replace(/\D/g, '');
+  const titleCol = initialColumns.find((c) => c.cardTitle);
+  const sheetTitle = (titleCol && columnTextValue(titleCol, menu.row)) || (cleanDigits ? formatPhoneDisplay(rawPhone) : 'Действия');
+  const close = () => setMenu(null);
+
+  const waClass =
+    'w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 flex items-center gap-2.5 transition-colors';
+  const items = (
+    <>
+      {onRowClick && (
+        <button
+          type="button"
+          onClick={() => {
+            const r = menu.row;
+            close();
+            onRowClick(r);
+          }}
+          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-2.5 transition-colors"
+        >
+          <Eye className="w-4 h-4 text-zinc-400" strokeWidth={1.75} />
+          <span>Просмотр / Изменить</span>
+        </button>
+      )}
+
+      {cleanDigits && (
+        <a
+          href={telHref(rawPhone)}
+          onClick={close}
+          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 flex items-center gap-2.5 transition-colors"
+        >
+          <Phone className="w-4 h-4 text-blue-500" strokeWidth={1.75} />
+          <span>Позвонить</span>
+        </a>
+      )}
+
+      {cleanDigits &&
+        (onWhatsApp ? (
+          <button
+            type="button"
+            onClick={() => {
+              const r = menu.row;
+              close();
+              onWhatsApp(r);
+            }}
+            className={waClass}
+          >
+            <MessageCircle className="w-4 h-4 text-emerald-500" strokeWidth={1.75} />
+            <span>Написать в WhatsApp</span>
+          </button>
+        ) : (
+          <a href={waHref(rawPhone)} target="_blank" rel="noreferrer" onClick={close} className={waClass}>
+            <MessageCircle className="w-4 h-4 text-emerald-500" strokeWidth={1.75} />
+            <span>Написать в WhatsApp</span>
+          </a>
+        ))}
+
+      {customRowActions && (
+        <div
+          className="pt-1 border-t border-zinc-200/50 dark:border-zinc-800/50 space-y-0.5"
+          // Любое действие закрывает меню: обработчик кнопки выполняется первым (всплытие), затем меню закрывается
+          onClick={close}
+        >
+          {customRowActions(menu.row)}
+        </div>
+      )}
+    </>
+  );
+
+  // Телефон: шторка снизу — заголовок записи и крупные пункты под палец
+  if (menu.sheet) {
+    return createPortal(
+      <div className="fixed inset-0 z-[1200] flex items-end" onClick={close}>
+        <div className="absolute inset-0 bg-black/30 animate-in fade-in duration-150" />
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          className="relative w-full max-h-[80vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200/80 dark:border-zinc-800 shadow-2xl px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] animate-in slide-in-from-bottom-6 duration-200 [&_a]:py-3 [&_a]:text-sm [&_button]:py-3 [&_button]:text-sm"
+        >
+          <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-zinc-300 dark:bg-zinc-700" />
+          <p className="px-3 pb-2 text-xs font-semibold text-zinc-500 dark:text-zinc-400 truncate">{sheetTitle}</p>
+          <div className="space-y-0.5">{items}</div>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
   return createPortal(
     <div
       style={{
@@ -1433,69 +1732,7 @@ function DataJournalContextMenuInner<T extends Record<string, any>>({
       onClick={(e) => e.stopPropagation()}
       className="min-w-[190px] p-1.5 rounded-2xl backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-1 animate-in fade-in zoom-in-95 duration-100"
     >
-      {onRowClick && (
-        <button
-          type="button"
-          onClick={() => {
-            const r = menu.row;
-            setMenu(null);
-            onRowClick(r);
-          }}
-          className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-2.5 transition-colors"
-        >
-          <Eye className="w-4 h-4 text-zinc-400" strokeWidth={1.75} />
-          <span>Просмотр / Изменить</span>
-        </button>
-      )}
-
-      {(() => {
-        const phoneCol = initialColumns.find((c) => c.type === 'phone');
-        const rawPhone = phoneCol?.phoneAccessor
-          ? phoneCol.phoneAccessor(menu.row)
-          : phoneCol
-          ? String(menu.row[phoneCol.key] || '')
-          : '';
-        const cleanDigits = rawPhone.replace(/\D/g, '');
-        if (!cleanDigits) return null;
-        const waClass =
-          'w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 flex items-center gap-2.5 transition-colors';
-        const waContent = (
-          <>
-            <MessageCircle className="w-4 h-4 text-emerald-500" strokeWidth={1.75} />
-            <span>Написать в WhatsApp</span>
-          </>
-        );
-        if (onWhatsApp) {
-          return (
-            <button
-              type="button"
-              onClick={() => {
-                const r = menu.row;
-                setMenu(null);
-                onWhatsApp(r);
-              }}
-              className={waClass}
-            >
-              {waContent}
-            </button>
-          );
-        }
-        return (
-          <a href={waHref(rawPhone)} target="_blank" rel="noreferrer" onClick={() => setMenu(null)} className={waClass}>
-            {waContent}
-          </a>
-        );
-      })()}
-
-      {customRowActions && (
-        <div
-          className="pt-1 border-t border-zinc-200/50 dark:border-zinc-800/50 space-y-0.5"
-          // Любое действие закрывает меню: обработчик кнопки выполняется первым (всплытие), затем меню закрывается
-          onClick={() => setMenu(null)}
-        >
-          {customRowActions(menu.row)}
-        </div>
-      )}
+      {items}
     </div>,
     document.body
   );
@@ -1618,6 +1855,7 @@ export function DataJournal<T extends Record<string, any>>({
   onContextMenuOpen,
   onCreateClick,
   renderCard,
+  listItem,
   emptyMessage = 'Записи не найдены',
   totalCount,
   defaultGroupBy,
@@ -1695,6 +1933,18 @@ export function DataJournal<T extends Record<string, any>>({
   const viewModes: JournalViewMode[] = kanban ? ['table', 'cards', 'kanban'] : ['table', 'cards'];
   const [viewMode, setViewMode] = React.useState<JournalViewMode>('table');
   const [isClient, setIsClient] = React.useState(false);
+  // Телефон (< 768px): карточный вид — компактный список строк, смена статуса — шторкой
+  const [isPhone, setIsPhone] = React.useState(false);
+  React.useEffect(() => {
+    const media = window.matchMedia(`(max-width: ${PHONE_MAX_WIDTH - 1}px)`);
+    const update = () => setIsPhone(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const [statusSheet, setStatusSheet] = React.useState<{ row: T; options: StatusOption[] } | null>(null);
+  const openStatusSheet = React.useCallback((row: T, options: StatusOption[]) => setStatusSheet({ row, options }), []);
+
   // Компактные строки таблицы: одна настройка для всех таблиц (localStorage), класс dj-compact — app/globals.css
   const [compactRows, setCompactRows] = React.useState(false);
   React.useEffect(() => {
@@ -2454,6 +2704,37 @@ export function DataJournal<T extends Record<string, any>>({
         })}
       </div>
     ) : null;
+
+  // Компактный список для телефона: одна запись — одна строка, общий «островок» с разделителями
+  const listStatusCol = initialColumns.find((c) => c.type === 'status');
+  const renderPhoneList = (rows: T[]) => (
+    <div className="relative z-10 rounded-2xl backdrop-blur-xl bg-white/85 dark:bg-zinc-900/85 border border-white/20 dark:border-zinc-800/40 shadow-sm divide-y divide-zinc-100 dark:divide-zinc-800/70 overflow-hidden">
+      {rows.map((row) => {
+        const rowKey = String(row[keyField]);
+        const statusOptionsForRow =
+          listStatusCol && onStatusChange
+            ? getStatusOptions
+              ? getStatusOptions(row) || null
+              : listStatusCol.statusOptions || PIPELINE_STATUS_OPTIONS
+            : null;
+        return (
+          <DataJournalListItem
+            key={rowKey}
+            row={row}
+            rowKey={rowKey}
+            orderedColumns={orderedColumns}
+            initialColumns={initialColumns}
+            listItem={listItem}
+            rowTone={getRowTone?.(row) ?? null}
+            statusOptions={statusOptionsForRow}
+            onRowClick={onRowClickStable}
+            onOpenStatus={openStatusSheet}
+            onRowContextMenu={contextMenuCtrl.open}
+          />
+        );
+      })}
+    </div>
+  );
 
   return (
     <div className="w-full space-y-4" onTouchStart={handleSwipeStart} onTouchEnd={handleSwipeEnd}>
@@ -3525,7 +3806,10 @@ export function DataJournal<T extends Record<string, any>>({
                     </span>
                   </div>
 
-                  {/* Карточки группы */}
+                  {/* Карточки группы (на телефоне — компактный список) */}
+                  {isPhone && !renderCard ? (
+                    renderPhoneList(group.items)
+                  ) : (
                   <div className={CARD_GRID_CLASS}>
                     {group.items.map((row) => {
                       const rowKey = String(row[keyField]);
@@ -3565,14 +3849,15 @@ export function DataJournal<T extends Record<string, any>>({
                       );
                     })}
                   </div>
+                  )}
                 </div>
               ))}
           </div>
 
           {/* Плавающий прижатый подвал пагинации для карточек */}
-          <div className="sticky bottom-2 z-20 p-3 sm:p-4 rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="sticky bottom-2 z-20 px-3 py-2 sm:p-4 rounded-2xl sm:rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span>Строк на странице:</span>
+              <span className="hidden sm:inline">Строк на странице:</span>
               <select
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
@@ -3617,8 +3902,11 @@ export function DataJournal<T extends Record<string, any>>({
           </div>
         </div>
       ) : (
-        /* СТАНДАРТНЫЙ КАРТОЧНЫЙ ВИД */
-        <div className="space-y-6">
+        /* СТАНДАРТНЫЙ КАРТОЧНЫЙ ВИД (на телефоне — компактный список: 8–9 записей на экране) */
+        <div className="space-y-3 sm:space-y-6">
+          {isPhone && !renderCard && paginatedData.length > 0 ? (
+            renderPhoneList(paginatedData)
+          ) : (
           <div className={`relative z-10 ${CARD_GRID_CLASS}`}>
             {paginatedData.length === 0 ? (
               <div className="col-span-full p-8 text-center rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-xs text-zinc-400">
@@ -3663,11 +3951,12 @@ export function DataJournal<T extends Record<string, any>>({
               })
             )}
           </div>
+          )}
 
           {/* Плавающий прижатый подвал пагинации для карточек */}
-          <div className="sticky bottom-2 z-20 p-3 sm:p-4 rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <div className="sticky bottom-2 z-20 px-3 py-2 sm:p-4 rounded-2xl sm:rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span>Строк на странице:</span>
+              <span className="hidden sm:inline">Строк на странице:</span>
               <select
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
@@ -3712,6 +4001,37 @@ export function DataJournal<T extends Record<string, any>>({
           </div>
         </div>
       )}
+
+      {/* Смена статуса из строки списка на телефоне */}
+      {statusSheet &&
+        (() => {
+          const statusCol = initialColumns.find((c) => c.type === 'status');
+          const current = statusCol ? String(statusSheet.row[statusCol.key] ?? '') : '';
+          const titleCol = initialColumns.find((c) => c.cardTitle);
+          const phoneCol = initialColumns.find((c) => c.type === 'phone');
+          const rawPhone = phoneCol?.phoneAccessor ? phoneCol.phoneAccessor(statusSheet.row) : phoneCol ? String(statusSheet.row[phoneCol.key] || '') : '';
+          const title = [titleCol ? columnTextValue(titleCol, statusSheet.row) : null, rawPhone ? formatPhoneDisplay(rawPhone) : null]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            <StatusSheet
+              title={title}
+              current={current}
+              options={statusSheet.options}
+              onClose={() => setStatusSheet(null)}
+              onPick={async (opt) => {
+                const row = statusSheet.row;
+                setStatusSheet(null);
+                try {
+                  const result = await onStatusChangeStable?.(row, opt.value);
+                  if (result !== false) showToast(`Статус изменен на «${opt.label}»`, 'success');
+                } catch (err: any) {
+                  showToast(err?.message || 'Не удалось изменить статус', 'error');
+                }
+              }}
+            />
+          );
+        })()}
 
       {/* Контекстное меню ПКМ (Изолированный компонент, исключающий ре-рендер таблицы) */}
       <DataJournalContextMenu

@@ -16,6 +16,8 @@ import { cn } from '@/lib/utils/cn';
 export interface LeadCommentsTarget {
   lead_id: string;
   client_name?: string | null;
+  /** С какой ленты открыть: «Комментарий» в карточке — сразу комментарии и поле ввода */
+  filter?: 'all' | 'comments' | 'events';
 }
 
 interface LeadCommentsModalProps {
@@ -65,7 +67,7 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
     setLoading(true);
     setComments([]);
     setHistory(null);
-    setFilter('all');
+    setFilter(target?.filter ?? 'all');
     setDraft('');
     // Журнал изменений грузится рядом с комментариями; его ошибка не мешает ленте комментариев
     const historyLoad = api.leads.getHistory(leadId).catch(() => null);

@@ -9,12 +9,13 @@ import {
   type ColumnDef,
   type DataJournalTab,
   type JournalExternalFilter,
+  type JournalListItemConfig,
   type RowTone,
   PIPELINE_STATUS_OPTIONS,
 } from '@/components/ui/DataJournal';
 import type { KanbanColumn, KanbanConfig } from '@/components/ui/KanbanBoard';
 import dynamic from 'next/dynamic';
-import { EntityModal, type EntityFieldConfig } from '@/components/ui/EntityModal';
+import { EntityModal, EntityQuickButton, type EntityFieldConfig } from '@/components/ui/EntityModal';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { ConfirmDialog, useConfirm } from '@/components/ui/ConfirmDialog';
 import { ModalCallout } from '@/components/ui/Modal';
@@ -34,6 +35,7 @@ import { formatDateTime } from '@/lib/utils/format';
 import { KG_OPERATORS, KG_OPERATOR_IDS, detectMobileOperator, formatPhoneDisplay, type MobileOperatorId } from '@/lib/utils/phone';
 import { useOperatorPrefixes } from '@/components/phone/OperatorPrefixesProvider';
 import { OperatorPrefixesModal } from '@/components/phone/OperatorPrefixesModal';
+import { LeadProfileDialog, type LeadProfileTarget } from '@/components/leads/LeadProfileDialog';
 import { type LeadPlanOption, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
 import {
   LEAD_STATUSES,
@@ -103,6 +105,9 @@ import {
   Users,
   UserX,
   MessageSquareText,
+  MessageSquarePlus,
+  History,
+  ClipboardList,
   PhoneOff,
   CalendarClock,
   PhoneCall,
@@ -216,9 +221,14 @@ function LeadsContent() {
   // Последний комментарий, добавленный при открытой карточке: читается при отрисовке поля, не меняя данные
   // карточки (иначе форма сбросилась бы вместе с несохраненными правками)
   const latestCommentRef = React.useRef<Record<string, string>>({});
-  const openComments = React.useCallback((lead: Pick<LeadItem, 'lead_id' | 'client_name'>) => {
-    setCommentsTarget({ lead_id: lead.lead_id, client_name: lead.client_name });
-  }, []);
+  const openComments = React.useCallback(
+    (lead: Pick<LeadItem, 'lead_id' | 'client_name'>, filter?: LeadCommentsTarget['filter']) => {
+      setCommentsTarget({ lead_id: lead.lead_id, client_name: lead.client_name, filter });
+    },
+    []
+  );
+  // «Уточнить данные клиента» — быстрая кнопка карточки лида
+  const [profileTarget, setProfileTarget] = React.useState<LeadProfileTarget | null>(null);
 
   // Единый поиск и фильтры верхней панели
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -775,6 +785,8 @@ function LeadsContent() {
         label: 'Номер телефона',
         type: 'phone',
         required: true,
+        // В просмотре на всю ширину: номер и метка оператора в одну строку (остальные поля — по два в ряд)
+        fullWidth: modalState.mode === 'view',
         // Номер при создании вводит автор лида, менять потом — только с правом «leads.edit_phone»
         immutable: modalState.mode !== 'create' && !canEditPhone,
         helperText: modalState.mode !== 'create' && !canEditPhone ? 'Номер меняет только администратор' : undefined,
@@ -789,7 +801,7 @@ function LeadsContent() {
       },
       {
         name: 'assigned_to',
-        label: 'Ответственный консультант',
+        label: 'Ответственный',
         type: 'select',
         disabled: !canAssignLeads,
         immutable: !canAssignLeads,
@@ -1732,6 +1744,30 @@ function LeadsContent() {
     [canLinkSeller, canDeleteLeads, handleLinkSeller, router, openComments, leadActor, openReschedule]
   );
 
+  // Строка списка на телефоне: номер крупно (и оператор), ниже мелко — когда поступил и имя клиента
+  const leadListItem: JournalListItemConfig<LeadItem> = React.useMemo(
+    () => ({
+      // Номер не обрезается: метка оператора — во второй строке
+      primary: (row) => <span className="tabular-nums whitespace-nowrap">{formatPhoneDisplay(row.phone, row.country_code)}</span>,
+      secondary: (row) => {
+        const created = row.created_at ? formatDateTime(row.created_at) : '';
+        // «28.11 14:50» — день, месяц и время без года и секунд
+        const when = created && created !== '—' ? `${created.slice(0, 5)} ${created.slice(13, 18)}` : '';
+        return (
+          <>
+            <OperatorBadge phone={row.phone} countryCode={row.country_code} className="mr-1 py-0 px-1 text-[9px] leading-[14px] align-[1px]" />
+            {when && <span className="tabular-nums">{when}</span>}
+            {when && ' · '}
+            <span className={isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-700 dark:text-zinc-300'}>
+              {row.client_name || UNNAMED_CLIENT}
+            </span>
+          </>
+        );
+      },
+    }),
+    []
+  );
+
   // Новый комментарий — последний комментарий лида в реестре и открытой карточке
   const handleCommentAdded = React.useCallback((leadId: string, comment: LeadCommentDto) => {
     latestCommentRef.current[leadId] = comment.body;
@@ -1745,6 +1781,7 @@ function LeadsContent() {
     isOperatorsOpen ||
     waTarget !== null ||
     commentsTarget !== null ||
+    profileTarget !== null ||
     cancelDialog.isOpen ||
     statusDialog !== null ||
     leadToDelete !== null;
@@ -1883,6 +1920,7 @@ function LeadsContent() {
           onRefresh={handleRefresh}
           refreshing={isLoading}
           customActions={leadActions}
+          listItem={leadListItem}
           customRowActions={renderCustomRowActions}
           onWhatsApp={canOpenScripts ? openWhatsApp : undefined}
           getRowTone={getLeadRowTone}
@@ -1901,6 +1939,17 @@ function LeadsContent() {
             onClose={() => setModalState((prev) => ({ ...prev, isOpen: false }))}
             initialMode={modalState.mode}
             title={modalState.selectedLead?.client_name || 'Новый лид'}
+            // Без ID: под именем — номер и точка (ID — внизу карточки)
+            subtitle={
+              modalState.mode !== 'create' && modalState.selectedLead
+                ? [
+                    formatPhoneDisplay(modalState.selectedLead.phone, modalState.selectedLead.country_code),
+                    modalState.selectedLead.point_name,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
+                : undefined
+            }
             data={modalState.selectedLead}
             fields={entityFields}
             keyField="lead_id"
@@ -1930,27 +1979,55 @@ function LeadsContent() {
             }
             headerActions={(lead) => (
               <>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300"
-                  leftIcon={<MessageSquareText className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                <EntityQuickButton
+                  icon={History}
+                  label="История"
+                  title="Кто и когда менял лид, комментарии"
+                  tone="sky"
                   onClick={() => openComments(lead)}
-                  title="История изменений, комментарии и новый комментарий"
                   data-tour="lead-comment-button"
-                >
-                  История
-                </Button>
+                />
+              </>
+            )}
+            // Вторая строка: статус (кнопка карточки), перенос даты, комментарий, уточнение данных
+            secondaryActions={(lead) => (
+              <>
                 {statusDateField(lead.status) && canRescheduleLead(leadActor, lead).ok && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="bg-orange-500/10 hover:bg-orange-500/20 text-orange-700 dark:text-orange-300"
-                    leftIcon={React.createElement(rescheduleIcon(lead.status), { className: 'w-3.5 h-3.5', strokeWidth: 1.75 })}
+                  <EntityQuickButton
+                    icon={rescheduleIcon(lead.status)}
+                    label={lead.status === 'Пробный период' ? 'Продлить' : 'Перенести'}
+                    title={rescheduleLabel(lead.status)}
+                    tone="orange"
                     onClick={() => openReschedule(lead)}
-                  >
-                    {rescheduleLabel(lead.status)}
-                  </Button>
+                  />
+                )}
+                <EntityQuickButton
+                  icon={MessageSquarePlus}
+                  label="Комментарий"
+                  title="Добавить комментарий"
+                  tone="blue"
+                  onClick={() => openComments(lead, 'comments')}
+                  data-tour="lead-quick-comment"
+                />
+                {profileSchemaReady && canEditLeadDetails(leadActor, lead) && (
+                  <EntityQuickButton
+                    icon={ClipboardList}
+                    label="Уточнить"
+                    title="Уточнить данные клиента: имя, точка, владелец, адрес, тариф"
+                    tone="zinc"
+                    onClick={() =>
+                      setProfileTarget({
+                        lead_id: lead.lead_id,
+                        client_name: lead.client_name,
+                        phoneDisplay: formatPhoneDisplay(lead.phone, lead.country_code),
+                        point_name: lead.point_name,
+                        owner_name: lead.owner_name,
+                        address: lead.address,
+                        preferred_plan_id: lead.preferred_plan_id,
+                      })
+                    }
+                    data-tour="lead-clarify"
+                  />
                 )}
               </>
             )}
@@ -2001,6 +2078,19 @@ function LeadsContent() {
         {commentsTarget && (
           <LeadCommentsModal target={commentsTarget} onClose={() => setCommentsTarget(null)} onAdded={handleCommentAdded} />
         )}
+
+        {/* «Уточнить данные клиента» из карточки лида */}
+        <LeadProfileDialog
+          target={profileTarget}
+          onClose={() => setProfileTarget(null)}
+          planOptions={planOptions}
+          onSaved={(leadId, changes) => {
+            setLeads((prev) => prev.map((l) => (l.lead_id === leadId ? { ...l, ...changes } as LeadItem : l)));
+            setModalState((prev) =>
+              prev.selectedLead?.lead_id === leadId ? { ...prev, selectedLead: { ...prev.selectedLead, ...changes } as LeadItem } : prev
+            );
+          }}
+        />
 
         {/* WhatsApp: открыть чат без текста или с выбранным скриптом */}
         {waTarget && (

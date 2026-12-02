@@ -53,6 +53,9 @@ assert.equal(fillScript(greet, { clientName: 'Азамат', managerName: 'Ку�
 assert.equal(fillScript(greet, { clientName: '  ', managerName: 'Кутман' }), 'Здравствуйте! Меня зовут Кутман, Sotka.kg.');
 assert.equal(fillScript(greet, {}), 'Здравствуйте! Меня зовут [ваше имя], Sotka.kg.');
 assert.equal(fillScript('{имя}, подскажите, вы ИП?', {}), 'Подскажите, вы ИП?');
+// «Без имени» — имени нет: в обращение не подставляется
+assert.equal(fillScript(greet, { clientName: 'Без имени', managerName: 'Кутман' }), 'Здравствуйте! Меня зовут Кутман, Sotka.kg.');
+assert.equal(fillScript('{имя}, подскажите, вы ИП?', { clientName: 'без имени' }), 'Подскажите, вы ИП?');
 assert.equal(fillScript('{имя}, подскажите, вы ИП?', { clientName: 'Айгуль' }), 'Айгуль, подскажите, вы ИП?');
 assert.equal(fillScript('Строка 1\n• пункт  два', {}), 'Строка 1\n• пункт два');
 assert.equal(fillScript('Записал вас, {имя}. Будем к [16:00].', {}), 'Записал вас. Будем к [16:00].');

@@ -17,6 +17,7 @@ import { buildLeadStatusMatrix, leadMatrixHref, UNASSIGNED_LABEL, REMOVED_EMPLOY
 import { LEAD_PROFILE_FIELDS, describeProfileChanges, diffLeadProfile, isLeadProfileColumn, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '../lib/leads/profile.ts';
 import { buildStatusComment } from '../lib/leads/status-comment.ts';
 import { LEAD_HISTORY_FIELDS, describeLeadEvent, formatHistoryValue } from '../lib/leads/history.ts';
+import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '../lib/leads/client-name.ts';
 import { readFileSync } from 'node:fs';
 
 // Каждому статусу — свой счетчик
@@ -245,6 +246,32 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   const dialog = readFileSync(new URL('../components/leads/LeadStatusDialog.tsx', import.meta.url), 'utf8');
   assert.match(dialog, /LEAD_DATE_PRESET_HOURS = \[12, 15, 16, 18\]/);
   assert.match(dialog, /at\(1, LEAD_DATE_PRESET_HOURS\[0\]\)/, 'по умолчанию — завтра в 12:00');
+}
+
+// --- Имя клиента по умолчанию и порядок полей карточки лида -------------------------------------
+assert.equal(UNNAMED_CLIENT, 'Без имени');
+assert.equal(clientNameOrDefault(''), 'Без имени');
+assert.equal(clientNameOrDefault('   '), 'Без имени');
+assert.equal(clientNameOrDefault(null), 'Без имени');
+assert.equal(clientNameOrDefault(undefined), 'Без имени');
+assert.equal(clientNameOrDefault('  Айбек '), 'Айбек');
+assert.equal(isUnnamedClient('без имени'), true, 'регистр не важен');
+assert.equal(isUnnamedClient(' Без имени '), true);
+assert.equal(isUnnamedClient(''), true);
+assert.equal(isUnnamedClient('Айбек'), false);
+{
+  const validations = readFileSync(new URL('../lib/validations/index.ts', import.meta.url), 'utf8');
+  assert.match(validations, /client_name: leadClientNameSchema,/, 'создание: пустое имя — «Без имени»');
+  assert.match(validations, /client_name: leadClientNameSchema\.optional\(\),/, 'правка: очищенное имя — «Без имени»');
+  const actions = readFileSync(new URL('../app/leads/actions.ts', import.meta.url), 'utf8');
+  assert.match(actions, /payload\.client_name = clientNameOrDefault\(updates\.client_name\)/);
+  // Карточка лида: номер, имя и ответственный — первыми (в форме и в просмотре)
+  const page = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
+  const fieldsBlock = page.slice(page.indexOf('const entityFields: EntityFieldConfig<LeadItem>[]'));
+  const fieldOrder = [...fieldsBlock.slice(0, fieldsBlock.indexOf('    ],\n')).matchAll(/^ {8}name: '([a-z_]+)'/gm)].map((m) => m[1]);
+  assert.deepEqual(fieldOrder.slice(0, 3), ['phone', 'client_name', 'assigned_to'], `порядок полей: ${fieldOrder.join(', ')}`);
+  const nameField = fieldsBlock.slice(fieldsBlock.indexOf("name: 'client_name'"), fieldsBlock.indexOf("name: 'assigned_to'"));
+  assert.ok(!/required: true/.test(nameField), 'имя клиента необязательно');
 }
 
 console.log('verify-lead-funnel: OK');

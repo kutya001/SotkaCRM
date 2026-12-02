@@ -5,6 +5,7 @@ import { ArrowRightLeft, CalendarClock, ChevronDown, ClipboardList, Hourglass, P
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { TRIAL_DAYS, statusDateField } from '@/lib/leads/status-rules';
+import { UNNAMED_CLIENT, isUnnamedClient } from '@/lib/leads/client-name';
 import { STATUS_NOTE_MAX_LENGTH, STATUS_QUICK_NOTES, appendQuickNote } from '@/lib/leads/status-comment';
 import {
   LEAD_PROFILE_FIELDS,
@@ -129,7 +130,9 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
     // при переносе — текущая дата
     setValue(toLocalInputValue(state.initial ? new Date(state.initial) : defaultDate(state.status)));
     setComment('');
-    setProfile({ ...EMPTY_PROFILE, ...(state.profile || {}) });
+    // «Без имени» — пустое поле с подсказкой: имя вписывается сразу, без стирания заглушки
+    const initialProfile = { ...EMPTY_PROFILE, ...(state.profile || {}) };
+    setProfile(isUnnamedClient(initialProfile.client_name) ? { ...initialProfile, client_name: null } : initialProfile);
     // При новой встрече или звонке раздел раскрыт, при переносе даты — свернут
     setProfileOpen(!state.reschedule);
   }, [state]);
@@ -147,8 +150,9 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
   const dateValid = Boolean(parsed && !Number.isNaN(parsed.getTime()));
   // Раздел уточнения — для встречи, звонка, отложенного лида и пробного периода (один лид)
   const canClarify = dated && !many && Boolean(state?.profile);
-  // Имя клиента можно уточнить, но не очистить
-  const nameValid = !canClarify || (profile.client_name || '').trim().length >= 2;
+  // Имя клиента можно уточнить, но не очистить: пустое поле — имя остается прежним
+  const nameLength = (profile.client_name || '').trim().length;
+  const nameValid = !canClarify || nameLength === 0 || nameLength >= 2;
   const valid = (!dated || dateValid) && nameValid;
   const filledCount = LEAD_PROFILE_FIELDS.filter((f) => (profile[f] || '').trim() !== '').length;
   const nameError = canClarify && !nameValid ? 'Имя клиента — не короче 2 символов' : undefined;
@@ -317,7 +321,7 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
                     maxLength={200}
                     invalid={Boolean(nameError)}
                     onChange={(e) => setProfileField('client_name', e.target.value)}
-                    placeholder="Как обращаться к клиенту"
+                    placeholder={isUnnamedClient(state?.profile?.client_name) ? UNNAMED_CLIENT : 'Как обращаться к клиенту'}
                   />
                 </FormField>
                 <FormField label="Название точки" htmlFor="lead-status-point">

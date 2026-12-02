@@ -11,6 +11,7 @@ import {
 } from '@/lib/utils/phone';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 import { LEAD_PROFILE_LABELS, LEAD_PROFILE_MAX, type LeadProfileField } from '@/lib/leads/profile';
+import { clientNameOrDefault } from '@/lib/leads/client-name';
 import { SALES_SCRIPT_CATEGORIES } from '@/lib/sales/scripts';
 import { SALES_SCRIPT_STAGES, SCRIPT_LIMITS, TARIFF_LIMITS, parseLines, parseTags } from '@/lib/sales/catalog';
 
@@ -305,10 +306,19 @@ export const LeadProfileUpdateSchema = z.object({
     .optional(),
 });
 
+/**
+ * Имя клиента лида: пустое или не переданное — «Без имени» (номер обязателен, имя — нет).
+ * В правке (`.optional()`) не переданное имя остается без изменений: undefined до preprocess не доходит.
+ */
+const leadClientNameSchema = z.preprocess(
+  (v) => (v == null || typeof v === 'string' ? clientNameOrDefault(v) : v),
+  z.string().min(2, 'Имя должно содержать не менее 2 символов').max(255, 'Имя клиента — не длиннее 255 символов')
+);
+
 export const LeadCreateSchema = z
   .object({
     ...leadProfileShape,
-    client_name: z.string().min(2, 'Имя должно содержать не менее 2 символов'),
+    client_name: leadClientNameSchema,
     phone: z.string().min(6, 'Укажите корректный номер телефона'),
     country_code: z.string().default('996').optional(),
     instagram: z.string().optional().nullable(),
@@ -419,7 +429,7 @@ export const updateEmployeeSchema = z
 export const LeadUpdateSchema = z
   .object({
     ...leadProfileShape,
-    client_name: z.string().min(2, 'Имя должно содержать не менее 2 символов').optional(),
+    client_name: leadClientNameSchema.optional(),
     phone: z.string().min(6, 'Укажите корректный номер телефона').optional(),
     country_code: z.string().optional(),
     instagram: z.string().optional().nullable(),

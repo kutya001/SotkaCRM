@@ -28,6 +28,8 @@ import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
 import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
 import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
+import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '@/lib/leads/client-name';
+import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { type LeadPlanOption, pickLeadProfile, planOptionLabel, planPriceLabel, planSelectOptions } from '@/lib/leads/profile';
@@ -483,8 +485,13 @@ function LeadsContent() {
         cardTitle: true,
         renderCell: (row) => (
           <div className="space-y-0.5 min-w-0">
-            <p className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-              {row.client_name}
+            <p
+              className={cn(
+                'font-semibold truncate',
+                isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-900 dark:text-zinc-100'
+              )}
+            >
+              {row.client_name || UNNAMED_CLIENT}
             </p>
             {row.point_name && (
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center gap-1 truncate">
@@ -710,25 +717,97 @@ function LeadsContent() {
   // Конфигурация полей EntityModal (мемоизирована для предотвращения сброса формы при ререндере)
   const entityFields: EntityFieldConfig<LeadItem>[] = React.useMemo(
     () => [
+      // Сначала главное: номер, имя и ответственный (в форме и в карточке), затем остальное
       {
-        name: 'lead_id',
-        label: 'ID заявки (UUID)',
-        immutable: true,
-        isSystem: true,
-      },
-      {
-        name: 'created_at',
-        label: 'Дата поступления',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
+        name: 'phone',
+        label: 'Номер телефона',
+        type: 'phone',
+        required: true,
+        // Номер при создании вводит автор лида, менять потом — только с правом «leads.edit_phone»
+        immutable: modalState.mode !== 'create' && !canEditPhone,
+        helperText: modalState.mode !== 'create' && !canEditPhone ? 'Номер меняет только администратор' : undefined,
       },
       {
         name: 'client_name',
         label: profileSchemaReady ? 'Имя клиента' : 'Имя клиента или название точки',
-        required: true,
         immutable: !canEditDetails,
-        placeholder: profileSchemaReady ? 'Например: Айбек' : 'Например: Айбек (Магазин Береке)',
+        placeholder: UNNAMED_CLIENT,
+        // Имя часто неизвестно при первом звонке: пустое сохраняется как «Без имени»
+        helperText: 'Необязательно: если оставить пустым, сохранится «Без имени»',
+      },
+      {
+        name: 'assigned_to',
+        label: 'Ответственный консультант',
+        type: 'select',
+        disabled: !canAssignLeads,
+        immutable: !canAssignLeads,
+        isSystem: !canAssignLeads && !canViewAllLeads && currentUserRole === 'smm',
+        defaultValue: !canAssignLeads && currentUserRole === 'consultant' ? currentUserId : '',
+        helperText: canAssignLeads
+          ? 'Назначение из «Открыт»/«Обработан» переводит лид в «Назначен»'
+          : currentUserRole === 'consultant'
+          ? 'Лид закреплен за вами'
+          : 'Консультанта назначает сотрудник с правом назначения',
+        options: [
+          { value: '', label: '— Не назначен —' },
+          ...consultants.map((c) => ({
+            value: c.user_id,
+            label: `● ${nameOf(c.user_id, c.full_name)} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
+          })),
+        ],
+        // В карточке — имя и цвет сотрудника вместо идентификатора
+        renderCustomView: (_val, lead) =>
+          lead.assigned_user ? (
+            <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
+          ) : (
+            <span className="text-zinc-400">— Не назначен —</span>
+          ),
+      },
+      {
+        name: 'status',
+        label: 'Этап воронки',
+        type: 'status',
+        // Новый лид всегда «Открыт»; смена — только из панели быстрых действий по правилам ролей
+        isSystem: true,
+      },
+      {
+        name: 'meeting_at',
+        label: 'Встреча',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Дата задается при переводе в «Встреча» и переносится кнопкой «Перенести встречу»
+        hidden: (lead) => lead.status !== 'Встреча',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} meeting_at={lead.meeting_at} />,
+      },
+      {
+        name: 'next_contact_at',
+        label: 'Перезвонить',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        hidden: (lead) => lead.status !== 'Перезвонить',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} next_contact_at={lead.next_contact_at} />,
+      },
+      {
+        name: 'postponed_until',
+        label: 'Вернуться к клиенту',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Дата задается при переводе в «Отложен», переносится кнопкой «Перенести возврат»
+        hidden: (lead) => lead.status !== 'Отложен',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} postponed_until={lead.postponed_until} />,
+      },
+      {
+        name: 'trial_until',
+        label: 'Пробный период',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+        // Окончание задается при переводе в «Пробный период», продлевается кнопкой «Продлить пробный период»
+        hidden: (lead) => lead.status !== 'Пробный период',
+        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} trial_until={lead.trial_until} />,
       },
       // Анкета лида (052): до миграции поля скрыты
       {
@@ -778,93 +857,10 @@ function LeadsContent() {
         },
       },
       {
-        name: 'phone',
-        label: 'Номер телефона',
-        type: 'phone',
-        required: true,
-        // Номер при создании вводит автор лида, менять потом — только с правом «leads.edit_phone»
-        immutable: modalState.mode !== 'create' && !canEditPhone,
-        helperText: modalState.mode !== 'create' && !canEditPhone ? 'Номер меняет только администратор' : undefined,
-      },
-      {
         name: 'instagram',
         label: 'Instagram аккаунт',
         immutable: !canEditFullLead,
         placeholder: '@username или ссылка',
-      },
-      {
-        name: 'status',
-        label: 'Этап воронки',
-        type: 'status',
-        // Новый лид всегда «Открыт»; смена — только из панели быстрых действий по правилам ролей
-        isSystem: true,
-      },
-      {
-        name: 'assigned_to',
-        label: 'Ответственный консультант',
-        type: 'select',
-        disabled: !canAssignLeads,
-        immutable: !canAssignLeads,
-        isSystem: !canAssignLeads && !canViewAllLeads && currentUserRole === 'smm',
-        defaultValue: !canAssignLeads && currentUserRole === 'consultant' ? currentUserId : '',
-        helperText: canAssignLeads
-          ? 'Назначение из «Открыт»/«Обработан» переводит лид в «Назначен»'
-          : currentUserRole === 'consultant'
-          ? 'Лид закреплен за вами'
-          : 'Консультанта назначает сотрудник с правом назначения',
-        options: [
-          { value: '', label: '— Не назначен —' },
-          ...consultants.map((c) => ({
-            value: c.user_id,
-            label: `● ${nameOf(c.user_id, c.full_name)} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
-          })),
-        ],
-        // В карточке — имя и цвет сотрудника вместо идентификатора
-        renderCustomView: (_val, lead) =>
-          lead.assigned_user ? (
-            <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
-          ) : (
-            <span className="text-zinc-400">— Не назначен —</span>
-          ),
-      },
-      {
-        name: 'meeting_at',
-        label: 'Встреча',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        // Дата задается при переводе в «Встреча» и переносится кнопкой «Перенести встречу»
-        hidden: (lead) => lead.status !== 'Встреча',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} meeting_at={lead.meeting_at} />,
-      },
-      {
-        name: 'next_contact_at',
-        label: 'Перезвонить',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        hidden: (lead) => lead.status !== 'Перезвонить',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} next_contact_at={lead.next_contact_at} />,
-      },
-      {
-        name: 'postponed_until',
-        label: 'Вернуться к клиенту',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        // Дата задается при переводе в «Отложен», переносится кнопкой «Перенести возврат»
-        hidden: (lead) => lead.status !== 'Отложен',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} postponed_until={lead.postponed_until} />,
-      },
-      {
-        name: 'trial_until',
-        label: 'Пробный период',
-        type: 'datetime',
-        immutable: true,
-        isSystem: true,
-        // Окончание задается при переводе в «Пробный период», продлевается кнопкой «Продлить пробный период»
-        hidden: (lead) => lead.status !== 'Пробный период',
-        renderCustomView: (_val, lead) => <LeadNextStep status={lead.status} trial_until={lead.trial_until} />,
       },
       {
         name: 'comment',
@@ -908,6 +904,19 @@ function LeadsContent() {
         immutable: true,
         isSystem: true,
         hidden: (lead) => !isCancelStatus(lead.status),
+      },
+      {
+        name: 'created_at',
+        label: 'Дата поступления',
+        type: 'datetime',
+        immutable: true,
+        isSystem: true,
+      },
+      {
+        name: 'lead_id',
+        label: 'ID заявки (UUID)',
+        immutable: true,
+        isSystem: true,
       },
     ],
     [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById, nameOf]
@@ -1126,8 +1135,9 @@ function LeadsContent() {
   };
 
   const handleCreateLead = async (newLeadData: Partial<LeadItem>) => {
-    if (!newLeadData.client_name || !newLeadData.phone) {
-      throw new Error('Заполните имя клиента и номер телефона');
+    // Номер обязателен, имя — нет: пустое сохраняется как «Без имени»
+    if (!newLeadData.phone) {
+      throw new Error('Укажите номер телефона');
     }
 
     // Без права назначения лид либо закрепляется за собой (консультант), либо остается свободным
@@ -1139,7 +1149,7 @@ function LeadsContent() {
 
     try {
       await api.leads.create({
-        client_name: newLeadData.client_name,
+        client_name: clientNameOrDefault(newLeadData.client_name),
         phone: newLeadData.phone,
         country_code: newLeadData.country_code || '996',
         instagram: newLeadData.instagram || undefined,

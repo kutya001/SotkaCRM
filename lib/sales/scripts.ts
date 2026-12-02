@@ -7,6 +7,7 @@
  * администратор правит, скрывает и добавляет шаблоны в шторке «Скрипты продаж» (таблица sales_scripts,
  * миграция 053; объединение — lib/sales/catalog.ts).
  */
+import { isUnnamedClient } from '../leads/client-name.ts';
 import { PLATFORM_TARIFFS, employeesText, formatTariffPrice, messagesText, pointsText, type PlatformTariff } from './tariffs.ts';
 import { applyScriptFields, fieldLabelsOf } from './fields.ts';
 
@@ -369,11 +370,12 @@ export interface ScriptFillContext {
 }
 
 /**
- * Подстановка в текст скрипта: {имя} — имя клиента («Здравствуйте, {имя}!» без имени → «Здравствуйте!»,
+ * Подстановка в текст скрипта: {имя} — имя клиента («Здравствуйте, {имя}!» без имени или с «Без имени» → «Здравствуйте!»,
  * «{имя}, подскажите» → «Подскажите»), {менеджер} — имя сотрудника (без имени — «[ваше имя]»).
  */
 export function fillScript(text: string, ctx: ScriptFillContext = {}): string {
-  const client = ctx.clientName?.trim();
+  // «Без имени» — имени нет: обращение без имени, а не «Здравствуйте, Без имени!»
+  const client = isUnnamedClient(ctx.clientName) ? '' : ctx.clientName?.trim();
   const manager = ctx.managerName?.trim() || '[ваше имя]';
   let out = text.replace(/\{менеджер\}/g, manager);
   if (client) {

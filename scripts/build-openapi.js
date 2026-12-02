@@ -1769,9 +1769,9 @@ const openapi = {
       },
       LeadCreatePayload: {
         type: "object",
-        required: ["client_name", "phone"],
+        required: ["phone"],
         properties: {
-          client_name: { type: "string", minLength: 2, example: "Магазин 'Олимп'" },
+          client_name: { type: "string", nullable: true, maxLength: 255, description: "Необязательно: пустое или не переданное — «Без имени»; иначе не короче 2 символов", example: "Магазин 'Олимп'" },
           phone: { type: "string", minLength: 6, example: "555123456" },
           country_code: { type: "string", default: "996" },
           instagram: { type: "string" },
@@ -1786,7 +1786,7 @@ const openapi = {
       LeadUpdatePayload: {
         type: "object",
         properties: {
-          client_name: { type: "string" },
+          client_name: { type: "string", nullable: true, maxLength: 255, description: "Пустое — «Без имени»" },
           phone: { type: "string" },
           country_code: { type: "string" },
           instagram: { type: "string" },

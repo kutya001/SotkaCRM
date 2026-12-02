@@ -442,7 +442,7 @@ function LeadsContent() {
     window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
   }, [filterStatus, filterConsultant]);
 
-  // Автоматическое открытие формы создания при переходе по ?action=create (кнопка FAB)
+  // Автоматическое открытие формы создания при переходе по ?action=create (ссылка «Создать лид» на главной)
   React.useEffect(() => {
     if (searchParams.get('action') === 'create') {
       if (!canCreateLeads) return;
@@ -1375,10 +1375,6 @@ function LeadsContent() {
     });
   };
 
-  // Расчет количества активных фильтров
-  const activeFilterCount =
-    (filterStatus !== 'all' ? 1 : 0) + (filterConsultant !== 'all' ? 1 : 0);
-
   // Ответственный из ссылки может не входить в список консультантов (администратор, отключенный сотрудник)
   const consultantFilterOptions = React.useMemo(() => {
     const options = consultants.map((c) => ({ user_id: c.user_id, name: nameOf(c.user_id, c.full_name) }));
@@ -1388,7 +1384,7 @@ function LeadsContent() {
     return options;
   }, [consultants, filterConsultant, nameOf]);
 
-  // Поля фильтров страницы: окно фильтров шапки и верх окна «Фильтры» реестра
+  // Поля фильтров страницы: верх окна «Фильтры и сортировка» реестра (единственное место фильтров)
   const filterFields = (
     <div className="space-y-3.5">
       <div>
@@ -1428,27 +1424,6 @@ function LeadsContent() {
           ))}
         </select>
       </div>
-    </div>
-  );
-
-  // Содержимое всплывающего окна фильтров TopHeader
-  const filterContent = (
-    <div className="space-y-3.5">
-      {filterFields}
-
-      {activeFilterCount > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            setFilterStatus('all');
-            setFilterConsultant('all');
-          }}
-          className="w-full h-9 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors flex items-center justify-center gap-1.5"
-        >
-          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span>Сбросить фильтры</span>
-        </button>
-      )}
     </div>
   );
 
@@ -1830,11 +1805,6 @@ function LeadsContent() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Быстрый поиск по телефону, имени или заметке..."
-      filterCount={activeFilterCount}
-      filterContent={filterContent}
-      onCreateClick={canCreateLeads ? handleCreateClick : undefined}
-      createTooltip="Добавить лид"
-      hideFab={isAnyModalOpen}
     >
       <div className="space-y-4">
         {!statusSchemaReady && user.isAdmin && (

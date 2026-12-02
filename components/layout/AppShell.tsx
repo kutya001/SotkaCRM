@@ -6,7 +6,6 @@ import { DesktopSidebar } from '@/components/layout/DesktopSidebar';
 import { TopHeader } from '@/components/layout/TopHeader';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { MobileBottomBar } from '@/components/layout/MobileBottomBar';
-import { FAB } from '@/components/layout/FAB';
 import { OperatorPrefixesProvider } from '@/components/phone/OperatorPrefixesProvider';
 import { useToast } from '@/components/ui/Toast';
 import { useUser } from '@/components/auth/AuthProvider';
@@ -14,7 +13,7 @@ import { EmployeeNamesProvider } from '@/components/employees/EmployeeNamesProvi
 import { GuideProvider } from '@/components/onboarding/GuideProvider';
 
 /**
- * Постоянная оболочка приложения: сайдбар, шапки, область контента, FAB и нижняя панель
+ * Постоянная оболочка приложения: сайдбар, шапки, область контента и нижняя панель
  * монтируются один раз в корневом layout и не перемонтируются при переходах между модулями.
  *
  * Свернутость сайдбара и ширина контента хранятся атрибутами на <html>
@@ -31,11 +30,6 @@ export interface ShellPageConfig {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   searchPlaceholder?: string;
-  filterCount?: number;
-  filterContent?: React.ReactNode;
-  onCreateClick?: () => void;
-  createTooltip?: string;
-  hideFab?: boolean;
 }
 
 interface AppShellContextValue {
@@ -122,21 +116,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const role = user.role;
-  // Кнопку создания показывает страница, уже проверившая право; на /leads без регистрации — по праву
-  const canCreate = Boolean(pageConfig?.onCreateClick) || (pathname === '/leads' && user.can('leads.create'));
-  const onCreateClick = pageConfig?.onCreateClick;
-  const createTooltip = pageConfig?.createTooltip || 'Добавить';
-  const hideFab = pageConfig?.hideFab ?? false;
-
-  const handleFabClick = () => {
-    if (!canCreate) return;
-    if (onCreateClick) {
-      onCreateClick();
-    } else if (pathname === '/leads') {
-      window.location.href = '/leads?action=create';
-    }
-  };
-
   return (
     <AppShellContext.Provider value={contextValue}>
       <EmployeeNamesProvider>
@@ -160,8 +139,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           searchQuery={pageConfig?.searchQuery}
           onSearchChange={pageConfig?.onSearchChange}
           searchPlaceholder={pageConfig?.searchPlaceholder}
-          filterCount={pageConfig?.filterCount}
-          filterContent={pageConfig?.filterContent}
           layoutWidth={layoutWidth}
           onToggleLayoutWidth={handleToggleLayoutWidth}
         />
@@ -171,21 +148,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           searchQuery={pageConfig?.searchQuery}
           onSearchChange={pageConfig?.onSearchChange}
           searchPlaceholder={pageConfig?.searchPlaceholder}
-          filterCount={pageConfig?.filterCount}
-          filterContent={pageConfig?.filterContent}
         />
 
         {/* ЦЕНТРАЛЬНАЯ СКРОЛЛИРУЕМАЯ ОБЛАСТЬ: отступ слева задает CSS-переменная --shell-left */}
-        <main className="app-main min-h-screen lg:pt-24 lg:pr-6 lg:pb-8 pt-20 px-3 pb-44">
+        <main className="app-main min-h-screen lg:pt-24 lg:pr-6 pt-20 px-3 pb-[var(--app-bottom-gap)]">
           <div className="app-content mx-auto w-full px-0 sm:px-2 lg:px-4">{children}</div>
         </main>
 
-        {/* Мобильная кнопка FAB под большой палец правой руки (только экраны < 1024px) */}
-        {canCreate && (onCreateClick || pathname === '/leads') && !hideFab && (
-          <FAB onClick={handleFabClick} label={createTooltip} />
-        )}
-
-        {/* На ПК отдельной угловой кнопки нет: «+» — в панели таблицы модуля (DataJournal) */}
+        {/* Кнопка «+» — только в закрепленной панели таблицы модуля (DataJournal): отдельных плавающих кнопок нет */}
 
         <MobileBottomBar userRole={role} />
       </div>

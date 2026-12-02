@@ -3,7 +3,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Search, SlidersHorizontal, X, Menu, User } from 'lucide-react';
+import { Search, X, Menu, User } from 'lucide-react';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { MobileMenuDrawer } from '@/components/layout/MobileMenuDrawer';
 import { useUser } from '@/components/auth/AuthProvider';
@@ -14,8 +14,6 @@ interface MobileHeaderProps {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   searchPlaceholder?: string;
-  filterCount?: number;
-  filterContent?: React.ReactNode;
 }
 
 const MODULE_TITLES: Record<string, string> = {
@@ -37,14 +35,11 @@ export function MobileHeader({
   searchQuery = '',
   onSearchChange,
   searchPlaceholder = 'Поиск по номеру, имени...',
-  filterCount = 0,
-  filterContent,
 }: MobileHeaderProps) {
   const pathname = usePathname();
   const user = useUser();
   const userInitials = user.userName ? user.userName.slice(0, 2).toUpperCase() : null;
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
-  const [isFilterModalOpen, setIsFilterModalOpen] = React.useState(false);
   const [isMenuDrawerOpen, setIsMenuDrawerOpen] = React.useState(false);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -62,10 +57,9 @@ export function MobileHeader({
     });
   };
 
-  // Закрытие поиска и фильтров при смене маршрута
+  // Закрытие поиска и меню при смене маршрута
   React.useEffect(() => {
     setIsSearchOpen(false);
-    setIsFilterModalOpen(false);
     setIsMenuDrawerOpen(false);
   }, [pathname]);
 
@@ -106,24 +100,6 @@ export function MobileHeader({
                   aria-label="Поиск"
                 >
                   <Search className="w-5 h-5" strokeWidth={1.75} />
-                </button>
-              )}
-
-              {filterContent && (
-                <button
-                  type="button"
-                  onClick={() => setIsFilterModalOpen(true)}
-                  data-tour="filters"
-                  className="relative min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 transition-colors island-interactive active:scale-95"
-                  title="Фильтры"
-                  aria-label="Фильтры"
-                >
-                  <SlidersHorizontal className="w-5 h-5" strokeWidth={1.75} />
-                  {filterCount > 0 && (
-                    <span className="absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[10px] flex items-center justify-center font-bold">
-                      {filterCount}
-                    </span>
-                  )}
                 </button>
               )}
 
@@ -179,40 +155,6 @@ export function MobileHeader({
         )}
       </header>
 
-      {/* Мобильная шторка фильтров (Bottom Sheet / Modal) */}
-      {isFilterModalOpen && filterContent && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/50 backdrop-blur-sm animate-in fade-in duration-150">
-          <div
-            className="fixed inset-0"
-            onClick={() => setIsFilterModalOpen(false)}
-          />
-          <div className="relative z-10 w-full max-h-[85vh] overflow-y-auto rounded-t-3xl backdrop-blur-2xl bg-white dark:bg-zinc-900 border-t border-zinc-200 dark:border-zinc-800 p-5 space-y-4 shadow-2xl animate-in slide-in-from-bottom duration-200">
-            <div className="flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-800/60 pb-3">
-              <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4.5 h-4.5 text-zinc-500" strokeWidth={1.75} />
-                <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-                  Фильтры реестра
-                </span>
-                {filterCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-blue-600 text-white text-xs font-bold">
-                    {filterCount}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsFilterModalOpen(false)}
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                aria-label="Закрыть фильтры"
-              >
-                <X className="w-5 h-5" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            <div className="space-y-4 pb-6">{filterContent}</div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

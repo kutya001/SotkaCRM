@@ -16,8 +16,6 @@ interface TopHeaderProps {
   searchQuery?: string;
   onSearchChange?: (query: string) => void;
   searchPlaceholder?: string;
-  filterCount?: number;
-  filterContent?: React.ReactNode;
   layoutWidth?: 'compact' | 'wide';
   onToggleLayoutWidth?: () => void;
 }
@@ -53,8 +51,6 @@ export function TopHeader({
   searchQuery = '',
   onSearchChange,
   searchPlaceholder = 'Быстрый поиск по номеру, имени или магазину...',
-  filterCount = 0,
-  filterContent,
   layoutWidth = 'wide',
   onToggleLayoutWidth,
 }: TopHeaderProps) {

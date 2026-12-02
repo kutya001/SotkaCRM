@@ -481,8 +481,6 @@ export default function TasksPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по задачам, ответственным..."
-      onCreateClick={openCreate}
-      createTooltip="Новая задача"
     >
       <div className="space-y-6 pb-16">
         <DataJournal<TaskItem>

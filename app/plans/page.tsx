@@ -431,8 +431,6 @@ export default function PlansPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по названию или описанию тарифа..."
-      onCreateClick={canManagePlans ? handleOpenCreate : undefined}
-      createTooltip="Добавить тариф"
     >
       <div className="space-y-4">
         {/* Реестр тарифов DataJournal (ЯРУС 3): действия — в стандартном тулбаре и контекстном меню */}

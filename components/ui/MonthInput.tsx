@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Input } from '@/components/ui/Field';
+import { currentMonthISO } from '@/lib/utils/format';
 
 const MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -23,7 +24,7 @@ function applyMonthMask(raw: string): string {
 }
 
 function shiftMonth(value: string, delta: number): string {
-  const base = MONTH_REGEX.test(value) ? value : new Date().toISOString().slice(0, 7);
+  const base = MONTH_REGEX.test(value) ? value : currentMonthISO();
   const [y, m] = base.split('-').map(Number);
   const total = y * 12 + (m - 1) + delta;
   const year = Math.floor(total / 12);

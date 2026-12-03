@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { currentMonthISO } from '@/lib/utils/format';
 
 /**
  * GET /api/v1/dashboard/kpi — показатели главной страницы.
@@ -14,7 +15,7 @@ export async function GET(_req: NextRequest) {
     const { profile, canViewAll } = await requirePermission('dashboard.menu');
     const admin = createAdminClient();
     const me = profile.user_id;
-    const currentMonth = new Date().toISOString().substring(0, 7);
+    const currentMonth = currentMonthISO();
 
     const scope = {
       leads: canViewAll('leads') ? 'all' : 'own',

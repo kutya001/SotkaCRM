@@ -12,7 +12,7 @@ import {
   type JournalExternalFilter,
 } from '@/components/ui/DataJournal';
 import { FormattedDate } from '@/components/ui/FormattedDate';
-import { formatMonth } from '@/lib/utils/format';
+import { formatMonth, todayISODate, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api/client';
@@ -210,8 +210,8 @@ export default function PayoutsPage() {
     }
   };
 
-  const currentMonthStr = new Date().toISOString().substring(0, 7);
-  const todayStr = new Date().toISOString().substring(0, 10);
+  const currentMonthStr = currentMonthISO();
+  const todayStr = todayISODate();
 
   // Состояние формы создания операции (Admin)
   const [formData, setFormData] = React.useState<{

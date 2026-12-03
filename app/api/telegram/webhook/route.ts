@@ -43,7 +43,7 @@ async function handlePassword(chatId: number) {
       : res.status === 'inactive'
       ? 'Учетная запись в CRM заблокирована — обратитесь к администратору.'
       : 'Чат не привязан к сотруднику CRM. Подключите Telegram в CRM: Профиль → Telegram.';
-  await reply(chatId, `❌ ${escapeTelegramHtml(text)}`);
+  await reply(chatId, `<b>Код не отправлен.</b> ${escapeTelegramHtml(text)}`);
 }
 
 async function reply(chatId: number, html: string) {
@@ -76,13 +76,13 @@ async function handleStart(chatId: number, code: string | undefined, username: s
         : res.error === 'user_inactive'
         ? 'Учетная запись в CRM заблокирована — обратитесь к администратору.'
         : 'Код привязки не найден. Получите новый в CRM: Профиль → Telegram → «Подключить».';
-    await reply(chatId, `❌ ${escapeTelegramHtml(reason)}`);
+    await reply(chatId, `<b>Telegram не подключен.</b> ${escapeTelegramHtml(reason)}`);
     return;
   }
 
   await reply(
     chatId,
-    `✅ <b>Telegram подключен</b>\nСотрудник: ${escapeTelegramHtml(res.full_name || '')}\n\n` +
+    `<b>Telegram подключен</b>\nСотрудник: ${escapeTelegramHtml(res.full_name || '')}\n\n` +
       'Сюда будут приходить уведомления о начислениях и выплатах, подключениях, назначенных лидах и сообщения администратора. ' +
       'Виды уведомлений можно настроить в CRM: Профиль → Telegram.'
   );
@@ -113,7 +113,7 @@ async function handleStatus(chatId: number) {
     : '—';
   await reply(
     chatId,
-    `✅ Подключено: <b>${escapeTelegramHtml(data.full_name)}</b>\nС ${since}${data.is_active ? '' : '\n⚠️ Учетная запись заблокирована'}`
+    `Подключено: <b>${escapeTelegramHtml(data.full_name)}</b>\nС ${since}${data.is_active ? '' : '\n<b>Учетная запись заблокирована</b>'}`
   );
 }
 

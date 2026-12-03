@@ -6,12 +6,13 @@ import { revalidatePath } from 'next/cache';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { notifyMaintenanceAccruals } from '@/lib/services/connection-notifications';
 import { connectionOrderError, type ConnectionAccrualHistoryRow } from '@/lib/payroll/connection-order';
+import { todayISODate, currentMonthISO } from '@/lib/utils/format';
 
 export async function POST(req: NextRequest) {
   try {
     await requirePermission('connections.accrue');
 
-    let targetMonth = new Date().toISOString().slice(0, 7);
+    let targetMonth = currentMonthISO();
     // Бонус за подключение начисляется автоматически (триггер 035): процедура по умолчанию — сопровождение
     let accrualType: 'all' | 'connection' | 'maintenance' = 'maintenance';
 
@@ -143,7 +144,7 @@ export async function POST(req: NextRequest) {
         )
       );
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = todayISODate();
 
       let connectionBonusesCreated = 0;
       let maintenanceBonusesCreated = 0;

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { DataJournal, JournalMenuItem, type ColumnDef } from '@/components/ui/DataJournal';
 import { FormattedDate } from '@/components/ui/FormattedDate';
-import { formatDateOnly } from '@/lib/utils/format';
+import { formatDateOnly, todayISODate } from '@/lib/utils/format';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api/client';
 import {
@@ -71,7 +71,7 @@ export default function PlansPage() {
     billing_period: 'Месяц',
     description: '',
     is_active: true,
-    effective_from: new Date().toISOString().substring(0, 10),
+    effective_from: todayISODate(),
   });
 
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -79,7 +79,7 @@ export default function PlansPage() {
   // История цен по датам тарифа (plan_prices) внутри формы
   const [priceItems, setPriceItems] = React.useState<PlanPriceItem[]>([]);
   const [isPriceItemsLoading, setIsPriceItemsLoading] = React.useState(false);
-  const [inlinePriceDate, setInlinePriceDate] = React.useState(new Date().toISOString().substring(0, 10));
+  const [inlinePriceDate, setInlinePriceDate] = React.useState(todayISODate());
   const [inlinePriceValue, setInlinePriceValue] = React.useState<number>(0);
   const [isAddingInlinePrice, setIsAddingInlinePrice] = React.useState(false);
 
@@ -137,9 +137,9 @@ export default function PlansPage() {
       billing_period: plan.billing_period,
       description: plan.description || '',
       is_active: plan.is_active,
-      effective_from: new Date().toISOString().substring(0, 10),
+      effective_from: todayISODate(),
     });
-    setInlinePriceDate(new Date().toISOString().substring(0, 10));
+    setInlinePriceDate(todayISODate());
     setInlinePriceValue(Number(plan.price));
     setPriceItems([]);
     setIsPriceItemsLoading(true);
@@ -163,7 +163,7 @@ export default function PlansPage() {
       billing_period: 'Месяц',
       description: '',
       is_active: true,
-      effective_from: new Date().toISOString().substring(0, 10),
+      effective_from: todayISODate(),
     });
     setPriceItems([]);
     setEditModal({ isOpen: true, isNew: true, plan: null });

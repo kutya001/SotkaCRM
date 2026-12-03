@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
+import { checkRateLimit, createRateLimitResponse, LOGIN_ATTEMPTS_POLICY, loginRateLimitKey } from '@/lib/api/rate-limit';
 
 const LoginSchema = z.object({
   login: z.string().min(3, 'Логин должен содержать минимум 3 символа'),
@@ -19,6 +20,10 @@ export async function POST(req: NextRequest) {
       .toLowerCase()
       .replace(/^@/, '')
       .replace(/@internal\.sotka\.kg$/, '');
+
+    // Лимит по логину: перебор пароля с разных адресов тоже упирается в него
+    const limit = await checkRateLimit(loginRateLimitKey('login', cleanLogin), LOGIN_ATTEMPTS_POLICY);
+    if (!limit.success) return createRateLimitResponse(limit);
 
     const syntheticEmail = `${cleanLogin}@internal.sotka.kg`;
     const supabase = await createClient();

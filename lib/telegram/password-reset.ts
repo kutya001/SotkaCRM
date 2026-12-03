@@ -164,15 +164,34 @@ export async function confirmPasswordReset(rawLogin: string, rawCode: string, ne
     return { status: 'expired' };
   }
 
+  // Попытка засчитывается до сравнения кода и атомарно: счетчик меняется, только если его никто не
+  // обновил после чтения. Параллельные запросы с тем же значением отсекаются без проверки кода.
+  const attempts = reset.attempts + 1;
+  const exhausted = attempts >= RESET_MAX_ATTEMPTS;
+  const { data: counted } = await admin
+    .from('telegram_password_resets')
+    .update({ attempts })
+    .eq('id', reset.id)
+    .eq('attempts', reset.attempts)
+    .is('used_at', null)
+    .select('id');
+  if (!counted?.length) return { status: 'invalid_code', attemptsLeft: Math.max(0, RESET_MAX_ATTEMPTS - attempts) };
+
   if (code.length !== 6 || hashCode(user.user_id, code) !== reset.code_hash) {
-    const attempts = reset.attempts + 1;
-    const exhausted = attempts >= RESET_MAX_ATTEMPTS;
-    await admin
-      .from('telegram_password_resets')
-      .update({ attempts, ...(exhausted ? { used_at: new Date().toISOString() } : {}) })
-      .eq('id', reset.id);
+    if (exhausted) {
+      await admin.from('telegram_password_resets').update({ used_at: new Date().toISOString() }).eq('id', reset.id);
+    }
     return exhausted ? { status: 'expired' } : { status: 'invalid_code', attemptsLeft: RESET_MAX_ATTEMPTS - attempts };
   }
+
+  // Код одноразовый: гасим его до смены пароля, второй запрос с тем же кодом сюда не пройдет
+  const { data: claimed } = await admin
+    .from('telegram_password_resets')
+    .update({ used_at: new Date().toISOString() })
+    .eq('id', reset.id)
+    .is('used_at', null)
+    .select('id');
+  if (!claimed?.length) return { status: 'expired' };
 
   const { error: authError } = await createAdminClient().auth.admin.updateUserById(user.auth_id, { password: newPassword });
   if (authError) throw new Error(authError.message);

@@ -8,7 +8,7 @@ import { DataJournal, JournalMenuItem, type ColumnDef, type DataJournalTab } fro
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useToast } from '@/components/ui/Toast';
 import { PhoneInput, usePhoneParts } from '@/components/ui/PhoneInput';
-import { formatMonth } from '@/lib/utils/format';
+import { formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { api } from '@/lib/api/client';
 import {
@@ -143,7 +143,7 @@ export default function EmployeesPage() {
   // Персональные процентные ставки сотрудника (мотивация)
   const [employeeRates, setEmployeeRates] = React.useState<EmployeeRateHistoryItem[]>([]);
   const [isRatesLoading, setIsRatesLoading] = React.useState(false);
-  const [newRatePeriod, setNewRatePeriod] = React.useState(new Date().toISOString().substring(0, 7));
+  const [newRatePeriod, setNewRatePeriod] = React.useState(currentMonthISO());
   const [newConnPercent, setNewConnPercent] = React.useState<number>(50);
   const [newMaintPercent, setNewMaintPercent] = React.useState<number>(10);
   const [isAddingRate, setIsAddingRate] = React.useState(false);
@@ -284,7 +284,7 @@ export default function EmployeesPage() {
     setEditColor(emp.color || DEFAULT_EMPLOYEE_COLOR);
     setEditIsActive(emp.is_active);
     setEditProfile(employeeProfileToForm(emp));
-    setNewRatePeriod(new Date().toISOString().substring(0, 7));
+    setNewRatePeriod(currentMonthISO());
     setNewConnPercent(50);
     setNewMaintPercent(10);
     setEmployeeRates([]);

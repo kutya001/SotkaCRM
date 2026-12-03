@@ -129,6 +129,12 @@ assert.deepEqual(parsePrefixList('770-779, 220–228 600; 996'), {
 });
 assert.deepEqual(parsePrefixList('700, 70, abc, 779-770, 100-300').invalid, ['70', 'abc', '779-770', '100-300'], 'плохие коды и диапазоны');
 assert.deepEqual(parsePrefixList('').prefixes, []);
+// Пробелы вокруг дефиса не разрывают диапазон
+assert.deepEqual(parsePrefixList('770 - 779, 600'), {
+  prefixes: ['600', '770', '771', '772', '773', '774', '775', '776', '777', '778', '779'],
+  invalid: [],
+}, 'диапазон с пробелами вокруг дефиса');
+assert.deepEqual(parsePrefixList('220 –228').prefixes.length, 9, 'тире с пробелом с одной стороны');
 assert.equal(formatPrefixList(DEFAULT_KG_OPERATOR_PREFIXES.beeline), '220–228, 600, 770–779, 996');
 assert.equal(formatPrefixList(['501', '500', '507']), '500, 501, 507', 'два подряд — через запятую');
 assert.deepEqual(parsePrefixList(formatPrefixList(DEFAULT_KG_OPERATOR_PREFIXES.mega)).prefixes, [...DEFAULT_KG_OPERATOR_PREFIXES.mega].sort());

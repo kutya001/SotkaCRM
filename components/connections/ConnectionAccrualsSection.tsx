@@ -9,7 +9,7 @@ import { useConfirm } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input } from '@/components/ui/Field';
-import { formatMonth } from '@/lib/utils/format';
+import { formatMonth, todayISODate, currentMonthISO } from '@/lib/utils/format';
 import {
   Banknote,
   CheckCircle2,
@@ -86,8 +86,8 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
 
   const openEditModal = (item: RealPostingItem) => {
     setEditingPosting(item);
-    setEditActualDate(item.actual_date || new Date().toISOString().slice(0, 10));
-    setEditSettlementMonth(item.settlement_month || new Date().toISOString().slice(0, 7));
+    setEditActualDate(item.actual_date || todayISODate());
+    setEditSettlementMonth(item.settlement_month || currentMonthISO());
     setEditAmount(String(item.amount || ''));
     setEditNote(item.note || '');
   };

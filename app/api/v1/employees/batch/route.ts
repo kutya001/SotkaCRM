@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PG_UUID_REGEX } from '@/lib/validations';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { requirePermission } from '@/lib/auth/check-role';
+import { roleAssignmentError } from '@/lib/auth/admin-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 
@@ -86,6 +87,8 @@ export async function POST(req: NextRequest) {
       if (!role) {
         return apiError('Роль не найдена', 'NOT_FOUND', 404);
       }
+      const denied = await roleAssignmentError(ctx, { roleId: input.role_id, targetUserIds: uniqueIds });
+      if (denied) return apiError(denied, 'FORBIDDEN', 403);
 
       // Триггер trg_users_sync_role синхронизирует устаревший enum role из role_id
       const { data, error } = await admin

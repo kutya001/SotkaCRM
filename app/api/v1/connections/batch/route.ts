@@ -6,6 +6,7 @@ import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { connectionOrderError, type ConnectionAccrualHistoryRow } from '@/lib/payroll/connection-order';
 import { assignConnectionStaff, connectionOwnScopeFilter, deleteConnection, setConnectionConfirmation } from '@/lib/services/connections';
 import { notifyMaintenanceAccruals } from '@/lib/services/connection-notifications';
+import { todayISODate, currentMonthISO } from '@/lib/utils/format';
 
 /** Право на конкретное массовое действие (в дополнение к «connections.bulk») */
 const BATCH_ACTION_PERMISSION: Record<string, string> = {
@@ -171,7 +172,7 @@ export async function POST(req: NextRequest) {
     // 2. Действие: Выборочное начисление бонусов по списку подключений
     if (action === 'accrue_selected') {
       const mode = (payload?.mode || 'maintenance').toLowerCase();
-      const settlementMonth = payload?.month || payload?.settlement_month || new Date().toISOString().slice(0, 7);
+      const settlementMonth = payload?.month || payload?.settlement_month || currentMonthISO();
       const startedAtIso = new Date().toISOString();
 
       // 2.1. Попытка вызова RPC-процедуры в СУБД
@@ -310,8 +311,8 @@ export async function POST(req: NextRequest) {
                 amount: splitAmount(feeConn, users.length, i),
                 settlement_month: accMonth,
                 accrual_month: accMonth,
-                actual_date: new Date().toISOString().slice(0, 10),
-                payout_date: new Date().toISOString().slice(0, 10),
+                actual_date: todayISODate(),
+                payout_date: todayISODate(),
                 status: 'completed',
                 note: label,
                 comment: label,
@@ -387,8 +388,8 @@ export async function POST(req: NextRequest) {
                 amount: splitAmount(feeMaint, maintUsers.length, i),
                 settlement_month: settlementMonth,
                 accrual_month: settlementMonth,
-                actual_date: new Date().toISOString().slice(0, 10),
-                payout_date: new Date().toISOString().slice(0, 10),
+                actual_date: todayISODate(),
+                payout_date: todayISODate(),
                 status: 'completed',
                 note: label,
                 comment: label,

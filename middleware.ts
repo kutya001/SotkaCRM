@@ -18,8 +18,9 @@ export async function middleware(request: NextRequest) {
 
   if (policy) {
     const clientIp = getClientIp(request);
-    // Для вебхуков Sotka проверяем также заголовок x-api-key если есть
-    const apiKey = request.headers.get('x-api-key') || '';
+    // x-api-key присылает сам клиент: учитываем его только для синхронизации Sotka,
+    // иначе новое значение в каждом запросе дает новую «корзину» и обходит лимит входа
+    const apiKey = pathname === '/api/sync/sotka' ? request.headers.get('x-api-key') || '' : '';
     const rateLimitIdentifier = `${pathname}:${clientIp}${apiKey ? `:${apiKey}` : ''}`;
 
     rateLimitResult = await checkRateLimit(rateLimitIdentifier, policy);

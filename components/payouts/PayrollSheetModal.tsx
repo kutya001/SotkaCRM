@@ -18,7 +18,7 @@ import { api } from '@/lib/api/client';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { SALARY_OPERATION_TYPE_LABELS, type SalaryOperationType } from '@/lib/validations';
-import { formatDateOnly, formatMonth } from '@/lib/utils/format';
+import { formatDateOnly, formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import type { UserRole } from '@/types/database.types';
 
@@ -67,7 +67,7 @@ export function PayrollSheetModal({
   employees,
   months,
 }: PayrollSheetModalProps) {
-  const currentMonthStr = new Date().toISOString().substring(0, 7);
+  const currentMonthStr = currentMonthISO();
   const user = useUser();
   const isPrivileged = user.canViewAll('payouts') || currentUserRole === 'admin';
 

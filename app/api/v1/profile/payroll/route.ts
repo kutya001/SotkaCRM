@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { computePayrollSheet } from '@/lib/payroll/server';
 import { SETTLEMENT_MONTH_REGEX } from '@/lib/payroll/classify';
 import { PG_UUID_REGEX } from '@/lib/validations';
+import { currentMonthISO } from '@/lib/utils/format';
 
 /** Расчетный листок в профиле: payouts.menu; чужой — payouts.view_all */
 export async function GET(req: NextRequest) {
@@ -14,7 +15,7 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const requestedEmpId = searchParams.get('employeeId') || searchParams.get('userId');
-    const month = searchParams.get('month') || new Date().toISOString().substring(0, 7);
+    const month = searchParams.get('month') || currentMonthISO();
 
     if (!SETTLEMENT_MONTH_REGEX.test(month)) {
       return apiError('Расчетный месяц должен быть в формате ГГГГ-ММ', 'VALIDATION_ERROR', 400);

@@ -396,9 +396,6 @@ export default function GoalsPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по сотрудникам и периодам..."
-      onCreateClick={isAdmin ? openCreate : undefined}
-      createTooltip="Поставить план"
-      hideFab={!isAdmin}
     >
       <div className="space-y-6 pb-16">
         <DataJournal<PlanItem>

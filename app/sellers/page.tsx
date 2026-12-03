@@ -11,6 +11,7 @@ import {
   type ColumnDef,
   type StatusOption,
   type DataJournalTab,
+  type JournalExternalFilter,
 } from '@/components/ui/DataJournal';
 import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { EntityModal, type EntityFieldConfig } from '@/components/ui/EntityModal';
@@ -1375,16 +1376,9 @@ export default function SellersPage() {
     },
   ];
 
-  // Расчет количества активных фильтров (ЯРУС 1)
-  const activeFilterCount =
-    (filterActive !== 'all' ? 1 : 0) +
-    (filterManager !== 'all' ? 1 : 0) +
-    (filterSubscription !== 'all' ? 1 : 0);
-
-  // Содержимое всплывающего окна фильтров TopHeader / MobileHeader
-  const filterContent = (
+  // Поля фильтров страницы — верх окна «Фильтры» реестра
+  const filterFields = (
     <div className="space-y-3.5">
-
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
           Подписка в Sotka HQ
@@ -1444,24 +1438,49 @@ export default function SellersPage() {
           )}
         </select>
       </div>
-
-      {activeFilterCount > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            setCuratorTab(canViewAllSellers ? 'all' : 'my');
-            setFilterActive('all');
-            setFilterManager('all');
-            setFilterSubscription('all');
-          }}
-          className="w-full h-9 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors flex items-center justify-center gap-1.5"
-        >
-          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span>Сбросить фильтры</span>
-        </button>
-      )}
     </div>
   );
+
+  // Подписка, активность и консультант — чипами в строке «Активные фильтры» реестра (снять — крестиком)
+  const externalFilters: JournalExternalFilter[] = React.useMemo(() => {
+    const chips: JournalExternalFilter[] = [];
+    if (filterSubscription !== 'all') {
+      const option = SUBSCRIPTION_OPTIONS.find((o) => o.value === filterSubscription);
+      chips.push({
+        key: 'subscription',
+        label: 'Подписка',
+        value: filterSubscription === 'active' ? 'Активна' : option?.label || filterSubscription,
+        dotClassName: option?.dotColor,
+        onRemove: () => setFilterSubscription('all'),
+      });
+    }
+    if (filterActive !== 'all') {
+      chips.push({
+        key: 'active',
+        label: 'Активность',
+        value: filterActive === 'true' ? 'Только активные' : 'Только неактивные',
+        dotClassName: filterActive === 'true' ? 'bg-emerald-500' : 'bg-zinc-400',
+        onRemove: () => setFilterActive('all'),
+      });
+    }
+    if (filterManager !== 'all') {
+      const managerId = filterManager === 'my' ? currentUserId : filterManager;
+      const manager = managers.find((m) => m.user_id === managerId);
+      chips.push({
+        key: 'manager',
+        label: 'Консультант',
+        value:
+          filterManager === 'my'
+            ? 'Мои продавцы'
+            : filterManager === 'unassigned'
+              ? 'Без консультанта'
+              : nameOf(filterManager, manager?.full_name),
+        dotColor: filterManager === 'unassigned' ? '#9CA3AF' : manager?.color || undefined,
+        onRemove: () => setFilterManager('all'),
+      });
+    }
+    return chips;
+  }, [filterSubscription, filterActive, filterManager, managers, currentUserId, nameOf]);
 
   // Контекстные действия тулбара реестра продавцов (ЯРУС 3); «Обновить» — стандартная кнопка DataJournal
   const sellerActions = (
@@ -1682,8 +1701,6 @@ export default function SellersPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по имени, телефону или магазину..."
-      filterCount={activeFilterCount}
-      filterContent={filterContent}
     >
       <div className="space-y-4">
         {/* УНИВЕРСАЛЬНЫЙ РЕЕСТР DATAJOURNAL (ЯРУС 3) */}
@@ -1706,6 +1723,8 @@ export default function SellersPage() {
             tabs={sellerTabs}
             activeTab={curatorTab}
             onTabChange={handleTabChange}
+            externalFilters={externalFilters}
+            externalFiltersPanel={filterFields}
             enableSelection={canBulk}
             selectedIds={selectedSellerIds}
             onSelectionChange={setSelectedSellerIds}

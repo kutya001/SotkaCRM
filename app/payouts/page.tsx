@@ -4,7 +4,13 @@ import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import * as React from 'react';
 import Link from 'next/link';
 import { AppLayout } from '@/components/layout/AppLayout';
-import { DataJournal, JournalMenuItem, type ColumnDef, type DataJournalTab } from '@/components/ui/DataJournal';
+import {
+  DataJournal,
+  JournalMenuItem,
+  type ColumnDef,
+  type DataJournalTab,
+  type JournalExternalFilter,
+} from '@/components/ui/DataJournal';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { formatMonth } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
@@ -759,16 +765,11 @@ export default function PayoutsPage() {
     []
   );
 
-  const activeFilterCount =
-    (selectedMonth !== 'all' ? 1 : 0) +
-    (selectedCategory !== 'all' ? 1 : 0) +
-    (selectedEmployee !== 'all' ? 1 : 0);
-
   const filterSelectClass =
     'w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none';
 
-  // Фильтры TopHeader
-  const filterContent = (
+  // Поля фильтров страницы — верх окна «Фильтры» реестра
+  const filterFields = (
     <div className="space-y-3.5">
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
@@ -829,6 +830,38 @@ export default function PayoutsPage() {
       </div>
     </div>
   );
+
+  // Расчетный месяц, сотрудник и вид операции — чипами в строке «Активные фильтры» реестра (снять — крестиком)
+  const externalFilters: JournalExternalFilter[] = React.useMemo(() => {
+    const chips: JournalExternalFilter[] = [];
+    if (selectedMonth !== 'all') {
+      chips.push({
+        key: 'month',
+        label: 'Месяц',
+        value: formatMonth(selectedMonth),
+        onRemove: () => setSelectedMonth('all'),
+      });
+    }
+    if (selectedEmployee !== 'all') {
+      const employee = employees.find((e) => e.user_id === selectedEmployee);
+      chips.push({
+        key: 'employee',
+        label: 'Сотрудник',
+        value: nameOf(selectedEmployee, employee?.full_name),
+        dotColor: employee?.color || undefined,
+        onRemove: () => setSelectedEmployee('all'),
+      });
+    }
+    if (selectedCategory !== 'all') {
+      chips.push({
+        key: 'category',
+        label: 'Вид операции',
+        value: SALARY_OPERATION_TYPE_LABELS[selectedCategory as SalaryOperationType] || selectedCategory,
+        onRemove: () => setSelectedCategory('all'),
+      });
+    }
+    return chips;
+  }, [selectedMonth, selectedEmployee, selectedCategory, employees, nameOf]);
 
   // Контекстные действия тулбара реестра
   const payoutActions = (
@@ -961,10 +994,6 @@ export default function PayoutsPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по сотруднику, виду операции или примечанию..."
-      filterCount={activeFilterCount}
-      filterContent={filterContent}
-      onCreateClick={canCreatePayout ? () => setIsCreateOpen(true) : undefined}
-      createTooltip="Оформить операцию по ЗП"
     >
       <div className="space-y-4">
         {/* Универсальный реестр DataJournal: сводка, вкладки видов операций и действия — в стандартном тулбаре */}
@@ -981,6 +1010,8 @@ export default function PayoutsPage() {
           tabs={payoutTabs}
           activeTab={selectedTab}
           onTabChange={handleTabChange}
+          externalFilters={externalFilters}
+          externalFiltersPanel={filterFields}
           onCreateClick={canCreatePayout ? () => setIsCreateOpen(true) : undefined}
           createTooltip="Оформить операцию по ЗП"
           onRefresh={fetchData}

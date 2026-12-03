@@ -531,7 +531,6 @@ export default function TelegramPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по сообщениям, получателям, ошибкам..."
-      hideFab
     >
       <div className="space-y-6 pb-16">
         {/* Вкладки страницы: журнал сообщений / подключения сотрудников */}

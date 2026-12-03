@@ -51,6 +51,16 @@ import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { KanbanBoard, type KanbanConfig } from '@/components/ui/KanbanBoard';
 import { mergeColumnOrder } from '@/lib/utils/column-order';
+import {
+  DEFAULT_PAGE_SIZE,
+  PAGE_SIZE_OPTIONS,
+  SORT_LEVELS_MAX,
+  cycleHeaderSort,
+  parsePageSize,
+  parseSortRules,
+  sortRows,
+  type SortRule,
+} from '@/lib/utils/sort-rules';
 import { cn } from '@/lib/utils/cn';
 
 function UrlSearchParamsSync({ onQuery }: { onQuery: (q: string) => void }) {
@@ -248,6 +258,9 @@ export interface DataJournalProps<T extends Record<string, any>> {
 }
 
 type JournalViewMode = 'table' | 'cards' | 'kanban';
+
+/** Размер страницы — общая настройка всех модулей */
+const PAGE_SIZE_STORAGE_KEY = 'datajournal_page_size';
 
 /** Компактные строки таблиц — общая настройка всех модулей */
 const COMPACT_ROWS_STORAGE_KEY = 'datajournal_compact_rows';
@@ -1538,6 +1551,145 @@ function StatusSheet({
   );
 }
 
+/** Подписи направления сортировки по типу колонки */
+function sortOrderLabels<T>(col: ColumnDef<T> | undefined): { asc: string; desc: string } {
+  if (col?.type === 'date' || col?.type === 'datetime' || col?.type === 'month' || col?.filterType === 'dateRange') {
+    return { asc: 'Сначала старые', desc: 'Сначала новые' };
+  }
+  if (col?.type === 'number' || col?.type === 'currency' || col?.filterType === 'range') {
+    return { asc: 'По возрастанию', desc: 'По убыванию' };
+  }
+  return { asc: 'А → Я', desc: 'Я → А' };
+}
+
+/**
+ * Раздел «Сортировка» окна «Фильтры и сортировка»: уровни «поле + направление» (до SORT_LEVELS_MAX),
+ * быстрые варианты «Сначала новые» / «Сначала старые» по дате записи.
+ */
+function SortRulesEditor<T extends Record<string, any>>({
+  columns,
+  rules,
+  onChange,
+}: {
+  columns: ColumnDef<T>[];
+  rules: SortRule[];
+  onChange: (rules: SortRule[]) => void;
+}) {
+  const sortable = columns.filter((c) => c.sortable !== false && c.key !== 'actions');
+  if (sortable.length === 0) return null;
+  // Дата записи для быстрых вариантов: «Поступил» / created_at или первая колонка-дата
+  const dateCol =
+    sortable.find((c) => c.key === 'created_at') ||
+    sortable.find((c) => c.type === 'datetime' || c.type === 'date');
+  const isPreset = (order: 'asc' | 'desc') =>
+    Boolean(dateCol) && rules.length === 1 && rules[0].field === dateCol!.key && rules[0].order === order;
+  const unused = sortable.filter((c) => !rules.some((r) => r.field === c.key));
+  const chip = (active: boolean) =>
+    cn(
+      'h-8 px-3 rounded-xl text-xs font-semibold border transition-colors',
+      active
+        ? 'bg-zinc-900 text-white border-transparent dark:bg-white dark:text-zinc-900'
+        : 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+    );
+
+  return (
+    <div className="rounded-xl border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30 p-3 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+          <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />
+          Сортировка
+        </span>
+        {rules.length > 0 ? (
+          <button type="button" onClick={() => onChange([])} className="text-[11px] font-medium text-rose-600 dark:text-rose-400 hover:underline">
+            Сбросить сортировку
+          </button>
+        ) : (
+          <span className="text-[11px] text-zinc-400">Порядок по умолчанию</span>
+        )}
+      </div>
+
+      {dateCol && (
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className={chip(isPreset('desc'))} onClick={() => onChange([{ field: dateCol.key, order: 'desc' }])}>
+            Сначала новые
+          </button>
+          <button type="button" className={chip(isPreset('asc'))} onClick={() => onChange([{ field: dateCol.key, order: 'asc' }])}>
+            Сначала старые
+          </button>
+        </div>
+      )}
+
+      {rules.map((rule, index) => {
+        const col = sortable.find((c) => c.key === rule.field);
+        const labels = sortOrderLabels(col);
+        const choices = sortable.filter((c) => c.key === rule.field || !rules.some((r) => r.field === c.key));
+        const update = (patch: Partial<SortRule>) => onChange(rules.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+        return (
+          // Уровень — две строки: номер, поле и «убрать»; ниже — направление на всю ширину
+          <div key={`${rule.field}-${index}`} className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <span className="w-5 h-5 rounded-md bg-zinc-200 dark:bg-zinc-700 text-[10px] font-bold text-zinc-700 dark:text-zinc-200 flex items-center justify-center flex-shrink-0">
+                {index + 1}
+              </span>
+              <select
+                value={rule.field}
+                onChange={(e) => update({ field: e.target.value })}
+                className="h-8 min-w-0 flex-1 px-2 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
+                aria-label={`Уровень ${index + 1}: поле`}
+              >
+                {choices.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => onChange(rules.filter((_, i) => i !== index))}
+                className="h-8 w-8 rounded-xl flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 flex-shrink-0"
+                title="Убрать уровень"
+                aria-label={`Убрать уровень ${index + 1}`}
+              >
+                <X className="w-3.5 h-3.5" strokeWidth={2} />
+              </button>
+            </div>
+            <div className="ml-[26px] grid grid-cols-2 rounded-xl bg-zinc-200/60 dark:bg-zinc-800/60 p-0.5">
+              {(['asc', 'desc'] as const).map((order) => (
+                <button
+                  key={order}
+                  type="button"
+                  onClick={() => update({ order })}
+                  aria-pressed={rule.order === order}
+                  className={cn(
+                    'h-7 px-2 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors',
+                    rule.order === order
+                      ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
+                      : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
+                  )}
+                >
+                  {order === 'asc' ? <ArrowUp className="w-3 h-3" strokeWidth={2} /> : <ArrowDown className="w-3 h-3" strokeWidth={2} />}
+                  {labels[order]}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+
+      {rules.length < SORT_LEVELS_MAX && unused.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onChange([...rules, { field: unused[0].key, order: 'asc' }])}
+          className="h-8 px-3 rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5"
+        >
+          <Plus className="w-3.5 h-3.5" strokeWidth={2} />
+          {rules.length === 0 ? 'Сортировать по полю' : 'Добавить уровень'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface ContextMenuPayload<T> {
   x: number;
   y: number;
@@ -2155,10 +2307,32 @@ export function DataJournal<T extends Record<string, any>>({
 
   // 5. Поиск, сортировка и фильтрация в заголовках (th)
   const [searchQuery, setSearchQuery] = React.useState('');
-  const [sortConfig, setSortConfig] = React.useState<{
-    field: string;
-    order: 'asc' | 'desc' | null;
-  }>({ field: '', order: null });
+  // Многоуровневая сортировка (lib/utils/sort-rules.ts): заголовок колонки — один уровень, окно
+  // «Фильтры и сортировка» — несколько; запоминается для модуля (localStorage)
+  const [sortRules, setSortRulesState] = React.useState<SortRule[]>([]);
+  React.useEffect(() => {
+    try {
+      setSortRulesState(
+        parseSortRules(
+          localStorage.getItem(`datajournal_${storageKey}_sort`),
+          initialColumns.map((c) => c.key)
+        )
+      );
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- читается один раз для модуля
+  }, [storageKey]);
+  const setSortRules = React.useCallback(
+    (update: SortRule[] | ((prev: SortRule[]) => SortRule[])) => {
+      setSortRulesState((prev) => {
+        const next = typeof update === 'function' ? update(prev) : update;
+        try {
+          localStorage.setItem(`datajournal_${storageKey}_sort`, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+    },
+    [storageKey]
+  );
 
   // Фильтры колонок: живут в пределах вкладки браузера (sessionStorage), чтобы при новом
   // входе в модуль не оказаться с незаметно включенным старым фильтром
@@ -2240,13 +2414,7 @@ export function DataJournal<T extends Record<string, any>>({
     setActiveDropdown((prev) => (prev === type ? null : type));
   };
 
-  const handleSort = (field: string) => {
-    setSortConfig((prev) => {
-      if (prev.field !== field) return { field, order: 'asc' };
-      if (prev.order === 'asc') return { field, order: 'desc' };
-      return { field: '', order: null };
-    });
-  };
+  const handleSort = (field: string) => setSortRules((prev) => cycleHeaderSort(prev, field));
 
   const updateColumnFilter = (key: string, updates: Partial<ColumnFilterState>) => {
     setColumnFilters((prev) => {
@@ -2418,23 +2586,17 @@ export function DataJournal<T extends Record<string, any>>({
   }, [data, effectiveSearch, columnFilters, initialColumns]);
 
   const sortedData = React.useMemo(() => {
-    if (!sortConfig.field || !sortConfig.order) return filteredData;
-    const { field, order } = sortConfig;
-    return [...filteredData].sort((a, b) => {
-      const aVal = a[field];
-      const bVal = b[field];
-      if (aVal === bVal) return 0;
-      if (aVal === null || aVal === undefined) return 1;
-      if (bVal === null || bVal === undefined) return -1;
-
-      if (typeof aVal === 'number' && typeof bVal === 'number') {
-        return order === 'asc' ? aVal - bVal : bVal - aVal;
+    if (sortRules.length === 0) return filteredData;
+    // Значение колонки-объекта (сотрудник и т. п.) сортируется по имени
+    return sortRows(filteredData, sortRules, (row, field) => {
+      const val = row[field];
+      if (val && typeof val === 'object') {
+        const col = initialColumns.find((c) => c.key === field);
+        return col ? columnTextValue(col, row) : null;
       }
-      return order === 'asc'
-        ? String(aVal).localeCompare(String(bVal), 'ru')
-        : String(bVal).localeCompare(String(aVal), 'ru');
+      return val;
     });
-  }, [filteredData, sortConfig]);
+  }, [filteredData, sortRules, initialColumns]);
 
   // Колонки, доступные для группировки в карточном режиме
   const groupableColumns = React.useMemo(() => {
@@ -2500,7 +2662,19 @@ export function DataJournal<T extends Record<string, any>>({
 
   // 6. Пагинация
   const [currentPage, setCurrentPage] = React.useState(1);
-  const [pageSize, setPageSize] = React.useState(10);
+  // Размер страницы: 25, 50, 100, 200 — общий для всех таблиц, запоминается
+  const [pageSize, setPageSizeState] = React.useState<number>(DEFAULT_PAGE_SIZE);
+  React.useEffect(() => {
+    try {
+      setPageSizeState(parsePageSize(localStorage.getItem(PAGE_SIZE_STORAGE_KEY)));
+    } catch {}
+  }, []);
+  const setPageSize = (size: number) => {
+    setPageSizeState(size);
+    try {
+      localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
+    } catch {}
+  };
 
   React.useEffect(() => {
     setCurrentPage(1);
@@ -2705,6 +2879,79 @@ export function DataJournal<T extends Record<string, any>>({
       </div>
     ) : null;
 
+  // Чипы активных фильтров (страницы и колонок): строка над таблицей и окно «Фильтры и сортировка»
+  const activeFilterChips = (
+    <>
+          {externalFilters?.map((f) => (
+            <span
+              key={`external-${f.key}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs border border-blue-500/20"
+            >
+              <span className="font-semibold">{f.label}:</span>
+              {(f.dotClassName || f.dotColor) && (
+                <span
+                  className={`w-2 h-2 rounded-full flex-shrink-0 ${f.dotClassName || ''}`}
+                  style={f.dotColor ? { backgroundColor: f.dotColor } : undefined}
+                />
+              )}
+              <span className="truncate max-w-[160px]">{f.value}</span>
+              <button
+                type="button"
+                onClick={f.onRemove}
+                className="hover:text-rose-500 ml-0.5"
+                title="Снять фильтр"
+                aria-label={`Снять фильтр «${f.label}»`}
+              >
+                <X className="w-3 h-3" strokeWidth={2} />
+              </button>
+            </span>
+          ))}
+          {Object.entries(columnFilters).map(([colKey, f]) => {
+            const col = initialColumns.find((c) => c.key === colKey);
+            if (!isColumnFilterActive(f)) return null;
+            const label = col?.label || colKey;
+            let desc = '';
+            if (f.search) desc += `"${f.search}" `;
+            if (f.selectedValues && f.selectedValues.length > 0) {
+              if (col?.statusOptions) {
+                const names = f.selectedValues
+                  .map((v) => col.statusOptions?.find((o) => o.value === v)?.label || v)
+                  .join(', ');
+                desc += names + ' ';
+              } else if (col?.filterOptions) {
+                const names = f.selectedValues
+                  .map((v) => col.filterOptions?.find((o) => o.value === v)?.label || v)
+                  .join(', ');
+                desc += names + ' ';
+              } else {
+                desc += f.selectedValues.join(', ') + ' ';
+              }
+            }
+            if (f.rangeMin !== undefined && f.rangeMin !== '') desc += `от ${f.rangeMin} `;
+            if (f.rangeMax !== undefined && f.rangeMax !== '') desc += `до ${f.rangeMax} `;
+
+            return (
+              <span
+                key={colKey}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs border border-blue-500/20"
+              >
+                <span className="font-semibold">{label}:</span>
+                <span className="truncate max-w-[160px]">{desc.trim()}</span>
+                <button
+                  type="button"
+                  onClick={() => resetColumnFilter(colKey)}
+                  className="hover:text-rose-500 ml-0.5"
+                  title="Снять фильтр"
+                >
+                  <X className="w-3 h-3" strokeWidth={2} />
+                </button>
+              </span>
+            );
+          })}
+
+    </>
+  );
+
   // Компактный список для телефона: одна запись — одна строка, общий «островок» с разделителями
   const listStatusCol = initialColumns.find((c) => c.type === 'status');
   const renderPhoneList = (rows: T[]) => (
@@ -2737,7 +2984,8 @@ export function DataJournal<T extends Record<string, any>>({
   );
 
   return (
-    <div className="w-full space-y-4" onTouchStart={handleSwipeStart} onTouchEnd={handleSwipeEnd}>
+    // dj-root (app/globals.css): журнал на всю высоту экрана — подвал страниц у низа, свайп по всему экрану
+    <div className="dj-root w-full space-y-4 flex flex-col" onTouchStart={handleSwipeStart} onTouchEnd={handleSwipeEnd}>
       <React.Suspense fallback={null}>
         <UrlSearchParamsSync onQuery={handleUrlQueryChange} />
       </React.Suspense>
@@ -2745,6 +2993,8 @@ export function DataJournal<T extends Record<string, any>>({
       {/* 0. Статистика модуля (сворачивается кнопкой тулбара) */}
       {stats && statsOpen && <div data-journal-stats="">{stats}</div>}
 
+      {/* Панель, активные фильтры и вкладки закреплены под шапкой: при прокрутке остаются на месте */}
+      <div className="dj-sticky sticky z-[35] top-[4.25rem] lg:top-20 -mx-1 px-1 -mt-2 pt-2 pb-1 space-y-2 bg-zinc-100/95 dark:bg-zinc-950/95 backdrop-blur-md">
       {/* 1. Верхний управляющий тулбар реестра (ЯРУС 3) */}
       <div
         ref={toolbarRef}
@@ -2991,8 +3241,8 @@ export function DataJournal<T extends Record<string, any>>({
                     ? 'bg-blue-500/15 border-blue-500/40 text-blue-600 dark:text-blue-400 shadow-sm'
                     : 'bg-white/60 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
                 }`}
-                title="Фильтры записей"
-                aria-label="Фильтры"
+                title="Фильтры и сортировка"
+                aria-label="Фильтры и сортировка"
               >
                 <Filter
                   className="w-4 h-4"
@@ -3011,8 +3261,15 @@ export function DataJournal<T extends Record<string, any>>({
               <Modal
                 open={isCardFiltersOpen}
                 onClose={() => setIsCardFiltersOpen(false)}
-                title="Фильтры реестра"
-                subtitle={filterBadgeCount > 0 ? `Активных фильтров: ${filterBadgeCount}` : 'Отбор по любому полю карточки'}
+                title="Фильтры и сортировка"
+                subtitle={
+                  [
+                    filterBadgeCount > 0 ? `Активных фильтров: ${filterBadgeCount}` : null,
+                    sortRules.length > 0 ? `Сортировка: ${sortRules.length === 1 ? 'одно поле' : `${sortRules.length} уровня`}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Отбор и порядок записей'
+                }
                 icon={Filter}
                 tone="info"
                 size="md"
@@ -3039,6 +3296,14 @@ export function DataJournal<T extends Record<string, any>>({
                 }
               >
                 <div ref={cardFiltersRef} className="space-y-2">
+                    {/* Активные фильтры: снять — крестиком, все сразу — «Сбросить все» внизу */}
+                    {filterBadgeCount > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                        <span className="text-[11px] font-medium text-zinc-400">Активные фильтры:</span>
+                        {activeFilterChips}
+                      </div>
+                    )}
+                    <SortRulesEditor columns={initialColumns} rules={sortRules} onChange={setSortRules} />
                     {externalFiltersPanel && (
                       <div className="rounded-xl border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30 p-3">
                         {externalFiltersPanel}
@@ -3239,8 +3504,8 @@ export function DataJournal<T extends Record<string, any>>({
               </Modal>
             </div>
 
-          {/* Меню настройки видимости колонок */}
-          <div className="relative flex-shrink-0">
+          {/* Меню настройки видимости колонок (в списке на телефоне колонки не показываются — кнопки нет) */}
+          <div className={isPhone && viewMode === 'cards' ? 'hidden' : 'relative flex-shrink-0'}>
             <button
               type="button"
               onClick={() => toggleDropdown('columns')}
@@ -3394,77 +3659,11 @@ export function DataJournal<T extends Record<string, any>>({
         </div>
       </div>
 
-      {/* Индикаторы активных фильтров (Чипы): фильтры страницы, затем фильтры колонок */}
+      {/* Активные фильтры чипами: на компьютере — над таблицей, на телефоне — только в окне «Фильтры и сортировка» */}
       {filterBadgeCount > 0 && (
-        <div className="flex flex-wrap items-center gap-2 px-1">
+        <div className="hidden md:flex flex-wrap items-center gap-2 px-1">
           <span className="text-[11px] font-medium text-zinc-400">Активные фильтры:</span>
-          {externalFilters?.map((f) => (
-            <span
-              key={`external-${f.key}`}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs border border-blue-500/20"
-            >
-              <span className="font-semibold">{f.label}:</span>
-              {(f.dotClassName || f.dotColor) && (
-                <span
-                  className={`w-2 h-2 rounded-full flex-shrink-0 ${f.dotClassName || ''}`}
-                  style={f.dotColor ? { backgroundColor: f.dotColor } : undefined}
-                />
-              )}
-              <span className="truncate max-w-[160px]">{f.value}</span>
-              <button
-                type="button"
-                onClick={f.onRemove}
-                className="hover:text-rose-500 ml-0.5"
-                title="Снять фильтр"
-                aria-label={`Снять фильтр «${f.label}»`}
-              >
-                <X className="w-3 h-3" strokeWidth={2} />
-              </button>
-            </span>
-          ))}
-          {Object.entries(columnFilters).map(([colKey, f]) => {
-            const col = initialColumns.find((c) => c.key === colKey);
-            if (!isColumnFilterActive(f)) return null;
-            const label = col?.label || colKey;
-            let desc = '';
-            if (f.search) desc += `"${f.search}" `;
-            if (f.selectedValues && f.selectedValues.length > 0) {
-              if (col?.statusOptions) {
-                const names = f.selectedValues
-                  .map((v) => col.statusOptions?.find((o) => o.value === v)?.label || v)
-                  .join(', ');
-                desc += names + ' ';
-              } else if (col?.filterOptions) {
-                const names = f.selectedValues
-                  .map((v) => col.filterOptions?.find((o) => o.value === v)?.label || v)
-                  .join(', ');
-                desc += names + ' ';
-              } else {
-                desc += f.selectedValues.join(', ') + ' ';
-              }
-            }
-            if (f.rangeMin !== undefined && f.rangeMin !== '') desc += `от ${f.rangeMin} `;
-            if (f.rangeMax !== undefined && f.rangeMax !== '') desc += `до ${f.rangeMax} `;
-
-            return (
-              <span
-                key={colKey}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-300 text-xs border border-blue-500/20"
-              >
-                <span className="font-semibold">{label}:</span>
-                <span className="truncate max-w-[160px]">{desc.trim()}</span>
-                <button
-                  type="button"
-                  onClick={() => resetColumnFilter(colKey)}
-                  className="hover:text-rose-500 ml-0.5"
-                  title="Снять фильтр"
-                >
-                  <X className="w-3 h-3" strokeWidth={2} />
-                </button>
-              </span>
-            );
-          })}
-
+          {activeFilterChips}
           <button
             type="button"
             onClick={resetAllFilters}
@@ -3479,6 +3678,7 @@ export function DataJournal<T extends Record<string, any>>({
 
       {/* Вкладки на экранах < md: отдельная прокручиваемая строка только со значками */}
       {tabsRow && <div className="md:hidden">{tabsRow}</div>}
+      </div>
 
       {/* 2. Представление данных: Таблица или Карточки */}
       {isClient && viewMode === 'kanban' && kanban ? (
@@ -3532,7 +3732,9 @@ export function DataJournal<T extends Record<string, any>>({
                   {orderedColumns.map((col, colIndex) => {
                     const width = columnWidths[col.key] || 160;
                     const isFirstCol = colIndex === 0;
-                    const isSorted = sortConfig.field === col.key;
+                    const sortIndex = sortRules.findIndex((r) => r.field === col.key);
+                    const isSorted = sortIndex !== -1;
+                    const sortOrder = isSorted ? sortRules[sortIndex].order : null;
                     const colFilter = columnFilters[col.key] || {};
                     const isColFiltered = isColumnFilterActive(colFilter);
                     const filterBadge = getColumnFilterBadgeCount(colFilter);
@@ -3571,8 +3773,11 @@ export function DataJournal<T extends Record<string, any>>({
                             <span className="truncate">{col.label}</span>
                             {col.sortable !== false && (
                               <span className="text-zinc-400 flex-shrink-0">
+                                {isSorted && sortRules.length > 1 && (
+                                  <span className="mr-0.5 text-[9px] font-bold text-zinc-900 dark:text-zinc-100">{sortIndex + 1}</span>
+                                )}
                                 {isSorted ? (
-                                  sortConfig.order === 'asc' ? (
+                                  sortOrder === 'asc' ? (
                                     <ArrowUp
                                       className="w-3.5 h-3.5 text-zinc-900 dark:text-zinc-100"
                                       strokeWidth={2}
@@ -3741,10 +3946,11 @@ export function DataJournal<T extends Record<string, any>>({
                 onChange={(e) => setPageSize(Number(e.target.value))}
                 className="h-8 px-2.5 text-xs bg-white/60 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-800 dark:text-zinc-200 focus:outline-none"
               >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
               </select>
               <span className="hidden sm:inline">
                 (Показано {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}–
@@ -3781,7 +3987,7 @@ export function DataJournal<T extends Record<string, any>>({
         </div>
       ) : isClient && viewMode === 'cards' && groupByField && groupedData.filter((g) => g.items.length > 0).length > 0 ? (
         /* КАРТОЧНЫЙ РЕЖИМ С ГРУППИРОВКОЙ (ТОЛЬКО НЕПУСТЫЕ ГРУППЫ) */
-        <div className="space-y-6">
+        <div className="flex-1 flex flex-col gap-6">
           <div className="relative z-10 space-y-6">
             {groupedData
               .filter((group) => group.items.length > 0)
@@ -3854,8 +4060,8 @@ export function DataJournal<T extends Record<string, any>>({
               ))}
           </div>
 
-          {/* Плавающий прижатый подвал пагинации для карточек */}
-          <div className="sticky bottom-2 z-20 px-3 py-2 sm:p-4 rounded-2xl sm:rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-row items-center justify-between gap-3">
+          {/* Подвал пагинации прижат к низу экрана (на телефоне — над нижней панелью), даже если записей мало */}
+          <div className="dj-pager mt-auto sticky z-20 px-3 py-2 sm:p-4 rounded-2xl sm:rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="hidden sm:inline">Строк на странице:</span>
               <select
@@ -3863,10 +4069,11 @@ export function DataJournal<T extends Record<string, any>>({
                 onChange={(e) => setPageSize(Number(e.target.value))}
                 className="h-8 px-2.5 text-xs bg-white/60 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-800 dark:text-zinc-200 focus:outline-none"
               >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
               </select>
               <span className="hidden sm:inline">
                 (Показано {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}–
@@ -3903,7 +4110,7 @@ export function DataJournal<T extends Record<string, any>>({
         </div>
       ) : (
         /* СТАНДАРТНЫЙ КАРТОЧНЫЙ ВИД (на телефоне — компактный список: 8–9 записей на экране) */
-        <div className="space-y-3 sm:space-y-6">
+        <div className="flex-1 flex flex-col gap-3 sm:gap-6">
           {isPhone && !renderCard && paginatedData.length > 0 ? (
             renderPhoneList(paginatedData)
           ) : (
@@ -3953,8 +4160,8 @@ export function DataJournal<T extends Record<string, any>>({
           </div>
           )}
 
-          {/* Плавающий прижатый подвал пагинации для карточек */}
-          <div className="sticky bottom-2 z-20 px-3 py-2 sm:p-4 rounded-2xl sm:rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-row items-center justify-between gap-3">
+          {/* Подвал пагинации прижат к низу экрана (на телефоне — над нижней панелью), даже если записей мало */}
+          <div className="dj-pager mt-auto sticky z-20 px-3 py-2 sm:p-4 rounded-2xl sm:rounded-3xl backdrop-blur-2xl bg-white/90 dark:bg-zinc-900/90 border border-white/20 dark:border-zinc-800/40 shadow-lg text-xs text-zinc-500 dark:text-zinc-400 flex flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="hidden sm:inline">Строк на странице:</span>
               <select
@@ -3962,10 +4169,11 @@ export function DataJournal<T extends Record<string, any>>({
                 onChange={(e) => setPageSize(Number(e.target.value))}
                 className="h-8 px-2.5 text-xs bg-white/60 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-800 dark:text-zinc-200 focus:outline-none"
               >
-                <option value={10}>10</option>
-                <option value={25}>25</option>
-                <option value={50}>50</option>
-                <option value={100}>100</option>
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
               </select>
               <span className="hidden sm:inline">
                 (Показано {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}–

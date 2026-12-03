@@ -9,6 +9,7 @@ import {
   type ColumnDef,
   type StatusOption,
   type DataJournalTab,
+  type JournalExternalFilter,
 } from '@/components/ui/DataJournal';
 import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { FormattedDate } from '@/components/ui/FormattedDate';
@@ -41,7 +42,6 @@ import {
   Phone,
   Calendar,
   ShieldAlert,
-  RotateCcw,
   Store,
   Layers,
   Coins,
@@ -584,6 +584,31 @@ export default function ConnectionsPage() {
     fetchData(selectedMonth, val);
   };
 
+  // Расчетный месяц и статус клиента — чипами в строке «Активные фильтры» реестра (снять — крестиком).
+  // Снятие только меняет состояние: список перезагружает эффект по смене fetchData — один запрос
+  // и при «Сбросить все», когда снимаются оба фильтра сразу
+  const externalFilters: JournalExternalFilter[] = React.useMemo(() => {
+    const chips: JournalExternalFilter[] = [];
+    if (selectedMonth !== 'all') {
+      chips.push({
+        key: 'month',
+        label: 'Месяц',
+        value: formatMonth(selectedMonth),
+        onRemove: () => setSelectedMonth('all'),
+      });
+    }
+    if (selectedStatus !== 'all') {
+      const option = CLIENT_STATUS_OPTIONS.find((o) => o.value === selectedStatus);
+      chips.push({
+        key: 'client_status',
+        label: 'Статус клиента',
+        value: option?.label || selectedStatus,
+        onRemove: () => setSelectedStatus('all'),
+      });
+    }
+    return chips;
+  }, [selectedMonth, selectedStatus]);
+
   // Открытие модального окна для просмотра
   const handleRowClick = async (connection: ConnectionItem) => {
     setSelectedConnection(connection);
@@ -1094,12 +1119,8 @@ export default function ConnectionsPage() {
     []
   );
 
-  // Расчет количества активных фильтров (ЯРУС 1)
-  const activeFilterCount =
-    (selectedMonth !== 'all' ? 1 : 0) + (selectedStatus !== 'all' ? 1 : 0);
-
-  // Содержимое всплывающего окна фильтров TopHeader / MobileHeader
-  const filterContent = (
+  // Поля фильтров страницы — верх окна «Фильтры» реестра
+  const filterFields = (
     <div className="space-y-3.5">
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
@@ -1136,21 +1157,6 @@ export default function ConnectionsPage() {
           <option value="отменен">Отменен</option>
         </select>
       </div>
-
-      {activeFilterCount > 0 && (
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedMonth('all');
-            setSelectedStatus('all');
-            fetchData('all', 'all');
-          }}
-          className="w-full h-9 rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors flex items-center justify-center gap-1.5"
-        >
-          <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-          <span>Сбросить фильтры</span>
-        </button>
-      )}
     </div>
   );
 
@@ -1257,8 +1263,6 @@ export default function ConnectionsPage() {
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по продавцу, магазину или телефону..."
-      filterCount={activeFilterCount}
-      filterContent={filterContent}
     >
       <div className="space-y-4">
         {/* ЯРУС 2–3: KPI карточки (внутри DataJournal, сворачиваются кнопкой тулбара) + универсальный реестр */}
@@ -1274,6 +1278,8 @@ export default function ConnectionsPage() {
           tabs={confirmationTabs}
           activeTab={confirmationTab}
           onTabChange={handleConfirmationTabChange}
+          externalFilters={externalFilters}
+          externalFiltersPanel={filterFields}
           stats={connectionsStats}
           onRefresh={() => fetchData()}
           refreshing={isLoading}

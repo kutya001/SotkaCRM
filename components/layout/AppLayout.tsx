@@ -20,7 +20,7 @@ const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? React.useLayou
 
 /**
  * Регистратор параметров страницы для постоянной оболочки AppShell (корневой layout):
- * поиск, фильтры и кнопка создания. Сам интерфейс (сайдбар, шапки,
+ * поиск. Фильтры, сортировка и кнопка «+» — в панели таблицы модуля (DataJournal). Сам интерфейс (сайдбар, шапки,
  * нижняя панель) больше не монтируется страницей — поэтому не мерцает при переходах.
  */
 export function AppLayout({
@@ -28,11 +28,6 @@ export function AppLayout({
   searchQuery,
   onSearchChange,
   searchPlaceholder,
-  filterCount,
-  filterContent,
-  onCreateClick,
-  createTooltip,
-  hideFab,
 }: AppLayoutProps) {
   const shell = useAppShell();
 
@@ -42,22 +37,12 @@ export function AppLayout({
       searchQuery,
       onSearchChange,
       searchPlaceholder,
-      filterCount,
-      filterContent,
-      onCreateClick,
-      createTooltip,
-      hideFab,
     });
   }, [
     shell,
     searchQuery,
     onSearchChange,
     searchPlaceholder,
-    filterCount,
-    filterContent,
-    onCreateClick,
-    createTooltip,
-    hideFab,
   ]);
 
   useIsomorphicLayoutEffect(() => {

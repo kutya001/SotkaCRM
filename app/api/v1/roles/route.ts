@@ -3,7 +3,13 @@ import { z } from 'zod';
 import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { listRoles, normalizePermissions, replaceRolePermissions, slugifyRoleCode } from '@/lib/services/roles';
+import {
+  ADMIN_BASE_ROLE_ERROR,
+  listRoles,
+  normalizePermissions,
+  replaceRolePermissions,
+  slugifyRoleCode,
+} from '@/lib/services/roles';
 import { PERMISSION_MODULES } from '@/lib/auth/permissions-catalog';
 
 const RoleCreateSchema = z.object({
@@ -33,6 +39,10 @@ export async function POST(req: NextRequest) {
   try {
     await requirePermission('employees.roles');
     const body = RoleCreateSchema.parse(await req.json());
+    // Новая роль никогда не получает полный доступ, значит и профиль «Администратор» ей не положен (062)
+    if (body.base_role === 'admin') {
+      return apiError(ADMIN_BASE_ROLE_ERROR, 'ADMIN_BASE_ROLE_LOCKED', 422);
+    }
     const admin = createAdminClient();
 
     // Уникальный код из названия

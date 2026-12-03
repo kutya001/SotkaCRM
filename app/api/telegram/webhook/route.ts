@@ -8,6 +8,7 @@ import {
   sendTelegramMessage,
 } from '@/lib/telegram/bot';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
+import { secretsEqual } from '@/lib/auth/secret-compare';
 import { requestPasswordResetByChat } from '@/lib/telegram/password-reset';
 
 export const dynamic = 'force-dynamic';
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
   }
 
   const secret = getTelegramWebhookSecret();
-  if (!secret || req.headers.get('x-telegram-bot-api-secret-token') !== secret) {
+  if (!secret || !secretsEqual(req.headers.get('x-telegram-bot-api-secret-token'), secret)) {
     return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 401 });
   }
 

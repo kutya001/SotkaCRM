@@ -105,8 +105,11 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     if (!isLeadInScope(leadActorFrom(ctx), lead)) return apiError('Лид вне вашей области видимости', 'FORBIDDEN', 403);
     if (!lead.seller_phone) return apiError('Лид не связан с продавцом', 'NOT_LINKED', 400);
 
-    const res = await unlinkLeadFromSeller(id);
-    if (!res.success) return apiError(res.error || 'Ошибка отвязки', 'UNLINK_FAILED', 400);
+    const res = await unlinkLeadFromSeller(id, { allowConfirmed: ctx.isAdmin });
+    if (!res.success) {
+      if (res.code === 'CONFIRMED_ADMIN_ONLY') return apiError(res.error!, res.code, 403);
+      return apiError(res.error || 'Ошибка отвязки', 'UNLINK_FAILED', 400);
+    }
     return apiSuccess({ success: true, lead_id: id, seller_phone: res.sellerPhone, new_status: 'Назначен', connection_deleted: res.connectionDeleted });
   } catch (err) {
     return handleApiError(err);

@@ -225,20 +225,47 @@ export async function linkLeadToSellerAtomic(ctx: LeadLinkActor, params: LeadLin
 export interface LeadUnlinkResult {
   success: boolean;
   error?: string;
+  /** Код отказа для API: CONFIRMED_ADMIN_ONLY — 403 */
+  code?: 'CONFIRMED_ADMIN_ONLY';
   leadId?: string;
   sellerPhone?: string;
   /** Ожидающее подключение снято вместе с привязкой */
   connectionDeleted?: boolean;
 }
 
+export interface LeadUnlinkOptions {
+  /**
+   * Можно ли отвязать лид, когда подключение продавца уже подтверждено: только администратору
+   * (полный доступ). Подтвержденное подключение — это начисленный бонус; отвязку по ошибке
+   * в этом случае решает администратор. Параметр обязателен, чтобы каждый путь отвязки решал явно.
+   */
+  allowConfirmed: boolean;
+}
+
+/** Текст отказа: подключение подтверждено, отвязывает администратор */
+export const CONFIRMED_UNLINK_ADMIN_ONLY =
+  'Подключение продавца уже подтверждено: отвязать лид может только администратор';
+
 /**
  * Отвязка лида от продавца (046): лид — «Назначен» (ответственный сохраняется), продавец:
  *  - подключение ожидает подтверждения — снимается (консультант у продавца освобождается);
- *  - подключение подтверждено — остается, лид просто отцепляется;
+ *  - подключение подтверждено — остается, лид просто отцепляется (только администратор);
  *  - подключения нет — у продавца снимается консультант (устаревшие данные).
  */
-export async function unlinkLeadFromSeller(leadId: string): Promise<LeadUnlinkResult> {
+export async function unlinkLeadFromSeller(leadId: string, options: LeadUnlinkOptions): Promise<LeadUnlinkResult> {
   const admin = createAdminClient();
+
+  // Проверка до записи: подтвержденное подключение продавца — отвязка только администратором
+  if (!options.allowConfirmed) {
+    const { data: lead } = await admin.from('leads').select('seller_phone').eq('lead_id', leadId).maybeSingle();
+    if (lead?.seller_phone) {
+      const current = await activeConnectionOf(lead.seller_phone);
+      if (current?.confirmation_status === 'confirmed') {
+        return { success: false, error: CONFIRMED_UNLINK_ADMIN_ONLY, code: 'CONFIRMED_ADMIN_ONLY' };
+      }
+    }
+  }
+
   const { data, error } = await (admin.rpc as any)('unlink_lead_and_seller', { p_lead_id: leadId });
   if (error) {
     const message = String(error.message || '');

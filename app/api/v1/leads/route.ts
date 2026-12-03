@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { LeadCreateSchema, normalizeNullableUuid } from '@/lib/validations';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
+import { ilikeAnyFilter } from '@/lib/api/search';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { DEFAULT_COUNTRY_CODE, digitsOnly, normalizeNational } from '@/lib/utils/phone';
 import { LEAD_PROFILE_FIELDS, isLeadProfileColumn } from '@/lib/leads/profile';
@@ -73,11 +74,9 @@ export async function GET(req: NextRequest) {
 
       // Поиск
       if (search.trim()) {
-        const q = search.trim();
-        const profileSearch = withProfile ? `,point_name.ilike.%${q}%,owner_name.ilike.%${q}%,address.ilike.%${q}%` : '';
-        query = query.or(
-          `client_name.ilike.%${q}%,phone.ilike.%${q}%,comment.ilike.%${q}%,instagram.ilike.%${q}%${profileSearch}`
-        );
+        const columns = ['client_name', 'phone', 'comment', 'instagram'];
+        if (withProfile) columns.push('point_name', 'owner_name', 'address');
+        query = query.or(ilikeAnyFilter(columns, search));
       }
 
       const from = (page - 1) * limit;

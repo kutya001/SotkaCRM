@@ -120,6 +120,16 @@ assert.equal(canChangeLeadStatus(actor('smm'), lead('Открыт'), 'Подпи
 assert.match(canChangeLeadStatus(actor('smm'), lead('Открыт', { created_by: OTHER, assigned_to: OTHER }), 'Обработан').reason, /своих/);
 assert.equal(canEditLeadFields(actor('smm'), lead('Открыт')), true);
 assert.equal(canEditLeadFields(actor('smm'), lead('Открыт', { created_by: OTHER, assigned_to: OTHER })), false);
+// 5А: свой лид SMM без ответственного — можно отменить; взятый в работу консультантом — нет
+assert.deepEqual(allowedLeadTransitions(actor('smm'), lead('Открыт', { assigned_to: null })), ['Нет ответа', 'Обработан', 'Отмена']);
+assert.deepEqual(allowedLeadTransitions(actor('smm'), lead('Назначен', { assigned_to: OTHER })), [], 'лид у консультанта');
+assert.match(canChangeLeadStatus(actor('smm'), lead('Назначен', { assigned_to: OTHER }), 'Отмена').reason, /другого сотрудника/);
+assert.equal(canRescheduleLead(actor('consultant'), lead('Встреча', { assigned_to: OTHER })).ok, false, 'автор не переносит чужую встречу');
+assert.deepEqual(
+  allowedLeadTransitions(actor('admin'), lead('Назначен', { assigned_to: OTHER })).includes('Отмена'),
+  true,
+  'администратор меняет статус любого лида'
+);
 
 // --- Консультант: свои лиды, Назначен ↔ Встреча / Перезвонить / Нет ответа, в Отмену, без отката ---
 assert.deepEqual(allowedLeadTransitions(actor('consultant'), lead('Назначен')), ['Нет ответа', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Отмена']);

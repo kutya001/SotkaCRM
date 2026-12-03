@@ -147,6 +147,8 @@ export function ConnectionStaffModal({
   const isCreate = mode === 'create';
   const single = !isCreate && connections.length === 1 ? connections[0] : null;
   const participantMode = !canEdit && !isCreate;
+  // После подтверждения участник ничего не меняет (сервер отклонит): состав правит администратор
+  const participantLocked = participantMode && single?.confirmation_status === 'confirmed';
   const monthsCount = React.useMemo(
     () =>
       isCreate
@@ -238,9 +240,10 @@ export function ConnectionStaffModal({
   const participantsValid =
     participantsMode !== 'set' || (participants.length >= 1 && lockedUserIds.every((id) => participants.includes(id)));
   const hasChanges =
-    (participantsChanged && participantsValid) ||
-    (participantsMode === 'set' && participantsValid && needsConfirm && !participantMode) ||
-    maintenanceChanges.length > 0;
+    !participantLocked &&
+    ((participantsChanged && participantsValid) ||
+      (participantsMode === 'set' && participantsValid && needsConfirm && !participantMode) ||
+      maintenanceChanges.length > 0);
 
   const handleSubmit = async () => {
     await onSubmit({
@@ -287,9 +290,10 @@ export function ConnectionStaffModal({
     >
       <div className="space-y-5">
         {participantMode && (
-          <ModalCallout tone="info">
-            Вы участник этого подключения: можно исключить себя или коллегу из участников и из сопровождения месяца.
-            Добавляет сотрудников администратор.
+          <ModalCallout tone={participantLocked ? 'warning' : 'info'}>
+            {participantLocked
+              ? 'Подключение уже подтверждено: состав участников и сопровождение меняет только администратор.'
+              : 'Вы участник этого подключения: до подтверждения можно исключить себя или коллегу из участников и из сопровождения месяца. Добавляет сотрудников администратор.'}
           </ModalCallout>
         )}
 
@@ -315,7 +319,7 @@ export function ConnectionStaffModal({
               value={participants}
               onChange={setParticipants}
               removeOnly={participantMode}
-              disabled={!participantMode && !isCreate && !canConfirm}
+              disabled={participantLocked || (!participantMode && !isCreate && !canConfirm)}
               lockedIds={lockedUserIds}
               emptyHint="Сотрудников нет"
             />
@@ -403,6 +407,7 @@ export function ConnectionStaffModal({
                         value={effectiveValue}
                         onChange={(next) => setMaintenance((prev) => ({ ...prev, [index]: next }))}
                         removeOnly={participantMode}
+                        disabled={participantLocked}
                         emptyHint="Сотрудников нет"
                       />
                       {!participantMode && value.length === 0 && (
@@ -410,7 +415,7 @@ export function ConnectionStaffModal({
                           Как у подключения{effectiveParticipantsNames ? `: ${effectiveParticipantsNames}` : ''} — все участники сопровождают этот месяц.
                         </p>
                       )}
-                      {participantMode && effectiveValue.length === 1 && (
+                      {participantMode && !participantLocked && effectiveValue.length === 1 && (
                         <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Последнего сопровождающего исключить нельзя.</p>
                       )}
                     </>

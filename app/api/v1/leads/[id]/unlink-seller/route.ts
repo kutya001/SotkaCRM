@@ -41,8 +41,11 @@ async function handleUnlink(req: NextRequest, paramsPromise: Promise<{ id: strin
     if (!isLeadInScope(leadActorFrom(ctx), lead)) return apiError('Лид вне вашей области видимости', 'FORBIDDEN', 403);
     if (!lead.seller_phone) return apiError('Лид не привязан к продавцу', 'NOT_LINKED', 400);
 
-    const res = await unlinkLeadFromSeller(id);
-    if (!res.success) return apiError(res.error || 'Ошибка отвязки лида', 'UNLINK_FAILED', 400);
+    const res = await unlinkLeadFromSeller(id, { allowConfirmed: ctx.isAdmin });
+    if (!res.success) {
+      if (res.code === 'CONFIRMED_ADMIN_ONLY') return apiError(res.error!, res.code, 403);
+      return apiError(res.error || 'Ошибка отвязки лида', 'UNLINK_FAILED', 400);
+    }
 
     const historyText = buildStatusComment({
       status: 'Назначен',

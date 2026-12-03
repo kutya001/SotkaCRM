@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { ACTIVE_LEAD_STATUSES } from '@/lib/leads/status-rules';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth, type AuthContext } from '@/lib/auth/check-role';
-import { passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
+import { activeToggleTargetError, passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
 import { fullPhoneSchema, employeeProfileFieldsSchema } from '@/lib/validations';
 import type { Database, UserRole } from '@/types/database.types';
 import { currentMonthISO } from '@/lib/utils/format';
@@ -452,6 +452,10 @@ export async function updateProfileData(input: {
       legacyRole: input.role_id === undefined ? input.role : undefined,
       targetUserIds: [targetId],
     });
+    if (denied) return { success: false, error: denied };
+  }
+  if (input.is_active !== undefined) {
+    const denied = await activeToggleTargetError(ctx, [targetId], input.is_active);
     if (denied) return { success: false, error: denied };
   }
 

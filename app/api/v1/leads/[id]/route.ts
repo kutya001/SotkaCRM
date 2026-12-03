@@ -241,8 +241,9 @@ export async function DELETE(
     // подтвержденное остается — продавец и подключение не остаются с «висящим» лидом
     if (existingLead.seller_phone) {
       const { unlinkLeadFromSeller } = await import('@/lib/services/lead-linking');
-      const unlinked = await unlinkLeadFromSeller(id);
+      const unlinked = await unlinkLeadFromSeller(id, { allowConfirmed: ctx.isAdmin });
       if (!unlinked.success) {
+        if (unlinked.code === 'CONFIRMED_ADMIN_ONLY') return apiError(unlinked.error!, unlinked.code, 403);
         return apiError(unlinked.error || 'Не удалось отвязать лид от продавца перед удалением', 'UNLINK_FAILED', 400);
       }
     }

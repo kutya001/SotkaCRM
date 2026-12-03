@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { listRoles, normalizePermissions, replaceRolePermissions } from '@/lib/services/roles';
+import { ADMIN_BASE_ROLE_ERROR, listRoles, normalizePermissions, replaceRolePermissions } from '@/lib/services/roles';
 
 const RoleUpdateSchema = z.object({
   name: z.string().trim().min(2, 'Название роли — минимум 2 символа').max(60, 'Название роли — не длиннее 60 символов').optional(),
@@ -31,6 +31,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (body.base_role !== undefined) {
       if (role.is_admin && body.base_role !== 'admin') {
         return apiError('У роли с полным доступом базовый профиль всегда «Администратор»', 'ADMIN_ROLE_LOCKED', 422);
+      }
+      // Профиль «Администратор» дает полный доступ к данным в базе (RLS) в обход прав роли —
+      // поэтому он есть только у роли с полным доступом (062: ограничение roles_admin_base_requires_full_access)
+      if (!role.is_admin && body.base_role === 'admin') {
+        return apiError(ADMIN_BASE_ROLE_ERROR, 'ADMIN_BASE_ROLE_LOCKED', 422);
       }
       updates.base_role = body.base_role;
     }

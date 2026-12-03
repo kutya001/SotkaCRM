@@ -6,6 +6,7 @@ import { requireAuth, requirePermission } from '@/lib/auth/check-role';
 import { connectionsWithPayouts, isConnectionInScope } from '@/lib/services/connections';
 import type { UserRole, ClientLifecycleStatus, ConnectionConfirmationStatus } from '@/types/database.types';
 import { currentMonthISO } from '@/lib/utils/format';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 export interface ConnectionItem {
   connection_id: string;
@@ -201,10 +202,7 @@ export async function getConnections(
 
   // Текстовый поиск
   if (search && search.trim()) {
-    const q = search.trim();
-    query = query.or(
-      `seller_phone.ilike.%${q}%,seller_name.ilike.%${q}%,store.ilike.%${q}%`
-    );
+    query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], search));
   }
 
   // Сортировка
@@ -609,7 +607,16 @@ export async function getPlanPriceAndRateOnDate(params: {
   maintenance_percent: number;
   maintenance_amount: number;
 }> {
-  await requirePermission('connections.menu');
+  const ctx = await requirePermission('connections.menu');
+  // Ставка чужого сотрудника — только тому, кто правит подключения или ставки
+  if (
+    params.manager_id &&
+    params.manager_id !== ctx.profile.user_id &&
+    !ctx.can('connections.edit') &&
+    !ctx.can('rates.manage')
+  ) {
+    throw new Error('Недостаточно прав: ставки других сотрудников видит только тот, кто правит подключения или ставки');
+  }
   // RPC get_plan_price_on_date / get_employee_rate_on_month не зависят от auth.uid() — сервисный клиент
   const supabase = createAdminClient();
   const pDate = params.date.substring(0, 10);

@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { connectionOwnScopeFilter, loadMaintenanceAssignments, loadParticipants } from '@/lib/services/connections';
 import { currentMonthISO, nextMonthISO } from '@/lib/utils/format';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 export async function GET(req: NextRequest) {
   try {
@@ -54,10 +55,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (search && search.trim()) {
-      const q = search.trim();
-      query = query.or(
-        `seller_phone.ilike.%${q}%,seller_name.ilike.%${q}%,store.ilike.%${q}%`
-      );
+      query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], search));
     }
 
     const from = (page - 1) * pageSize;

@@ -1,6 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { secretsEqual } from '@/lib/auth/secret-compare';
 import { escapeTelegramHtml, isTelegramConfigured, sendTelegramMessage } from './bot';
 
 /**
@@ -177,7 +178,7 @@ export async function confirmPasswordReset(rawLogin: string, rawCode: string, ne
     .select('id');
   if (!counted?.length) return { status: 'invalid_code', attemptsLeft: Math.max(0, RESET_MAX_ATTEMPTS - attempts) };
 
-  if (code.length !== 6 || hashCode(user.user_id, code) !== reset.code_hash) {
+  if (code.length !== 6 || !secretsEqual(hashCode(user.user_id, code), reset.code_hash)) {
     if (exhausted) {
       await admin.from('telegram_password_resets').update({ used_at: new Date().toISOString() }).eq('id', reset.id);
     }

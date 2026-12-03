@@ -4,6 +4,7 @@ import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { SellerModerationStatus } from '@/types/database.types';
 import { applySellersOrder, sellersOwnScopeFilter } from '@/lib/services/sellers';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 export async function GET(req: NextRequest) {
   try {
@@ -50,10 +51,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (search.trim()) {
-      const q = search.trim();
-      query = query.or(
-        `seller_phone.ilike.%${q}%,seller_name.ilike.%${q}%,store.ilike.%${q}%`
-      );
+      query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], search));
     }
 
     if (isActive && isActive !== 'all') {

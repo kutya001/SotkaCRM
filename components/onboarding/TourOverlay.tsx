@@ -292,13 +292,13 @@ export function TourOverlay({ tour, steps, onComplete, onSkip }: TourOverlayProp
             <span className="truncate">Обучение · {tour.title}</span>
           </span>
           <span className="flex items-center gap-1 flex-shrink-0">
-            <span className="text-[11px] font-mono text-zinc-400">
+            <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">
               {index + 1} / {total}
             </span>
             <button
               type="button"
               onClick={() => skip()}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
               aria-label="Закрыть обучение"
               title="Пропустить обучение по модулю"
             >
@@ -351,7 +351,7 @@ export function TourOverlay({ tour, steps, onComplete, onSkip }: TourOverlayProp
           <button
             type="button"
             onClick={() => skip(true)}
-            className="block text-[11px] text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 underline underline-offset-2"
+            className="block text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-300 underline underline-offset-2"
           >
             Больше не показывать обучение
           </button>

@@ -124,7 +124,7 @@ export function TelegramBroadcastModal({ isOpen, onClose }: TelegramBroadcastMod
                   }`}
                 >
                   {ROLE_LABELS[role]}
-                  <span className={`px-1.5 rounded-full text-[10px] ${active ? 'bg-sky-500/20' : 'bg-zinc-200 dark:bg-zinc-700'}`}>
+                  <span className={`px-1.5 rounded-full text-[11px] ${active ? 'bg-sky-500/20' : 'bg-zinc-200 dark:bg-zinc-700'}`}>
                     {count}
                   </span>
                 </button>

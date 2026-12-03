@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react';
 export default function Loading() {
   return (
     <div className="min-h-[60vh] flex items-center justify-center">
-      <Loader2 className="w-6 h-6 animate-spin text-zinc-400" strokeWidth={1.75} />
+      <Loader2 className="w-6 h-6 animate-spin text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
     </div>
   );
 }

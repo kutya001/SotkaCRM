@@ -203,7 +203,7 @@ export function RolesAccessPanel() {
         </div>
 
         {isLoading ? (
-          <div className="p-6 text-center text-xs text-zinc-400 rounded-2xl island-glass border border-white/20 dark:border-zinc-800/40">
+          <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400 rounded-2xl island-glass border border-white/20 dark:border-zinc-800/40">
             Загрузка ролей...
           </div>
         ) : (
@@ -226,9 +226,9 @@ export function RolesAccessPanel() {
                   <div className="flex items-center gap-2">
                     <Icon className={cn('w-4 h-4 flex-shrink-0', active ? '' : role.is_admin ? 'text-rose-500' : 'text-blue-500')} strokeWidth={1.75} />
                     <span className="text-sm font-semibold truncate flex-1">{role.name}</span>
-                    {role.is_system && <Lock className={cn('w-3 h-3 flex-shrink-0', active ? 'opacity-70' : 'text-zinc-400')} strokeWidth={2} />}
+                    {role.is_system && <Lock className={cn('w-3 h-3 flex-shrink-0', active ? 'opacity-70' : 'text-zinc-500 dark:text-zinc-400')} strokeWidth={2} />}
                   </div>
-                  <div className={cn('mt-1 flex items-center gap-2 text-[10px]', active ? 'opacity-80' : 'text-zinc-500 dark:text-zinc-400')}>
+                  <div className={cn('mt-1 flex items-center gap-2 text-[11px]', active ? 'opacity-80' : 'text-zinc-500 dark:text-zinc-400')}>
                     <span className="flex items-center gap-1">
                       <Users className="w-3 h-3" strokeWidth={1.75} />
                       {role.users_count}
@@ -246,7 +246,7 @@ export function RolesAccessPanel() {
       {/* Редактор роли */}
       <section className="rounded-3xl island-glass border border-white/20 dark:border-zinc-800/40 shadow-sm">
         {!selected ? (
-          <div className="p-10 text-center text-xs text-zinc-400">Выберите роль слева или создайте новую</div>
+          <div className="p-10 text-center text-xs text-zinc-500 dark:text-zinc-400">Выберите роль слева или создайте новую</div>
         ) : (
           <div className="flex flex-col">
             <div className="p-4 sm:p-5 border-b border-zinc-200/60 dark:border-zinc-800/60 space-y-4">
@@ -255,12 +255,12 @@ export function RolesAccessPanel() {
                   <h3 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                     {selected.name}
                     {selected.is_system && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-200/70 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                         системная
                       </span>
                     )}
                     {selected.is_admin && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                      <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
                         полный доступ
                       </span>
                     )}
@@ -361,11 +361,11 @@ export function RolesAccessPanel() {
                         className="flex items-center gap-2 flex-1 min-w-0 text-left"
                         aria-expanded={!collapsed}
                       >
-                        <ChevronDown className={cn('w-4 h-4 text-zinc-400 transition-transform', collapsed && '-rotate-90')} strokeWidth={2} />
+                        <ChevronDown className={cn('w-4 h-4 text-zinc-500 dark:text-zinc-400 transition-transform', collapsed && '-rotate-90')} strokeWidth={2} />
                         <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{module.title}</span>
                         <span
                           className={cn(
-                            'px-1.5 py-0.5 rounded-md text-[10px] font-mono font-semibold',
+                            'px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold',
                             onCount === 0
                               ? 'bg-zinc-200/60 dark:bg-zinc-800 text-zinc-500'
                               : allOn
@@ -412,7 +412,7 @@ export function RolesAccessPanel() {
                               />
                               <span className="min-w-0">
                                 <span className="block text-xs font-medium leading-snug">{perm.label}</span>
-                                {perm.hint && <span className="block text-[10px] text-zinc-400 leading-snug">{perm.hint}</span>}
+                                {perm.hint && <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">{perm.hint}</span>}
                               </span>
                             </button>
                           );

@@ -300,7 +300,7 @@ export default function TelegramPage() {
           row.recipient ? (
             <EmployeeBadge name={row.recipient.full_name} color={row.recipient.color} size="sm" />
           ) : (
-            <span className="text-xs text-zinc-400">—</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -343,7 +343,7 @@ export default function TelegramPage() {
               {row.body.replace(/\s+/g, ' ').trim()}
             </div>
           ) : (
-            <span className="text-xs text-zinc-400">—</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -380,7 +380,7 @@ export default function TelegramPage() {
               {row.error}
             </span>
           ) : (
-            <span className="text-xs text-zinc-400">—</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
     ],
@@ -419,7 +419,7 @@ export default function TelegramPage() {
     return (
       <AppLayout>
         <div className="p-8 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-center space-y-2">
-          <ShieldCheck className="w-8 h-8 mx-auto text-zinc-400" strokeWidth={1.75} />
+          <ShieldCheck className="w-8 h-8 mx-auto text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Модуль доступен только администратору</p>
           <p className="text-xs text-zinc-500">Подключить свои уведомления можно в разделе «Профиль».</p>
         </div>
@@ -484,7 +484,7 @@ export default function TelegramPage() {
   const botStatus = (
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
       <div className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1 sm:col-span-2">
-        <span className="text-[11px] text-zinc-400 font-medium flex items-center gap-1.5">
+        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium flex items-center gap-1.5">
           <Bot className="w-3.5 h-3.5" /> Бот
         </span>
         {overview?.configured ? (
@@ -532,7 +532,7 @@ export default function TelegramPage() {
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по сообщениям, получателям, ошибкам..."
     >
-      <div className="space-y-6 pb-16">
+      <div className="space-y-6">
         {/* Вкладки страницы: журнал сообщений / подключения сотрудников */}
         <div className="flex items-center gap-2 flex-wrap">
           <div className="flex items-center bg-zinc-200/60 dark:bg-zinc-800/60 p-1 rounded-2xl border border-zinc-200/40 dark:border-zinc-700/40 h-10 max-w-full overflow-x-auto no-scrollbar">
@@ -599,16 +599,16 @@ export default function TelegramPage() {
           {/* Мобильные карточки (< md): таблица не помещается на экран телефона */}
           <div className="md:hidden divide-y divide-zinc-200/60 dark:divide-zinc-800/60">
             {isLoading && !overview ? (
-              <div className="px-4 py-8 text-center text-xs text-zinc-400">Загрузка...</div>
+              <div className="px-4 py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">Загрузка...</div>
             ) : employees.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-zinc-400">Сотрудники не найдены</div>
+              <div className="px-4 py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">Сотрудники не найдены</div>
             ) : (
               employees.map((emp) => (
                 <div key={emp.user_id} className={`p-4 space-y-2.5 ${emp.is_active ? '' : 'opacity-60'}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <EmployeeBadge name={emp.full_name} color={emp.color} size="sm" />
-                      <div className="text-[11px] text-zinc-400 font-mono truncate">
+                      <div className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">
                         @{emp.login} · <span className="font-sans">{ROLE_LABELS[emp.role as UserRole] || emp.role}</span>
                       </div>
                     </div>
@@ -618,7 +618,7 @@ export default function TelegramPage() {
                         <span className="truncate">{emp.username ? `@${emp.username}` : 'подключен'}</span>
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-400 border border-zinc-200 dark:border-zinc-700 flex-shrink-0">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700 flex-shrink-0">
                         <MinusCircle className="w-3 h-3" />
                         не подключен
                       </span>
@@ -633,10 +633,10 @@ export default function TelegramPage() {
                           type="button"
                           onClick={() => togglePref(emp, key)}
                           title={on ? 'Выключить' : 'Включить'}
-                          className={`h-7 px-2 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                          className={`h-7 px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
                             on
                               ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-400 line-through'
+                              : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 line-through'
                           }`}
                         >
                           {PREF_LABELS[key]}
@@ -647,8 +647,8 @@ export default function TelegramPage() {
                   <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-500 dark:text-zinc-400">
                     <span className="font-mono">
                       Отправлено: <b className="text-zinc-800 dark:text-zinc-200">{emp.sent_count}</b>
-                      {emp.last_sent_at && <span className="block text-[10px] text-zinc-400">{formatDateTime(emp.last_sent_at)}</span>}
-                      {emp.linked && emp.linked_at && <span className="block text-[10px] text-zinc-400">подключен с {formatDateTime(emp.linked_at)}</span>}
+                      {emp.last_sent_at && <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">{formatDateTime(emp.last_sent_at)}</span>}
+                      {emp.linked && emp.linked_at && <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">подключен с {formatDateTime(emp.linked_at)}</span>}
                     </span>
                     {emp.linked && (
                       <Button
@@ -682,13 +682,13 @@ export default function TelegramPage() {
               <tbody className="divide-y divide-zinc-200/60 dark:divide-zinc-800/60">
                 {isLoading && !overview ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-8 text-center text-zinc-400">
+                    <td colSpan={6} className="px-5 py-8 text-center text-zinc-500 dark:text-zinc-400">
                       Загрузка...
                     </td>
                   </tr>
                 ) : employees.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-5 py-8 text-center text-zinc-400">
+                    <td colSpan={6} className="px-5 py-8 text-center text-zinc-500 dark:text-zinc-400">
                       Сотрудники не найдены
                     </td>
                   </tr>
@@ -698,7 +698,7 @@ export default function TelegramPage() {
                       <td className="px-5 py-2.5">
                         <div className="flex items-center gap-2">
                           <EmployeeBadge name={emp.full_name} color={emp.color} size="sm" />
-                          <span className="text-[11px] text-zinc-400 font-mono">@{emp.login}</span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">@{emp.login}</span>
                         </div>
                       </td>
                       <td className="px-3 py-2.5 text-zinc-600 dark:text-zinc-300">{ROLE_LABELS[emp.role as UserRole] || emp.role}</td>
@@ -709,10 +709,10 @@ export default function TelegramPage() {
                               <CheckCircle2 className="w-3 h-3" />
                               {emp.username ? `@${emp.username}` : 'подключен'}
                             </span>
-                            {emp.linked_at && <span className="block text-[10px] text-zinc-400 font-mono">с {formatDateTime(emp.linked_at)}</span>}
+                            {emp.linked_at && <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">с {formatDateTime(emp.linked_at)}</span>}
                           </div>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-400 border border-zinc-200 dark:border-zinc-700">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700">
                             <MinusCircle className="w-3 h-3" />
                             не подключен
                           </span>
@@ -728,10 +728,10 @@ export default function TelegramPage() {
                                 type="button"
                                 onClick={() => togglePref(emp, key)}
                                 title={on ? 'Выключить' : 'Включить'}
-                                className={`h-6 px-2 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                className={`h-6 px-2 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
                                   on
                                     ? 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-400 line-through'
+                                    : 'border-zinc-200 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 line-through'
                                 }`}
                               >
                                 {PREF_LABELS[key]}
@@ -742,7 +742,7 @@ export default function TelegramPage() {
                       </td>
                       <td className="px-3 py-2.5 font-mono text-zinc-700 dark:text-zinc-300">
                         {emp.sent_count}
-                        {emp.last_sent_at && <span className="block text-[10px] text-zinc-400">{formatDateTime(emp.last_sent_at)}</span>}
+                        {emp.last_sent_at && <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">{formatDateTime(emp.last_sent_at)}</span>}
                       </td>
                       <td className="px-5 py-2.5 text-right">
                         {emp.linked && (

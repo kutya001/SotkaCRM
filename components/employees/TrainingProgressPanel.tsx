@@ -102,7 +102,7 @@ export function TrainingProgressPanel() {
           <span className="flex items-center gap-2 min-w-0">
             <EmployeeColorDot color={row.color} size="sm" />
             <span className="truncate font-semibold">{row.full_name}</span>
-            {row.disabled_all && <BellOff className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" strokeWidth={1.75} aria-label="Обучение отключено" />}
+            {row.disabled_all && <BellOff className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 flex-shrink-0" strokeWidth={1.75} aria-label="Обучение отключено" />}
           </span>
         ),
       },
@@ -174,7 +174,7 @@ export function TrainingProgressPanel() {
         </ModalCallout>
       )}
       {!report ? (
-        <div className="py-16 flex justify-center text-zinc-400">
+        <div className="py-16 flex justify-center text-zinc-500 dark:text-zinc-400">
           {loading ? <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} /> : <span className="text-xs">Нет данных</span>}
         </div>
       ) : (

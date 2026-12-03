@@ -73,7 +73,7 @@ export function MobileBottomBar(_props: MobileBottomBarProps) {
             >
               <Icon className="w-5 h-5" strokeWidth={isActive ? 2.2 : 1.75} />
             </div>
-            <span className="text-[10px] font-medium tracking-tight truncate max-w-full">{item.title}</span>
+            <span className="text-[11px] font-medium tracking-tight truncate max-w-full">{item.title}</span>
           </Link>
         );
       })}

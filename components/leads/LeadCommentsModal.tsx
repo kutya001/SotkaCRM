@@ -236,7 +236,7 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
         )}
 
         {loading ? (
-          <div className="py-10 flex justify-center text-zinc-400">
+          <div className="py-10 flex justify-center text-zinc-500 dark:text-zinc-400">
             <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
           </div>
         ) : loadError ? (
@@ -247,7 +247,7 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
             </Button>
           </ModalCallout>
         ) : feed.length === 0 ? (
-          <p className="py-10 text-center text-xs text-zinc-400">
+          <p className="py-10 text-center text-xs text-zinc-500 dark:text-zinc-400">
             {filter === 'events'
               ? history?.history_available === false
                 ? 'Журнал изменений включится после обновления базы (миграция 057)'
@@ -275,17 +275,17 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
                         · {e.actor ? (mineEvent ? 'Вы' : e.actor.name) : 'Система'}
                       </span>
                     </span>
-                    <span className="tabular-nums text-zinc-400 flex-shrink-0">{formatDateTime(e.created_at)}</span>
+                    <span className="tabular-nums text-zinc-500 dark:text-zinc-400 flex-shrink-0">{formatDateTime(e.created_at)}</span>
                   </div>
                   {view.lines.length > 0 && (
                     <ul className="space-y-0.5 text-xs text-zinc-600 dark:text-zinc-300">
                       {view.lines.map((l) => (
                         <li key={l.field} className="break-words">
-                          <span className="text-zinc-400">{l.label}: </span>
+                          <span className="text-zinc-500 dark:text-zinc-400">{l.label}: </span>
                           {e.event_type === 'updated' && (
                             <>
-                              <span className="line-through decoration-zinc-400/70 text-zinc-400">{l.from}</span>
-                              <span className="text-zinc-400"> → </span>
+                              <span className="line-through decoration-zinc-400/70 text-zinc-500 dark:text-zinc-400">{l.from}</span>
+                              <span className="text-zinc-500 dark:text-zinc-400"> → </span>
                             </>
                           )}
                           <span className="font-semibold text-zinc-800 dark:text-zinc-100">{l.to}</span>
@@ -316,7 +316,7 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
                     </span>
                   </span>
                   {c.created_at && (
-                    <span className="tabular-nums text-zinc-400 flex-shrink-0">{formatDateTime(c.created_at)}</span>
+                    <span className="tabular-nums text-zinc-500 dark:text-zinc-400 flex-shrink-0">{formatDateTime(c.created_at)}</span>
                   )}
                 </div>
                 <p className="text-sm leading-relaxed text-zinc-800 dark:text-zinc-100 whitespace-pre-wrap break-words">{c.body}</p>

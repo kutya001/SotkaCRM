@@ -109,7 +109,7 @@ export function EmployeeBadge({
         {name}
       </span>
       {showRole && role && (
-        <span className="text-[10px] opacity-60 font-normal truncate">
+        <span className="text-[11px] opacity-60 font-normal truncate">
           • {role}
         </span>
       )}

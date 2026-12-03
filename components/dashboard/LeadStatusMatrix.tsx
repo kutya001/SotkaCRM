@@ -58,7 +58,7 @@ export function LeadStatusMatrix() {
             <Users className="w-4 h-4 text-blue-500" strokeWidth={2} />
             <span>Лиды по сотрудникам и статусам</span>
           </h2>
-          <p className="text-xs text-zinc-400 mt-0.5">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
             {matrix ? `Всего лидов: ${matrix.total}, в работе: ${matrix.in_work}. Нажмите на число, чтобы открыть эти лиды` : 'Сколько лидов у каждого сотрудника и на каком этапе'}
           </p>
         </div>
@@ -90,7 +90,7 @@ export function LeadStatusMatrix() {
       ) : !matrix ? (
         <div className="h-40 rounded-2xl bg-zinc-100 dark:bg-zinc-800/60 animate-pulse" />
       ) : rows.length === 0 ? (
-        <p className="text-xs text-zinc-400 text-center py-6">Лидов пока нет</p>
+        <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center py-6">Лидов пока нет</p>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-zinc-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900">
           <table className="w-full text-xs text-zinc-800 dark:text-zinc-200 border-separate border-spacing-0">
@@ -117,14 +117,14 @@ export function LeadStatusMatrix() {
               {rows.map((row) => (
                 <tr key={row.user_id ?? 'unassigned'} className="group bg-white dark:bg-zinc-900 hover:bg-zinc-50 dark:hover:bg-zinc-800">
                   <td className={cn(CELL, 'sticky left-0 z-10 bg-inherit text-left max-w-[150px] sm:max-w-none')}>
-                    <span className={cn('inline-flex items-center gap-2 min-w-0', !row.is_active && 'text-zinc-400')}>
+                    <span className={cn('inline-flex items-center gap-2 min-w-0', !row.is_active && 'text-zinc-500 dark:text-zinc-400')}>
                       {row.user_id ? (
                         <EmployeeColorDot color={row.color} />
                       ) : (
                         <span className="w-2 h-2 rounded-full bg-amber-500 flex-shrink-0" />
                       )}
                       <span className={cn('truncate font-medium', !row.user_id && 'text-amber-700 dark:text-amber-300')}>{row.full_name}</span>
-                      {!row.is_active && row.user_id && <span className="text-[10px] text-zinc-400">отключен</span>}
+                      {!row.is_active && row.user_id && <span className="text-[11px] text-zinc-500 dark:text-zinc-400">отключен</span>}
                     </span>
                   </td>
                   {matrix.statuses.map((status) => {

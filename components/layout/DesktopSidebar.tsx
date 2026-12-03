@@ -64,7 +64,7 @@ export function DesktopSidebar({
             <span className="font-semibold text-base tracking-tight text-zinc-900 dark:text-zinc-100">
               SotkaCRM
             </span>
-            <span className="text-[10px] text-zinc-500 uppercase font-medium tracking-wider">
+            <span className="text-[11px] text-zinc-500 uppercase font-medium tracking-wider">
               Привлечение продавцов
             </span>
           </div>
@@ -145,7 +145,7 @@ export function DesktopSidebar({
               <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                 {effectiveName}
               </span>
-              <span className="text-[10px] text-zinc-500 flex items-center gap-1 truncate">
+              <span className="text-[11px] text-zinc-500 flex items-center gap-1 truncate">
                 <CurrentRoleIcon className="w-3 h-3 flex-shrink-0" strokeWidth={1.75} />
                 {currentRoleLabel}
               </span>

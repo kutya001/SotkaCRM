@@ -62,7 +62,7 @@ export default function LoginPage() {
             </label>
             <div className="relative flex items-center">
               <User
-                className="w-4 h-4 absolute left-3.5 text-zinc-400 pointer-events-none"
+                className="w-4 h-4 absolute left-3.5 text-zinc-500 dark:text-zinc-400 pointer-events-none"
                 strokeWidth={1.75}
               />
               <input
@@ -87,7 +87,7 @@ export default function LoginPage() {
             </label>
             <div className="relative flex items-center">
               <Lock
-                className="w-4 h-4 absolute left-3.5 text-zinc-400 pointer-events-none"
+                className="w-4 h-4 absolute left-3.5 text-zinc-500 dark:text-zinc-400 pointer-events-none"
                 strokeWidth={1.75}
               />
               <input
@@ -136,7 +136,7 @@ export default function LoginPage() {
         )}
 
         <div className="mt-8 pt-6 border-t border-zinc-200/50 dark:border-zinc-800/50 text-center">
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
             Доступ строго по регламенту безопасности SotkaCRM
           </p>
         </div>

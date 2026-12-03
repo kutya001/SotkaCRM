@@ -263,7 +263,7 @@ export function EmployeeProfileFields({
           />
         </FormField>
       </div>
-      <p className="text-[10px] text-zinc-400 -mt-2">
+      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 -mt-2">
         Кликните по карте ниже — координаты заполнятся сами. Или вставьте в «Широту» пару из карт, например «42.874621, 74.569762».
       </p>
 

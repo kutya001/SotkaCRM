@@ -313,7 +313,7 @@ export function Modal({
                     type="button"
                     onClick={onClose}
                     disabled={busy}
-                    className="w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-500 transition-colors disabled:opacity-50"
+                    className="tap-target relative w-8 h-8 rounded-full bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 flex items-center justify-center text-zinc-500 dark:text-zinc-400 transition-colors disabled:opacity-50"
                     aria-label="Закрыть"
                   >
                     <X className="w-4 h-4" strokeWidth={2} />

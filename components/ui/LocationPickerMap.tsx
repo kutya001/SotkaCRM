@@ -133,7 +133,7 @@ export function LocationPickerMap({
       {!readOnly && (
         <form onSubmit={searchAddress} className="flex gap-2">
           <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
             <input
               type="text"
               value={query}
@@ -148,7 +148,7 @@ export function LocationPickerMap({
                   setQuery('');
                   setResults([]);
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-600"
                 aria-label="Очистить"
               >
                 <X className="w-3.5 h-3.5" />
@@ -221,7 +221,7 @@ export function LocationPickerMap({
         </MapContainer>
       </div>
 
-      <p className="text-[10px] text-zinc-400 leading-snug">
+      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
         {hint ||
           (readOnly
             ? point

@@ -61,7 +61,7 @@ export function HelpButton({ className, iconClassName = 'w-4 h-4' }: HelpButtonP
           <p className="text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">{help.description}</p>
           {help.tips.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <Lightbulb className="w-3.5 h-3.5" strokeWidth={2} />
                 Подсказки
               </div>
@@ -81,7 +81,7 @@ export function HelpButton({ className, iconClassName = 'w-4 h-4' }: HelpButtonP
 
           {guide && (
             <div className="space-y-2 pt-1">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 <GraduationCap className="w-3.5 h-3.5" strokeWidth={2} />
                 Обучение
               </div>

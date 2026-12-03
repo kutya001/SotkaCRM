@@ -87,7 +87,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => removeToast(toast.id)}
-              className="p-1 text-zinc-400 hover:text-zinc-200 dark:hover:text-zinc-700 transition-colors"
+              className="tap-target relative p-1 rounded-md text-zinc-400 dark:text-zinc-500 hover:text-white dark:hover:text-zinc-900 transition-colors"
               aria-label="Закрыть уведомление"
             >
               <X className="w-3.5 h-3.5" strokeWidth={1.75} />

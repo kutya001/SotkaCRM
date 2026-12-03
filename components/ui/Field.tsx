@@ -46,14 +46,14 @@ export function FormField({ label, htmlFor, required, hint, error, labelRight, c
           ) : (
             <span />
           )}
-          {labelRight && <span className="text-[10px] text-zinc-400">{labelRight}</span>}
+          {labelRight && <span className="text-[11px] text-zinc-500 dark:text-zinc-400">{labelRight}</span>}
         </div>
       )}
       {children}
       {error ? (
-        <p className="text-[10px] text-rose-500">{error}</p>
+        <p className="text-[11px] text-rose-500">{error}</p>
       ) : hint ? (
-        <p className="text-[10px] text-zinc-400 leading-snug">{hint}</p>
+        <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">{hint}</p>
       ) : null}
     </div>
   );

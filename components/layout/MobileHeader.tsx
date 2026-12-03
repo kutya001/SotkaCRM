@@ -8,6 +8,7 @@ import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { MobileMenuDrawer } from '@/components/layout/MobileMenuDrawer';
 import { useUser } from '@/components/auth/AuthProvider';
 import { HelpButton } from '@/components/layout/HelpModal';
+import { moduleTitle } from '@/lib/navigation';
 
 interface MobileHeaderProps {
   onOpenFilter?: () => void;
@@ -15,21 +16,6 @@ interface MobileHeaderProps {
   onSearchChange?: (query: string) => void;
   searchPlaceholder?: string;
 }
-
-const MODULE_TITLES: Record<string, string> = {
-  '/': 'Главная',
-  '/leads': 'Лиды',
-  '/sellers': 'База продавцов',
-  '/connections': 'Подключения',
-  '/payouts': 'Выплаты',
-  '/plans': 'Тарифы',
-  '/analytics': 'Аналитика',
-  '/employees': 'Сотрудники',
-  '/profile': 'Мой профиль',
-  '/telegram': 'Telegram',
-  '/tasks': 'Задачи',
-  '/goals': 'Планы по подключениям',
-};
 
 export function MobileHeader({
   searchQuery = '',
@@ -43,7 +29,7 @@ export function MobileHeader({
   const [isMenuDrawerOpen, setIsMenuDrawerOpen] = React.useState(false);
   const searchInputRef = React.useRef<HTMLInputElement>(null);
 
-  const currentTitle = MODULE_TITLES[pathname] || 'SotkaCRM';
+  const currentTitle = moduleTitle(pathname);
 
   const handleToggleSearch = () => {
     setIsSearchOpen((prev) => {
@@ -115,7 +101,7 @@ export function MobileHeader({
               <Link
                 href="/profile"
                 aria-label="Профиль"
-                className="flex items-center justify-center w-8 h-8 rounded-full border border-zinc-200/60 dark:border-zinc-700/60 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-semibold text-xs shrink-0 ml-1 active:scale-95 transition-transform"
+                className="tap-target relative flex items-center justify-center w-8 h-8 rounded-full border border-zinc-200/60 dark:border-zinc-700/60 bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-semibold text-xs shrink-0 ml-1 active:scale-95 transition-transform"
                 title={`Профиль: ${user.userName || 'Пользователь'}`}
               >
                 {userInitials || <User className="w-4 h-4" strokeWidth={1.75} />}
@@ -124,7 +110,7 @@ export function MobileHeader({
           </>
         ) : (
           <div className="w-full flex items-center gap-2 px-1">
-            <Search className="w-4 h-4 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+            <Search className="w-4 h-4 text-zinc-500 dark:text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
             <input
               ref={searchInputRef}
               type="text"
@@ -137,7 +123,7 @@ export function MobileHeader({
               <button
                 type="button"
                 onClick={() => onSearchChange?.('')}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                className="tap-target relative w-8 h-8 rounded-lg flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
                 aria-label="Очистить"
               >
                 <X className="w-3.5 h-3.5" strokeWidth={2} />

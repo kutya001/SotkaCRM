@@ -5,7 +5,7 @@ import type { LocationPickerMapProps } from './LocationPickerMap';
 
 function MapSkeleton() {
   return (
-    <div className="h-64 w-full rounded-2xl bg-zinc-100 dark:bg-zinc-800 animate-pulse flex items-center justify-center text-xs text-zinc-400">
+    <div className="h-64 w-full rounded-2xl bg-zinc-100 dark:bg-zinc-800 animate-pulse flex items-center justify-center text-xs text-zinc-500 dark:text-zinc-400">
       Загрузка карты...
     </div>
   );

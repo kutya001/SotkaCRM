@@ -33,13 +33,13 @@ function SourceBadge({ script }: { script: CatalogScript }) {
   return (
     <span className="inline-flex items-center gap-1 flex-shrink-0">
       {script.source === 'edited' && (
-        <span className="px-1.5 py-px rounded-md text-[10px] font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">Изменен</span>
+        <span className="px-1.5 py-px rounded-md text-[11px] font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">Изменен</span>
       )}
       {script.source === 'custom' && (
-        <span className="px-1.5 py-px rounded-md text-[10px] font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30">Свой</span>
+        <span className="px-1.5 py-px rounded-md text-[11px] font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/30">Свой</span>
       )}
       {!script.is_active && (
-        <span className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-md text-[10px] font-semibold bg-zinc-500/10 text-zinc-600 dark:text-zinc-300 border border-zinc-500/30">
+        <span className="inline-flex items-center gap-0.5 px-1.5 py-px rounded-md text-[11px] font-semibold bg-zinc-500/10 text-zinc-600 dark:text-zinc-300 border border-zinc-500/30">
           <EyeOff className="w-3 h-3" strokeWidth={2} />
           Скрыт
         </span>
@@ -53,7 +53,7 @@ function TariffCheatSheet({ tariffs, editing, onEdit }: { tariffs: CatalogTariff
   const period = tariffs[0]?.periodDays ?? 30;
   return (
     <section className="p-4 rounded-2xl backdrop-blur-xl bg-white/70 dark:bg-zinc-800/40 border border-zinc-200/60 dark:border-zinc-800/60 space-y-2.5">
-      <h3 className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 flex items-center gap-1.5">
+      <h3 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
         <Wallet className="w-3.5 h-3.5" strokeWidth={1.75} />
         Тарифы Sotka.kg — за {period} дней
       </h3>
@@ -66,7 +66,7 @@ function TariffCheatSheet({ tariffs, editing, onEdit }: { tariffs: CatalogTariff
                 <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                   {t.name}
                   {editing && t.edited && (
-                    <span className="px-1.5 py-px rounded-md text-[10px] font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">Изменен</span>
+                    <span className="px-1.5 py-px rounded-md text-[11px] font-semibold bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30">Изменен</span>
                   )}
                 </span>
                 <span className="flex items-center gap-1.5">
@@ -94,7 +94,7 @@ function TariffCheatSheet({ tariffs, editing, onEdit }: { tariffs: CatalogTariff
           );
         })}
       </div>
-      <p className="text-[11px] text-zinc-400">Основные возможности — склад, продажи, аналитика — есть в любом тарифе; точки можно добавить.</p>
+      <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Основные возможности — склад, продажи, аналитика — есть в любом тарифе; точки можно добавить.</p>
     </section>
   );
 }
@@ -198,7 +198,7 @@ export function SalesScriptsSheet({ isOpen, onClose, managerName }: SalesScripts
             )}
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              className="p-2 rounded-xl text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
               aria-label="Закрыть"
             >
               <X className="w-5 h-5" strokeWidth={1.75} />
@@ -210,7 +210,7 @@ export function SalesScriptsSheet({ isOpen, onClose, managerName }: SalesScripts
         <div className="p-4 border-b border-zinc-200/60 dark:border-zinc-800/60 space-y-3 bg-zinc-50/50 dark:bg-zinc-900/50">
           <div className="relative">
             <Search
-              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none"
               strokeWidth={1.75}
             />
             <input
@@ -223,7 +223,7 @@ export function SalesScriptsSheet({ isOpen, onClose, managerName }: SalesScripts
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-600"
                 aria-label="Очистить поиск"
               >
                 <X className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -282,11 +282,11 @@ export function SalesScriptsSheet({ isOpen, onClose, managerName }: SalesScripts
           )}
 
           {total === 0 ? (
-            <div className="text-center py-12 text-zinc-400 text-xs">Скрипты по запросу не найдены</div>
+            <div className="text-center py-12 text-zinc-500 dark:text-zinc-400 text-xs">Скрипты по запросу не найдены</div>
           ) : (
             grouped.map((group) => (
               <section key={group.category} className="space-y-2.5">
-                <h3 className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 flex items-center gap-1.5">
+                <h3 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
                   <span className="w-4 h-4 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 flex items-center justify-center text-[9px] font-bold">
                     {SALES_SCRIPT_CATEGORIES.indexOf(group.category) + 1}
                   </span>
@@ -314,11 +314,11 @@ export function SalesScriptsSheet({ isOpen, onClose, managerName }: SalesScripts
                         {textOf(script)}
                       </p>
 
-                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-zinc-400">
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          <Tag className="w-3 h-3 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+                          <Tag className="w-3 h-3 text-zinc-500 dark:text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
                           {script.tags.map((t) => (
-                            <span key={t} className="text-[10px] text-zinc-400">
+                            <span key={t} className="text-[11px] text-zinc-500 dark:text-zinc-400">
                               #{t}
                             </span>
                           ))}
@@ -352,7 +352,7 @@ export function SalesScriptsSheet({ isOpen, onClose, managerName }: SalesScripts
         </div>
 
         {/* Подвал подсказки */}
-        <div className="p-4 border-t border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-50/80 dark:bg-zinc-900/80 text-[11px] text-zinc-400 flex items-center justify-between gap-3">
+        <div className="p-4 border-t border-zinc-200/70 dark:border-zinc-800/70 bg-zinc-50/80 dark:bg-zinc-900/80 text-[11px] text-zinc-500 dark:text-zinc-400 flex items-center justify-between gap-3">
           <span>
             {editing
               ? 'Нажмите на шаблон, чтобы изменить его. Скрытые шаблоны видны только в этом режиме.'

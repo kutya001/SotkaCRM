@@ -35,7 +35,7 @@ export function VersionBadge({ variant = 'full', className, onOpened }: VersionB
     >
       {variant === 'full' && <Sparkles className="w-3.5 h-3.5" strokeWidth={1.75} />}
       <span className="font-mono">{variant === 'compact' ? `v${APP_VERSION.split('.').slice(0, 2).join('.')}` : `Версия ${APP_VERSION}`}</span>
-      {variant === 'full' && <span className="text-zinc-400">· Что нового</span>}
+      {variant === 'full' && <span className="text-zinc-500 dark:text-zinc-400">· Что нового</span>}
       {unseen && <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-blue-500" />}
     </button>
   );

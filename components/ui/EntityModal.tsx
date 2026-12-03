@@ -567,7 +567,7 @@ export function EntityModal<T extends Record<string, any>>({
           {copiedFieldName === fieldKey ? (
             <Check className="w-3.5 h-3.5 text-emerald-500" strokeWidth={2} />
           ) : (
-            <Copy className="w-3.5 h-3.5 text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-200 transition-colors" strokeWidth={1.75} />
+            <Copy className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 group-hover:text-zinc-600 dark:group-hover:text-zinc-200 transition-colors" strokeWidth={1.75} />
           )}
         </span>
       </div>
@@ -763,7 +763,7 @@ export function EntityModal<T extends Record<string, any>>({
                   className={isFull ? (mode === 'view' ? 'col-span-2' : 'sm:col-span-2') : undefined}
                   label={
                     <>
-                      {isImmutable && <Lock className="w-3 h-3 text-zinc-400" strokeWidth={1.75} />}
+                      {isImmutable && <Lock className="w-3 h-3 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />}
                       <span>{field.label}</span>
                     </>
                   }

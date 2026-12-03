@@ -61,11 +61,11 @@ export function SwaggerDocs({ url = '/openapi.json' }: SwaggerDocsProps) {
                 <span className="font-bold text-sm text-zinc-100 tracking-tight">
                   SotkaCRM API
                 </span>
-                <span className="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[10px] font-mono font-bold">
+                <span className="px-2 py-0.5 rounded-md bg-blue-500/15 text-blue-400 border border-blue-500/30 text-[11px] font-mono font-bold">
                   OpenAPI 3.0.3
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-400 hidden sm:block">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 hidden sm:block">
                 Шлюз синхронизации и контракты интеграции с Sotka HQ
               </p>
             </div>
@@ -82,7 +82,7 @@ export function SwaggerDocs({ url = '/openapi.json' }: SwaggerDocsProps) {
           >
             <FileCode className="w-3.5 h-3.5 text-blue-400" strokeWidth={2} />
             <span className="hidden sm:inline">Спецификация</span>
-            <span className="font-mono text-[10px] text-zinc-500">JSON</span>
+            <span className="font-mono text-[11px] text-zinc-500">JSON</span>
           </a>
         </div>
       </header>
@@ -92,7 +92,7 @@ export function SwaggerDocs({ url = '/openapi.json' }: SwaggerDocsProps) {
         {isLoading && (
           <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
             <Loader2 className="w-8 h-8 animate-spin text-blue-500" strokeWidth={2} />
-            <span className="text-xs font-semibold text-zinc-400">
+            <span className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
               Загрузка интерактивной документации Swagger...
             </span>
           </div>

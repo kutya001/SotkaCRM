@@ -164,7 +164,9 @@ export function TelegramCard() {
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               {isLoading
                 ? 'Проверка подключения...'
-                : !status?.configured
+                : !status
+                ? 'Не удалось проверить подключение — обновите страницу'
+                : !status.configured
                 ? 'Бот не настроен администратором'
                 : status.linked
                 ? `Подключено${status.username ? `: @${status.username}` : ''}${
@@ -255,7 +257,7 @@ export function TelegramCard() {
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="text-[10px] text-sky-700/80 dark:text-sky-300/70">
+          <p className="text-[11px] text-sky-700/80 dark:text-sky-300/70">
             Код действует до {formatDateTime(status.pending.expires_at)}.
           </p>
         </div>
@@ -291,7 +293,7 @@ export function TelegramCard() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-xs font-semibold text-zinc-900 dark:text-zinc-100">{PREF_LABELS[key].title}</span>
-                  <span className="block text-[10px] text-zinc-500 dark:text-zinc-400">{PREF_LABELS[key].hint}</span>
+                  <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">{PREF_LABELS[key].hint}</span>
                 </span>
               </button>
             );

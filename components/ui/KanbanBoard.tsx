@@ -176,7 +176,7 @@ function SortableColumn({
           {...listeners}
           aria-label={`Переместить колонку «${column.label}»`}
           title="Перетащите, чтобы поменять колонки местами (на телефоне — удерживайте). Порядок сохраняется в этом браузере"
-          className="h-7 w-6 flex-shrink-0 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 cursor-grab active:cursor-grabbing touch-manipulation select-none [-webkit-touch-callout:none]"
+          className="h-7 w-6 flex-shrink-0 rounded-lg flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 cursor-grab active:cursor-grabbing touch-manipulation select-none [-webkit-touch-callout:none]"
         >
           <GripHorizontal className="w-3.5 h-3.5" strokeWidth={1.75} />
         </button>
@@ -188,7 +188,7 @@ function SortableColumn({
           <ColumnDot column={column} />
           <span className="truncate">{column.label}</span>
         </span>
-        <span className="px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[10px] font-mono font-bold flex-shrink-0">
+        <span className="px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-mono font-bold flex-shrink-0">
           {count}
         </span>
       </header>
@@ -440,7 +440,7 @@ export function KanbanBoard<T>({
       )}
 
       {rows.length === 0 ? (
-        <div className="p-8 text-center rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-xs text-zinc-400">
+        <div className="p-8 text-center rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-xs text-zinc-500 dark:text-zinc-400">
           {emptyMessage}
         </div>
       ) : (
@@ -469,7 +469,7 @@ export function KanbanBoard<T>({
                   state={columnState(column.id)}
                 >
                   {items.length === 0 ? (
-                    <div className="h-20 rounded-2xl border border-dashed border-zinc-300/70 dark:border-zinc-700/70 flex items-center justify-center text-[11px] text-zinc-400">
+                    <div className="h-20 rounded-2xl border border-dashed border-zinc-300/70 dark:border-zinc-700/70 flex items-center justify-center text-[11px] text-zinc-500 dark:text-zinc-400">
                       Перетащите сюда
                     </div>
                   ) : (
@@ -522,7 +522,7 @@ export function KanbanBoard<T>({
                       <ColumnDot column={column} />
                       <span className="truncate">{column.label}</span>
                     </span>
-                    <span className="px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-[10px] font-mono font-bold">
+                    <span className="px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-[11px] font-mono font-bold">
                       {(byColumn.get(column.id) || []).length}
                     </span>
                   </div>
@@ -538,7 +538,7 @@ export function KanbanBoard<T>({
       )}
 
       {unplaced > 0 && (
-        <p className="px-1 text-[11px] text-zinc-400">Не показано на доске (значение вне колонок): {unplaced}</p>
+        <p className="px-1 text-[11px] text-zinc-500 dark:text-zinc-400">Не показано на доске (значение вне колонок): {unplaced}</p>
       )}
     </div>
   );

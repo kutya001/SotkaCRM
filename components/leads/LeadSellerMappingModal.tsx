@@ -203,7 +203,7 @@ export function LeadSellerMappingModal({
                   <span>Консультант подключения (основной участник):</span>
                 </span>
                 {!lead.assigned_to && (
-                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
+                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
                     Ответственный не назначен
                   </span>
                 )}
@@ -224,7 +224,7 @@ export function LeadSellerMappingModal({
           )}
 
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" strokeWidth={1.75} />
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none" strokeWidth={1.75} />
             <input
               type="text"
               value={searchQuery}
@@ -236,15 +236,15 @@ export function LeadSellerMappingModal({
 
           <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
             {isLoading ? (
-              <div className="p-8 text-center text-xs text-zinc-400 space-y-2">
-                <Loader2 className="w-5 h-5 animate-spin mx-auto text-zinc-400" strokeWidth={1.75} />
+              <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400 space-y-2">
+                <Loader2 className="w-5 h-5 animate-spin mx-auto text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
                 <span>Поиск продавцов...</span>
               </div>
             ) : sellers.length === 0 ? (
-              <div className="p-8 text-center rounded-2xl bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-200/50 dark:border-zinc-800/50 text-xs text-zinc-400 space-y-1">
-                <AlertCircle className="w-5 h-5 mx-auto text-zinc-400 mb-2" strokeWidth={1.75} />
+              <div className="p-8 text-center rounded-2xl bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-200/50 dark:border-zinc-800/50 text-xs text-zinc-500 dark:text-zinc-400 space-y-1">
+                <AlertCircle className="w-5 h-5 mx-auto text-zinc-500 dark:text-zinc-400 mb-2" strokeWidth={1.75} />
                 <p className="font-medium text-zinc-600 dark:text-zinc-300">Доступные продавцы не найдены</p>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   Все продавцы уже привязаны к лидам, либо база еще не синхронизирована с Sotka API.
                 </p>
               </div>
@@ -277,7 +277,7 @@ export function LeadSellerMappingModal({
                           {seller.seller_name} • <span className="font-mono">{formatPhoneDisplay(seller.seller_phone)}</span>
                         </div>
                         {seller.connection && (
-                          <div className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                          <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                             <Link2 className="w-3 h-3" strokeWidth={2} />
                             Подключен{seller.connection.manager_name ? `: ${seller.connection.manager_name}` : ''}
                             {seller.connection.confirmation_status === 'pending' ? ' (ожидает подтверждения)' : ''}
@@ -288,7 +288,7 @@ export function LeadSellerMappingModal({
 
                     <div className="flex items-center gap-2 flex-shrink-0 text-right">
                       <div>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-zinc-200/60 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-300/40 dark:border-zinc-700/40">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-zinc-200/60 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-300/40 dark:border-zinc-700/40">
                           {seller.plan_name || 'Базовый'}
                         </span>
                         <div className="text-[11px] font-mono text-zinc-500 mt-0.5">{seller.plan_price.toLocaleString('ru-RU')} сом</div>

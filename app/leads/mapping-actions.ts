@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { requireAuth } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 export interface AvailableSellerItem {
   seller_phone: string;
@@ -113,10 +114,7 @@ export async function getAvailableSellersForMapping(
 
   // Поиск по ФИО, магазину или телефону
   if (searchQuery.trim()) {
-    const q = searchQuery.trim();
-    query = query.or(
-      `seller_phone.ilike.%${q}%,seller_name.ilike.%${q}%,store.ilike.%${q}%`
-    );
+    query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], searchQuery));
   }
 
   query = query

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PG_UUID_REGEX } from '@/lib/validations';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { requirePermission } from '@/lib/auth/check-role';
-import { roleAssignmentError } from '@/lib/auth/admin-guard';
+import { activeToggleTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 
@@ -60,6 +60,10 @@ export async function POST(req: NextRequest) {
         }
         return true;
       });
+
+      // Администратора блокирует и разблокирует только администратор
+      const denied = await activeToggleTargetError(ctx, ids, input.is_active);
+      if (denied) return apiError(denied, 'FORBIDDEN', 403);
 
       let updated = 0;
       if (ids.length > 0) {

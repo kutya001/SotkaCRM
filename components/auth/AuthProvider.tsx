@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { usePathname } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { invalidateCache } from '@/lib/api/client';
 import type { UserRole } from '@/types/database.types';
 import { hasPermission, legacyPermissionsForRole } from '@/lib/auth/permissions';
 
@@ -173,10 +174,11 @@ export function AuthProvider({ children }: AuthProviderProps) {
         return;
       }
 
-      // Запасной путь (API недоступен): профиль напрямую из таблицы users, права — по базовому профилю
+      // Запасной путь (API недоступен): профиль напрямую из таблицы users, права — по базовому профилю.
+      // Личные поля (телефон, адрес, ИНН) сотрудникам напрямую не выдаются (062) — только открытые колонки
       const { data: dbProfile, error } = await supabase
         .from('users')
-        .select('user_id, auth_id, login, full_name, role, phone, is_active')
+        .select('user_id, auth_id, login, full_name, role, is_active')
         .eq('auth_id', user.id)
         .single();
 
@@ -187,7 +189,6 @@ export function AuthProvider({ children }: AuthProviderProps) {
           login: dbProfile.login,
           full_name: dbProfile.full_name,
           role: dbProfile.role as UserRole,
-          phone: dbProfile.phone,
           is_active: dbProfile.is_active,
         });
       }
@@ -238,12 +239,24 @@ export function AuthProvider({ children }: AuthProviderProps) {
     }
   }, [pathname, profile, refreshUser]);
 
+  // Выход из любого места (меню, профиль, телефон): кэш данных, профиль и фильтры вкладки стираются,
+  // сессия и служебные cookies закрываются на сервере, затем полная перезагрузка на /login —
+  // на общем устройстве следующий сотрудник не увидит данные предыдущего.
   const signOut = React.useCallback(async () => {
+    invalidateCache();
     try {
       localStorage.removeItem(STORAGE_KEY);
-      const supabase = createClient();
-      await supabase.auth.signOut();
     } catch {}
+    try {
+      sessionStorage.clear();
+    } catch {}
+    try {
+      await createClient().auth.signOut();
+    } catch {}
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include', cache: 'no-store' });
+    } catch {}
+    window.location.replace('/login');
   }, []);
 
   const effectivePermissions = React.useMemo(

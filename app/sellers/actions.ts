@@ -26,6 +26,7 @@ import {
   type SotkaSellerOverviewItem,
   SotkaAuthError,
 } from '@/lib/sotka';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 /** Бюджет времени синхронизации (serverless-функция Vercel) */
 const SYNC_TIME_BUDGET_MS = 20_000;
@@ -224,10 +225,7 @@ export async function getSellers(params: GetSellersParams = {}): Promise<Sellers
 
   // Поиск по телефону, имени продавца или названию магазина
   if (search && search.trim()) {
-    const cleanSearch = search.trim();
-    query = query.or(
-      `seller_phone.ilike.%${cleanSearch}%,seller_name.ilike.%${cleanSearch}%,store.ilike.%${cleanSearch}%`
-    );
+    query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], search));
   }
 
   // Фильтр по активности

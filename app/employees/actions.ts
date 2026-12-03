@@ -3,11 +3,12 @@
 import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
-import { passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
+import { activeToggleTargetError, passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
 import { createCrmUser } from '@/app/auth/actions';
 import { createEmployeeSchema, updateEmployeeSchema } from '@/lib/validations';
 import { isValidHex, normalizeHex } from '@/lib/constants/colors';
 import type { Database, UserRole } from '@/types/database.types';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 export interface EmployeeItem {
   user_id: string;
@@ -119,10 +120,7 @@ const fetchCachedEmployees = unstable_cache(
 
     // Поиск по ФИО, логину или телефону
     if (search.trim()) {
-      const cleanSearch = search.trim();
-      query = query.or(
-        `full_name.ilike.%${cleanSearch}%,login.ilike.%${cleanSearch}%,phone.ilike.%${cleanSearch}%`
-      );
+      query = query.or(ilikeAnyFilter(['full_name', 'login', 'phone'], search));
     }
 
     // Фильтр по роли
@@ -335,6 +333,10 @@ export async function updateEmployee(
     if (valid.is_active !== undefined && !ctx.can('employees.deactivate')) {
       return { success: false, error: 'Недостаточно прав: блокировать и разблокировать сотрудников' };
     }
+    if (valid.is_active !== undefined) {
+      const denied = await activeToggleTargetError(ctx, [userId], valid.is_active);
+      if (denied) return { success: false, error: denied };
+    }
 
     const updates: Database['public']['Tables']['users']['Update'] = pickProfileFields(valid);
     if (valid.full_name !== undefined) {
@@ -415,7 +417,9 @@ export async function toggleEmployeeActive(
   isActive: boolean
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    await requirePermission('employees.deactivate');
+    const ctx = await requirePermission('employees.deactivate');
+    const denied = await activeToggleTargetError(ctx, [userId], isActive);
+    if (denied) return { success: false, error: denied };
 
     const { error } = await createAdminClient()
       .from('users')

@@ -28,6 +28,7 @@ import {
   normalizeNational,
 } from '@/lib/utils/phone';
 import type { Database, LeadStatus } from '@/types/database.types';
+import { ilikeAnyFilter } from '@/lib/api/search';
 
 export interface LeadItem {
   lead_id: string;
@@ -162,10 +163,7 @@ export async function getLeads(params: GetLeadsParams = {}): Promise<LeadsRespon
 
   // Поиск по имени, телефону или комментарию
   if (search.trim()) {
-    const cleanSearch = search.trim();
-    query = query.or(
-      `client_name.ilike.%${cleanSearch}%,phone.ilike.%${cleanSearch}%,comment.ilike.%${cleanSearch}%`
-    );
+    query = query.or(ilikeAnyFilter(['client_name', 'phone', 'comment'], search));
   }
 
   // Сортировка

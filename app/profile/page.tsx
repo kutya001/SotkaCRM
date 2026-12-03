@@ -23,7 +23,6 @@ import {
   type ConsultantKpiStats,
   type AdminKpiStats,
 } from './actions';
-import { signOut } from '@/app/auth/actions';
 import { ColorPicker } from '@/components/ui/ColorPicker';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -228,8 +227,8 @@ export default function ProfilePage() {
   const handleConfirmSignOut = async () => {
     setIsSigningOut(true);
     try {
-      await signOut();
-      router.push('/login');
+      // Общий выход: очистка кэша данных и полная перезагрузка на /login
+      await user.signOut();
     } catch {
       showToast('Ошибка при выходе из системы', 'error');
       setIsSigningOut(false);

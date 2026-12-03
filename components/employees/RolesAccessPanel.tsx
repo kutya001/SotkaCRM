@@ -314,7 +314,8 @@ export function RolesAccessPanel() {
                     onChange={(e) => setDraftBase(e.target.value as RoleItem['base_role'])}
                     disabled={!canManage || selected.is_admin}
                   >
-                    {BASE_ROLE_OPTIONS.map((o) => (
+                    {/* Профиль «Администратор» (полный доступ в базе) — только у роли с полным доступом */}
+                    {BASE_ROLE_OPTIONS.filter((o) => selected.is_admin || o.value !== 'admin').map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>

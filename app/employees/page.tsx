@@ -52,9 +52,11 @@ import {
   GraduationCap,
   AtSign,
   UserCog,
+  Copy,
+  RefreshCw,
 } from 'lucide-react';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
-import { Modal } from '@/components/ui/Modal';
+import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input, Select } from '@/components/ui/Field';
 import type { UserRole } from '@/types/database.types';
@@ -76,6 +78,21 @@ import { EmployeesMapModal } from '@/components/employees/EmployeesMapModal';
 const CREATE_FORM_ID = 'employee-create-form';
 const EDIT_FORM_ID = 'employee-edit-form';
 const RESET_FORM_ID = 'employee-reset-password-form';
+
+/** Буквы и цифры без похожих по написанию (0/O, 1/l/I) — пароль удобно продиктовать и переписать */
+const PASSWORD_ALPHABET = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Случайный пароль сотрудника (криптостойкий генератор браузера) */
+function generatePassword(length = 10): string {
+  const values = new Uint32Array(length);
+  crypto.getRandomValues(values);
+  return Array.from(values, (v) => PASSWORD_ALPHABET[v % PASSWORD_ALPHABET.length]).join('');
+}
+
+/** Текст для передачи сотруднику после сброса пароля */
+function loginCredentialsText(login: string, password: string): string {
+  return [`Вход в Sotka CRM: ${window.location.origin}/login`, `Логин: ${login}`, `Пароль: ${password}`].join('\n');
+}
 const BULK_ROLE_FORM_ID = 'employee-bulk-role-form';
 
 export default function EmployeesPage() {
@@ -156,7 +173,8 @@ export default function EmployeesPage() {
   const [isPasswordModalOpen, setIsPasswordModalOpen] = React.useState(false);
   const [resetTargetEmployee, setResetTargetEmployee] = React.useState<EmployeeItem | null>(null);
   const [resetNewPassword, setResetNewPassword] = React.useState('');
-  const [resetConfirmPassword, setResetConfirmPassword] = React.useState('');
+  // Пароль после успешного сброса: показывается один раз, пока окно открыто
+  const [issuedPassword, setIssuedPassword] = React.useState<string | null>(null);
   const [isResetting, setIsResetting] = React.useState(false);
 
   const fetchEmployeesData = React.useCallback(async () => {
@@ -394,9 +412,26 @@ export default function EmployeesPage() {
   // Открытие окна сброса пароля
   const handleOpenResetPassword = (emp: EmployeeItem) => {
     setResetTargetEmployee(emp);
-    setResetNewPassword('');
-    setResetConfirmPassword('');
+    setResetNewPassword(generatePassword());
+    setIssuedPassword(null);
     setIsPasswordModalOpen(true);
+  };
+
+  // Закрытие окна стирает пароль из памяти страницы: повторно он не показывается
+  const closeResetPasswordModal = () => {
+    setIsPasswordModalOpen(false);
+    setIssuedPassword(null);
+    setResetNewPassword('');
+  };
+
+  const copyIssuedCredentials = async () => {
+    if (!resetTargetEmployee || !issuedPassword) return;
+    try {
+      await navigator.clipboard.writeText(loginCredentialsText(resetTargetEmployee.login, issuedPassword));
+      showToast('Данные входа скопированы', 'success');
+    } catch {
+      showToast('Не удалось скопировать: выделите логин и пароль вручную', 'error');
+    }
   };
 
   // Сброс пароля
@@ -404,25 +439,19 @@ export default function EmployeesPage() {
     e.preventDefault();
     if (!resetTargetEmployee) return;
 
-    if (!resetNewPassword || resetNewPassword.length < 6) {
+    const password = resetNewPassword.trim();
+    if (password.length < 6) {
       showToast('Пароль должен содержать минимум 6 символов', 'error');
-      return;
-    }
-    if (resetNewPassword !== resetConfirmPassword) {
-      showToast('Введенные пароли не совпадают', 'error');
       return;
     }
 
     setIsResetting(true);
     try {
-      const res = await resetEmployeePassword(
-        resetTargetEmployee.user_id,
-        resetNewPassword
-      );
+      const res = await resetEmployeePassword(resetTargetEmployee.user_id, password);
 
       if (res.success) {
-        showToast(`Пароль для @${resetTargetEmployee.login} успешно изменен`, 'success');
-        setIsPasswordModalOpen(false);
+        showToast(`Пароль для @${resetTargetEmployee.login} изменен`, 'success');
+        setIssuedPassword(password);
       } else {
         showToast(res.error || 'Ошибка сброса пароля', 'error');
       }
@@ -1370,55 +1399,96 @@ export default function EmployeesPage() {
         {/* 3. МОДАЛЬНОЕ ОКНО СБРОСА ПАРОЛЯ */}
         <Modal
           open={isPasswordModalOpen && Boolean(resetTargetEmployee)}
-          onClose={() => setIsPasswordModalOpen(false)}
-          title="Сброс пароля"
+          onClose={closeResetPasswordModal}
+          title={issuedPassword ? 'Пароль изменен' : 'Сброс пароля'}
           subtitle={resetTargetEmployee ? `@${resetTargetEmployee.login} (${resetTargetEmployee.full_name})` : undefined}
           icon={KeyRound}
-          tone="info"
+          tone={issuedPassword ? 'success' : 'info'}
           size="sm"
           busy={isResetting}
-          formId={RESET_FORM_ID}
-          onSubmit={handleResetPasswordSubmit}
+          formId={issuedPassword ? undefined : RESET_FORM_ID}
+          onSubmit={issuedPassword ? undefined : handleResetPasswordSubmit}
+          closeOnOverlay={false}
           footer={
-            <>
-              <Button variant="outline" onClick={() => setIsPasswordModalOpen(false)} disabled={isResetting}>
-                Отмена
-              </Button>
-              <Button type="submit" form={RESET_FORM_ID} variant="info" loading={isResetting}>
-                {isResetting ? 'Сброс...' : 'Обновить пароль'}
-              </Button>
-            </>
+            issuedPassword ? (
+              <>
+                <Button variant="outline" onClick={closeResetPasswordModal}>
+                  Готово
+                </Button>
+                <Button
+                  variant="success"
+                  onClick={copyIssuedCredentials}
+                  leftIcon={<Copy className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                >
+                  Скопировать данные входа
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={closeResetPasswordModal} disabled={isResetting}>
+                  Отмена
+                </Button>
+                <Button type="submit" form={RESET_FORM_ID} variant="info" loading={isResetting}>
+                  {isResetting ? 'Сброс...' : 'Сменить пароль'}
+                </Button>
+              </>
+            )
           }
         >
-          <div className="space-y-4">
-            <FormField label="Новый пароль (от 6 символов)" required htmlFor="employee-reset-password">
-              <Input
-                id="employee-reset-password"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={6}
-                value={resetNewPassword}
-                onChange={(e) => setResetNewPassword(e.target.value)}
-                placeholder="••••••••"
-                size="lg"
-              />
-            </FormField>
-
-            <FormField label="Подтверждение пароля" required htmlFor="employee-reset-confirm">
-              <Input
-                id="employee-reset-confirm"
-                type="password"
-                autoComplete="new-password"
-                required
-                minLength={6}
-                value={resetConfirmPassword}
-                onChange={(e) => setResetConfirmPassword(e.target.value)}
-                placeholder="••••••••"
-                size="lg"
-              />
-            </FormField>
-          </div>
+          {issuedPassword && resetTargetEmployee ? (
+            <div className="space-y-4">
+              <ModalCallout tone="warning">
+                Передайте данные сотруднику. После закрытия окна пароль больше не показывается — при утере его
+                сбрасывают заново.
+              </ModalCallout>
+              <dl className="rounded-2xl border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-800/60 divide-y divide-zinc-200/70 dark:divide-zinc-800">
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">Логин</dt>
+                  <dd className="text-sm font-mono font-semibold text-zinc-900 dark:text-zinc-100 select-all">
+                    {resetTargetEmployee.login}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">Пароль</dt>
+                  <dd className="text-sm font-mono font-semibold text-zinc-900 dark:text-zinc-100 select-all break-all">
+                    {issuedPassword}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <FormField label="Новый пароль (от 6 символов)" required htmlFor="employee-reset-password">
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="employee-reset-password"
+                    type="text"
+                    autoComplete="off"
+                    spellCheck={false}
+                    required
+                    minLength={6}
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                    className="font-mono"
+                    size="lg"
+                  />
+                  <Button
+                    variant="outline"
+                    onClick={() => setResetNewPassword(generatePassword())}
+                    disabled={isResetting}
+                    leftIcon={<RefreshCw className="w-3.5 h-3.5" strokeWidth={1.75} />}
+                    title="Сгенерировать новый пароль"
+                  >
+                    Другой
+                  </Button>
+                </div>
+              </FormField>
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                Пароль сгенерирован автоматически, его можно заменить своим. После сохранения окно один раз покажет
+                логин и пароль с кнопкой «Скопировать данные входа».
+              </p>
+            </div>
+          )}
         </Modal>
       </div>
     </AppLayout>

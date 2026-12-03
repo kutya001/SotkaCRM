@@ -187,6 +187,10 @@ const uniq = (ids: string[]) => Array.from(new Set(ids.filter(Boolean)));
  * Назначение участников администратором подтверждает подключение. Сопровождение подтверждается
  * только при начислении за месяц; уже начисленные месяцы не меняются.
  */
+/** 3.1Б: участник исключает коллег только до подтверждения */
+export const PARTICIPANT_CONFIRMED_LOCK =
+  'Подключение подтверждено: состав участников и сопровождение меняет администратор';
+
 export async function assignConnectionStaff(params: StaffParams): Promise<ServiceResult<StaffResult>> {
   const { connectionId, maintenance = [], actor, mode, allowConfirm = true, materializeMaintenance = true } = params;
   const admin = createAdminClient();
@@ -221,6 +225,10 @@ export async function assignConnectionStaff(params: StaffParams): Promise<Servic
     (requested[0] !== conn.manager_id ||
       requested.length !== currentParticipants.length ||
       requested.some((id) => !currentParticipants.includes(id)));
+  // После подтверждения участник состав и сопровождение не меняет — только администратор
+  if (mode === 'participant' && conn.confirmation_status === 'confirmed' && (compositionChanges || maintenance.length > 0)) {
+    return fail(PARTICIPANT_CONFIRMED_LOCK, 'FORBIDDEN', 403);
+  }
   if (compositionChanges) {
     const blocked = await paidPayoutsBlock([connectionId], 'изменить состав участников');
     if (blocked) return blocked;

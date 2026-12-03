@@ -25,6 +25,10 @@ export const BASE_ROLE_OPTIONS: { value: UserRole; label: string; hint: string }
   { value: 'smm', label: 'СММ', hint: 'Свои лиды и операции по ЗП' },
 ];
 
+/** Отказ при попытке дать профиль «Администратор» роли без полного доступа (062) */
+export const ADMIN_BASE_ROLE_ERROR =
+  'Базовый профиль «Администратор» — только у роли с полным доступом: он открывает все данные в базе в обход прав роли';
+
 /** Список ролей с правами и числом сотрудников */
 export async function listRoles(): Promise<RoleRecord[]> {
   const admin = createAdminClient();

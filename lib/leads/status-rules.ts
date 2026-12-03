@@ -126,9 +126,22 @@ export function isLeadLinked(lead: Pick<LeadAccessInfo, 'seller_phone'>): boolea
   return Boolean(lead.seller_phone);
 }
 
+export const TAKEN_BY_ANOTHER_REASON = 'Лид в работе у другого сотрудника: статус меняет ответственный или администратор';
+
+/**
+ * Лид взят в работу другим сотрудником: ответственный назначен и это не я. Без «leads.view_all»
+ * автор такого лида (например, SMM) статус уже не меняет — по ТЗ отменить ошибочный лид можно только
+ * до взятия в работу.
+ */
+export function isLeadTakenByAnother(actor: LeadActor, lead: LeadScopeInfo): boolean {
+  if (hasPermission(actor.permissions, 'leads.view_all')) return false;
+  return Boolean(lead.assigned_to) && lead.assigned_to !== actor.userId;
+}
+
 /** Статусы, в которые сотрудник может перевести данный лид (без текущего) */
 export function allowedLeadTransitions(actor: LeadActor, lead: LeadAccessInfo): LeadStatus[] {
   if (!isLeadInScope(actor, lead)) return [];
+  if (isLeadTakenByAnother(actor, lead)) return [];
   if (isLeadLinked(lead)) return [];
   return LEAD_STATUSES.filter((s) => s !== lead.status && canReachStatus(actor, lead.status, s));
 }
@@ -147,6 +160,9 @@ export function canChangeLeadStatus(
   }
   if (!isLeadInScope(actor, lead)) {
     return { ok: false, reason: 'Можно менять статус только своих лидов' };
+  }
+  if (isLeadTakenByAnother(actor, lead)) {
+    return { ok: false, reason: TAKEN_BY_ANOTHER_REASON };
   }
   if (target === LINK_ONLY_STATUS) {
     return { ok: false, reason: 'Статус «Подписан» ставится привязкой лида к продавцу' };
@@ -175,6 +191,7 @@ export function canChangeLeadStatus(
 export function canRescheduleLead(actor: LeadActor, lead: LeadAccessInfo): LeadStatusCheck {
   if (!statusDateField(lead.status)) return { ok: false, reason: 'Перенос даты — только для статусов «Встреча» и «Перезвонить»' };
   if (!isLeadInScope(actor, lead)) return { ok: false, reason: 'Можно менять только свои лиды' };
+  if (isLeadTakenByAnother(actor, lead)) return { ok: false, reason: TAKEN_BY_ANOTHER_REASON };
   if (isLeadLinked(lead)) return { ok: false, reason: 'Лид привязан к продавцу' };
   if (!hasPermission(actor.permissions, `leads.status.${lead.status}`)) {
     return { ok: false, reason: `Недостаточно прав для статуса «${lead.status}»` };

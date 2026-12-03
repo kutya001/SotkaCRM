@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/auth/check-role';
+import { isCronRequestAuthorized } from '@/lib/auth/secret-compare';
 import { dispatchTelegramOutbox } from '@/lib/telegram/outbox';
 
 export const dynamic = 'force-dynamic';
@@ -11,9 +12,7 @@ export const maxDuration = 60;
  * этот маршрут — страховка на случай сбоев.
  */
 async function handle(req: NextRequest) {
-  const authHeader = req.headers.get('authorization');
-  const cronSecret = process.env.CRON_SECRET;
-  const isCron = Boolean(cronSecret && authHeader && (authHeader === `Bearer ${cronSecret}` || authHeader === cronSecret));
+  const isCron = isCronRequestAuthorized(req.headers.get('authorization'));
 
   if (!isCron) {
     try {

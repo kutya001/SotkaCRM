@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requirePermission, PermissionError } from '@/lib/auth/check-role';
+import { isCronRequestAuthorized } from '@/lib/auth/secret-compare';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
   authenticateSotkaAdmin,
@@ -56,11 +57,7 @@ async function handleSync(request: Request) {
     }
 
     // 1. Проверка прав: Bearer CRON_SECRET (для Vercel Cron) или активная сессия с правом «sellers.sync»
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    const isCronAuthorized = Boolean(
-      cronSecret && authHeader && (authHeader === `Bearer ${cronSecret}` || authHeader === cronSecret)
-    );
+    const isCronAuthorized = isCronRequestAuthorized(request.headers.get('authorization'));
 
     if (!isCronAuthorized) {
       try {

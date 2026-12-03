@@ -60,6 +60,23 @@ export async function roleAssignmentError(
   return null;
 }
 
+/**
+ * Можно ли заблокировать или разблокировать сотрудников: свою учетную запись не блокирует никто,
+ * администратора блокирует и разблокирует только администратор. Возвращает текст отказа или null.
+ */
+export async function activeToggleTargetError(
+  ctx: AuthContext,
+  userIds: string[],
+  isActive: boolean
+): Promise<string | null> {
+  if (!isActive && userIds.includes(ctx.profile.user_id)) return 'Нельзя заблокировать свою учетную запись';
+  if (ctx.isAdmin) return null;
+  if ((await loadTargets(userIds)).some(isAdminRow)) {
+    return 'Блокировать и разблокировать администратора может только администратор';
+  }
+  return null;
+}
+
 /** Можно ли сбросить пароль сотруднику: администратору — только администратор */
 export async function passwordResetTargetError(ctx: AuthContext, userId: string): Promise<string | null> {
   if (ctx.isAdmin || userId === ctx.profile.user_id) return null;

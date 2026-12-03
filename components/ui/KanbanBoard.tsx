@@ -19,7 +19,13 @@ import {
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { GripHorizontal, GripVertical, RotateCcw } from 'lucide-react';
 import { useToast } from '@/components/ui/Toast';
-import { applyKanbanColumnOrder, moveKanbanColumn, parseKanbanColumnOrder } from '@/lib/utils/kanban-order';
+import {
+  KANBAN_COLUMN_PAGE,
+  applyKanbanColumnOrder,
+  moveKanbanColumn,
+  nextKanbanLimit,
+  parseKanbanColumnOrder,
+} from '@/lib/utils/kanban-order';
 
 /** Колонка доски: значение группировки, в которое переносится карточка */
 export interface KanbanColumn {
@@ -269,6 +275,8 @@ export function KanbanBoard<T>({
   // Перенос, ожидающий ответа сервера: карточка сразу показывается в новой колонке
   const [pending, setPending] = React.useState<Record<string, string>>({});
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
+  // Сколько карточек показано в колонке (ключ — раскладка и колонка); по умолчанию KANBAN_COLUMN_PAGE
+  const [columnLimits, setColumnLimits] = React.useState<Record<string, number>>({});
   const suppressClickRef = React.useRef(0);
   // Долгое нажатие на Android вызывает и контекстное меню: во время и сразу после переноса оно не открывается
   const draggingRef = React.useRef(false);
@@ -460,6 +468,10 @@ export function KanbanBoard<T>({
           <div className="flex gap-3 overflow-x-auto pb-3 -mx-1 px-1">
             {columns.map((column) => {
               const items = byColumn.get(column.id) || [];
+              const limitKey = `${grouping.id}:${column.id}`;
+              const limit = columnLimits[limitKey] ?? KANBAN_COLUMN_PAGE;
+              const shown = items.length > limit ? items.slice(0, limit) : items;
+              const hidden = items.length - shown.length;
               return (
                 <SortableColumn
                   key={column.id}
@@ -473,7 +485,7 @@ export function KanbanBoard<T>({
                       Перетащите сюда
                     </div>
                   ) : (
-                    items.map((row) => {
+                    shown.map((row) => {
                       const key = getRowKey(row);
                       const movable = movableKeys.has(key);
                       return (
@@ -500,6 +512,18 @@ export function KanbanBoard<T>({
                         </DraggableCard>
                       );
                     })
+                  )}
+                  {hidden > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setColumnLimits((prev) => ({ ...prev, [limitKey]: nextKanbanLimit(limit, items.length) }))
+                      }
+                      className="w-full h-9 rounded-xl border border-dashed border-zinc-300/80 dark:border-zinc-700/80 text-[11px] font-semibold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/60 transition-colors"
+                      title="Карточки показываются порциями, чтобы доска не тормозила"
+                    >
+                      Показать еще {Math.min(KANBAN_COLUMN_PAGE, hidden)} из {hidden}
+                    </button>
                   )}
                 </SortableColumn>
               );

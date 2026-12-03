@@ -21,6 +21,7 @@ import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { formatDateTime, formatMonth, currentMonthISO, todayISODate } from '@/lib/utils/format';
 import { formatPhoneDisplay, telHref } from '@/lib/utils/phone';
 import { api } from '@/lib/api/client';
+import { loadAllPages } from '@/lib/api/load-pages';
 import {
   getConnectionsStats,
   getAccrualMonthsList,
@@ -374,12 +375,17 @@ export default function ConnectionsPage() {
 
   // Загрузка данных: весь реестр за выбранный месяц/статус клиента постранично.
   // Вкладки подтверждения — клиентский фильтр, без повторных запросов.
+  // Номер загрузки: результат устаревшей (запущенной до новой) не перезаписывает свежие данные
+  const loadSeqRef = React.useRef(0);
   const fetchData = React.useCallback(async (month?: string, status?: string) => {
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => seq === loadSeqRef.current;
     setIsLoading(true);
     try {
       const monthFilter = month !== undefined ? month : selectedMonth;
       const statusFilter = status !== undefined ? status : selectedStatus;
-      const PAGE_SIZE = 100;
+      // Сервер отдает до 200: идентификаторы страницы уходят в фильтры .in() дополнительных запросов
+      const PAGE_SIZE = 200;
       const baseParams = {
         pageSize: PAGE_SIZE,
         accrualMonth: monthFilter !== 'all' ? monthFilter : undefined,
@@ -394,23 +400,32 @@ export default function ConnectionsPage() {
         getActivePlansList(),
       ]);
 
-      const items = [...(res.items || [])];
-      const total = res.total || items.length;
-      for (let page = 2; items.length < total && page <= 50; page++) {
-        const next = await api.connections.getAll({ page, ...baseParams });
-        if (!next.items || next.items.length === 0) break;
-        items.push(...next.items);
-      }
-
-      setConnections(items);
-      setTotalCount(total);
+      if (!isCurrent()) return;
       setPendingCount(Number(res.pending_count) || 0);
       setEmployees((res.employees || []) as ConnectionEmployeeOption[]);
       setStats(statsRes);
       setAccrualMonths(monthsRes);
       setActivePlans(plansRes);
+
+      // Первая страница — сразу на экран, остальные — параллельно (lib/api/load-pages.ts)
+      const { items, total } = await loadAllPages<ConnectionItem>({
+        pageSize: PAGE_SIZE,
+        first: res,
+        fetchPage: (page) => api.connections.getAll({ page, ...baseParams }),
+        keyOf: (connection) => connection.connection_id,
+        onFirstPage: (firstItems, firstTotal) => {
+          if (!isCurrent()) return;
+          setConnections(firstItems);
+          setTotalCount(firstTotal);
+          setIsLoading(false);
+        },
+      });
+      if (!isCurrent()) return;
+      setConnections(items);
+      setTotalCount(total);
     } catch (err: any) {
       console.error('Failed to load connections:', err);
+      if (!isCurrent()) return;
       if (err.status === 403 || err.message?.includes('SMM')) {
         setCurrentUserRole('smm');
         setIsLoading(false);
@@ -418,7 +433,7 @@ export default function ConnectionsPage() {
       }
       showToast(err.message || 'Ошибка при загрузке реестра подключений', 'error');
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
   }, [selectedMonth, selectedStatus, showToast]);
 

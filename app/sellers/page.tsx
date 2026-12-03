@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { formatDateTime } from '@/lib/utils/format';
 import { api } from '@/lib/api/client';
+import { loadAllPages } from '@/lib/api/load-pages';
 import {
   getSellersStats,
   getManagersList,
@@ -135,6 +136,8 @@ const CONNECTION_CONFIRMATION_FILTER_OPTIONS = [
 ];
 
 const LEAD_STATUS_FILTER_OPTIONS = PIPELINE_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
+/** После правки до стольких продавцов обновляются точечно, больше — перезагрузка реестра */
+const POINT_REFRESH_LIMIT = 25;
 
 function subscriptionStateOf(seller: Pick<SellerItem, 'subscription_state'>): 'active' | 'inactive' | 'unknown' {
   return seller.subscription_state === 'active' || seller.subscription_state === 'inactive'
@@ -286,7 +289,7 @@ export default function SellersPage() {
       showToast('Лид успешно отвязан от продавца', 'success');
       setSellerToUnlink(null);
       setModalState({ isOpen: false, mode: 'view', selectedSeller: null });
-      await fetchSellersData(1, searchQuery, true);
+      await refreshSellers([sellerToUnlink.seller_phone]);
     } catch (err: any) {
       showToast(err.message || 'Ошибка при отвязке лида', 'error');
     } finally {
@@ -307,7 +310,7 @@ export default function SellersPage() {
       if (modalState.selectedSeller?.seller_phone === sellerToDelete.seller_phone) {
         setModalState({ isOpen: false, mode: 'view', selectedSeller: null });
       }
-      await fetchSellersData(1, searchQuery, true);
+      await refreshSellers([sellerToDelete.seller_phone]);
     } catch (err: any) {
       showToast(err.message || 'Ошибка удаления продавца', 'error');
     } finally {
@@ -334,43 +337,49 @@ export default function SellersPage() {
   // Загрузка данных: весь доступный реестр постранично за один раз.
   // Вкладки и фильтры (консультант, активность, поиск) работают на клиенте без повторных запросов.
   // bypassCache — принудительное обновление из тулбара (мимо SWR-кэша клиента API)
+  // Номер загрузки: результат устаревшей (запущенной до новой) не перезаписывает свежие данные
+  const loadSeqRef = React.useRef(0);
   const fetchSellersData = React.useCallback(
     async (_page = 1, _search = '', silent = false, bypassCache = false) => {
+      const seq = ++loadSeqRef.current;
+      const isCurrent = () => seq === loadSeqRef.current;
       if (!silent) {
         setIsLoading(true);
       }
       try {
+        // Каждая страница дополняется консультантами, лидами и подключениями (фильтры .in() по номерам)
         const PAGE_SIZE = 200;
-        const firstPage = api.sellers.getAll({
-          page: 1,
-          pageSize: PAGE_SIZE,
-          moderation: 'all',
-          isActive: 'all',
-          managerId: 'all',
-          bypassCache,
-        });
+        const pageParams = { pageSize: PAGE_SIZE, moderation: 'all', isActive: 'all', managerId: 'all', bypassCache } as const;
         const [sellersRes, leadsCheckRes, statsRes, managersRes] = await Promise.all([
-          firstPage,
+          api.sellers.getAll({ page: 1, ...pageParams }),
           api.sellers.checkAvailableLeads({ bypassCache }).catch(() => ({ has_available_leads: false, available_count: 0 })),
           getSellersStats(),
           getManagersList(),
         ]);
-
-        const items: SellerItem[] = [...(sellersRes.items || [])];
-        const total = sellersRes.total || items.length;
-        for (let page = 2; items.length < total && page <= 50; page++) {
-          const next = await api.sellers.getAll({ page, pageSize: PAGE_SIZE, moderation: 'all', isActive: 'all', managerId: 'all', bypassCache });
-          if (!next.items || next.items.length === 0) break;
-          items.push(...next.items);
-        }
-
-        setSellers(items);
-        setTotalCount(total);
+        if (!isCurrent()) return;
         setStats(statsRes);
         setManagers(managersRes);
         setHasAvailableLeads(Boolean(leadsCheckRes.has_available_leads));
+
+        // Первая страница — сразу на экран, остальные — параллельно (lib/api/load-pages.ts)
+        const { items, total } = await loadAllPages<SellerItem>({
+          pageSize: PAGE_SIZE,
+          first: sellersRes,
+          fetchPage: (page) => api.sellers.getAll({ page, ...pageParams }),
+          keyOf: (seller) => seller.seller_phone,
+          onFirstPage: (firstItems, firstTotal) => {
+            if (!isCurrent()) return;
+            setSellers(firstItems);
+            setTotalCount(firstTotal);
+            if (!silent) setIsLoading(false);
+          },
+        });
+        if (!isCurrent()) return;
+        setSellers(items);
+        setTotalCount(total);
       } catch (err: any) {
         console.error(err);
+        if (!isCurrent()) return;
         if (err.status === 403 || err.message?.includes('SMM')) {
           showToast('Доступ к базе продавцов закрыт для SMM-специалистов', 'error');
           router.push('/leads');
@@ -378,12 +387,66 @@ export default function SellersPage() {
         }
         showToast(err.message || 'Ошибка при загрузке базы продавцов', 'error');
       } finally {
-        if (!silent) {
+        if (!silent && isCurrent()) {
           setIsLoading(false);
         }
       }
     },
     [router, showToast]
+  );
+
+  /**
+   * После правки обновляются только затронутые продавцы (тем же запросом реестра с поиском по номеру —
+   * с консультантом, лидом и подключением), счетчики и признак свободных лидов — без загрузки всего реестра.
+   * Продавец, которого сотрудник больше не видит или который удален, убирается из списка.
+   * Большой пакет или сбой — полная перезагрузка.
+   */
+  const refreshSellers = React.useCallback(
+    async (phones: string[]) => {
+      const unique = Array.from(new Set(phones.filter(Boolean)));
+      if (unique.length === 0) return;
+      if (unique.length > POINT_REFRESH_LIMIT) {
+        await fetchSellersData(1, '', true, true);
+        return;
+      }
+      try {
+        const fresh = await Promise.all(
+          unique.map((phone) =>
+            api.sellers
+              .getAll({ page: 1, pageSize: 20, search: phone, moderation: 'all', isActive: 'all', managerId: 'all', bypassCache: true })
+              .then((res: { items?: SellerItem[] }) => ({
+                phone,
+                seller: (res.items || []).find((s) => s.seller_phone === phone) || null,
+              }))
+          )
+        );
+        const updated = new Map(fresh.filter((f) => f.seller).map((f) => [f.phone, f.seller as SellerItem]));
+        const removed = new Set(fresh.filter((f) => !f.seller).map((f) => f.phone));
+        setSellers((prev) => {
+          const known = new Set(prev.map((s) => s.seller_phone));
+          const added = Array.from(updated.values()).filter((s) => !known.has(s.seller_phone));
+          const next = prev
+            .filter((s) => !removed.has(s.seller_phone))
+            .map((s) => updated.get(s.seller_phone) || s);
+          return added.length > 0 ? [...added, ...next] : next;
+        });
+        setModalState((prev) => {
+          const phone = prev.selectedSeller?.seller_phone;
+          if (!phone) return prev;
+          if (removed.has(phone)) return { isOpen: false, mode: 'view', selectedSeller: null };
+          const seller = updated.get(phone);
+          return seller ? { ...prev, selectedSeller: seller } : prev;
+        });
+        getSellersStats().then(setStats).catch(() => {});
+        api.sellers
+          .checkAvailableLeads({ bypassCache: true })
+          .then((res) => setHasAvailableLeads(Boolean(res.has_available_leads)))
+          .catch(() => {});
+      } catch {
+        await fetchSellersData(1, '', true, true);
+      }
+    },
+    [fetchSellersData]
   );
 
   // Клиентская фильтрация: вкладка (все / мои / без консультанта), консультант и активность
@@ -528,7 +591,7 @@ export default function SellersPage() {
       });
       showBatchResult(res, selectedSellerIds.length, managerId ? 'Консультант назначен' : 'Консультант снят');
       clearSelection();
-      await fetchSellersData(1, searchQuery, true);
+      await refreshSellers(selectedSellerIds);
     } catch (err: any) {
       showToast(err.message || 'Ошибка массового назначения консультанта', 'error');
     } finally {
@@ -555,7 +618,7 @@ export default function SellersPage() {
       });
       showBatchResult(res, selectedSellerIds.length, 'Удалено');
       clearSelection();
-      await fetchSellersData(1, searchQuery, true);
+      await refreshSellers(selectedSellerIds);
     } catch (err: any) {
       showToast(err.message || 'Ошибка массового удаления', 'error');
     } finally {
@@ -661,13 +724,13 @@ export default function SellersPage() {
             }
           : prev
       );
-      await fetchSellersData(1, searchQuery, true);
+      await refreshSellers([seller.seller_phone]);
     } catch (err: any) {
       setSellers(previousSellers);
       showToast(err.message || 'Не удалось подключить продавца', 'error');
       if (err.code === 'SELLER_ALREADY_TAKEN') {
         setConnectModal({ open: false, seller: null });
-        await fetchSellersData(1, searchQuery, true);
+        await refreshSellers([seller.seller_phone]);
       }
     } finally {
       setTakingPhone(null);
@@ -726,7 +789,7 @@ export default function SellersPage() {
       showToast(parts.length > 0 ? `Сотрудники назначены: ${parts.join(', ')}` : 'Изменений нет', 'success');
       if (res.skipped.length > 0) showToast(res.skipped.join('; '), 'info');
       setStaffEdit({ open: false, connection: null, loadingPhone: null });
-      await fetchSellersData(1, searchQuery, true);
+      await refreshSellers([conn.seller_phone]);
     } catch (err: any) {
       showToast(err.message || 'Не удалось назначить сотрудников', 'error');
     } finally {
@@ -1896,7 +1959,11 @@ export default function SellersPage() {
             isOpen={linkLeadModal.isOpen}
             onClose={() => setLinkLeadModal({ isOpen: false, seller: null })}
             seller={linkLeadModal.seller}
-            onSuccess={() => fetchSellersData(1, searchQuery, true)}
+            onSuccess={() =>
+              linkLeadModal.seller?.seller_phone
+                ? refreshSellers([linkLeadModal.seller.seller_phone])
+                : fetchSellersData(1, '', true)
+            }
             employees={managers.map((m) => ({ user_id: m.user_id, full_name: m.full_name, login: m.login, role: m.role, color: m.color ?? null }))}
             currentUserId={currentUserId}
             canConfirm={canConfirmConnections}

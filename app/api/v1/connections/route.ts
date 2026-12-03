@@ -17,7 +17,8 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const pageSize = Math.min(100, Math.max(1, parseInt(searchParams.get('pageSize') || '50', 10)));
+    // До 200 строк: идентификаторы страницы уходят в фильтры .in() дополнительных запросов
+    const pageSize = Math.min(200, Math.max(1, parseInt(searchParams.get('pageSize') || '50', 10)));
     const search = searchParams.get('search');
     const accrualMonth = searchParams.get('accrualMonth');
     const clientStatus = searchParams.get('clientStatus');
@@ -60,7 +61,11 @@ export async function GET(req: NextRequest) {
 
     const from = (page - 1) * pageSize;
     const to = from + pageSize - 1;
-    query = query.order(sortBy, { ascending: sortOrder === 'asc', nullsFirst: false }).range(from, to);
+    // Второй ключ — connection_id: страницы, загружаемые параллельно, не пересекаются
+    query = query
+      .order(sortBy, { ascending: sortOrder === 'asc', nullsFirst: false })
+      .order('connection_id', { ascending: true })
+      .range(from, to);
 
     const [{ data: connections, count, error }, { count: pendingCount }] = await Promise.all([query, pendingQuery]);
     if (error) throw error;

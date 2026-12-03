@@ -42,3 +42,14 @@ export function parseKanbanColumnOrder(raw: string | null): string[] | null {
     return null;
   }
 }
+
+/**
+ * Сколько карточек колонки канбана рисовать сразу: тысячи карточек в DOM дают секунды на отрисовку
+ * и тормозят перетаскивание. Остальные открываются кнопкой «Показать еще» порциями по столько же.
+ */
+export const KANBAN_COLUMN_PAGE = 50;
+
+/** Следующий предел показа карточек колонки (не больше их числа) */
+export function nextKanbanLimit(current: number, total: number, step: number = KANBAN_COLUMN_PAGE): number {
+  return Math.min(total, Math.max(step, current) + step);
+}

@@ -15,11 +15,17 @@ export const SORT_LEVELS_MAX = 4;
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '';
 
+/**
+ * Один общий сравниватель строк: `localeCompare` с языком и параметрами при каждом вызове заново
+ * строит правила сравнения и на тысячах строк в разы медленнее готового `Intl.Collator`.
+ */
+export const RU_COLLATOR = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+
 /** Сравнение двух непустых значений: числа — как числа, остальное — по-русски с учетом цифр */
 export function compareSortValues(a: unknown, b: unknown): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
-  return String(a).localeCompare(String(b), 'ru', { numeric: true, sensitivity: 'base' });
+  return RU_COLLATOR.compare(String(a), String(b));
 }
 
 /** Отсортированная копия строк; без уровней — исходный порядок */

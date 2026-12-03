@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
 
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)));
+    // До 500 строк: реестр грузится крупными страницами параллельно (lib/api/load-pages.ts)
+    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)));
     const search = searchParams.get('search') || '';
     const status = searchParams.get('status');
     const assignedTo = searchParams.get('assigned_to');
@@ -81,7 +82,11 @@ export async function GET(req: NextRequest) {
 
       const from = (page - 1) * limit;
       const to = from + limit - 1;
-      return query.order(sortBy, { ascending: sortOrder === 'asc' }).range(from, to);
+      // Второй ключ — lead_id: при равных датах страницы, загружаемые параллельно, не пересекаются
+      return query
+        .order(sortBy, { ascending: sortOrder === 'asc' })
+        .order('lead_id', { ascending: true })
+        .range(from, to);
     };
 
     // Группы колонок по миграциям: недостающая колонка выключает свою группу, запрос повторяется

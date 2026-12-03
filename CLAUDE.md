@@ -17,14 +17,14 @@ node scripts/build-openapi.js   # пересобрать public/openapi.json п�
 
 ```bash
 node --experimental-strip-types scripts/verify-lead-status-rules.mjs
-for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel; do
+for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel registry-speed; do
   node --experimental-strip-types "scripts/verify-$s.mjs" || echo "FAIL $s"
 done
 ```
 
 Флаг `--experimental-strip-types` нужен: скрипты импортируют `.ts`-модули из `lib/`, поэтому относительные импорты внутри таких модулей пишутся с расширением `.ts`. Часть скриптов проверяет код текстом (наличие вызовов, токенов в миграциях) — при переименовании функций обновляйте и их.
 
-Без базы и сети работают одиннадцать скриптов из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
+Без базы и сети работают двенадцать скриптов из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
 
 ESLint не настроен: `npm run lint` запросит интерактивную настройку.
 
@@ -33,6 +33,7 @@ ESLint не настроен: `npm run lint` запросит интеракти
 ### Слои запроса
 
 - **Страницы** `app/<модуль>/page.tsx` — клиентские компоненты. Данные берут через `lib/api/client.ts` (`api.<модуль>.<метод>`): GET кэшируются в памяти на 30 с, мутации сбрасывают кэш через `invalidateNamespaces(...)`. Добавляя мутацию, перечисляйте все затронутые пространства (`leads`, `sellers`, `connections`, `payouts`, `dashboard`…).
+- **Реестры** лидов, продавцов и подключений грузятся целиком (фильтры и сортировка — на клиенте) через `loadAllPages` (`lib/api/load-pages.ts`): первая страница показывается сразу, остальные — параллельно; у сервера порядок страниц стабильный (вторичная сортировка по ключу), размер страницы ограничен (лиды 500, подключения 200 — длина URL при `.in`-обогащении). После правки одной записи лиды и продавцы перечитывают только ее (`refreshLeads` / `refreshSellers`), а не весь реестр; загрузки защищены счетчиком последовательности от перезаписи устаревшим ответом.
 - **REST API** `app/api/v1/**/route.ts`. Типовой обработчик: `requirePermission('<модуль>.<действие>')` → валидация zod → вызов сервиса → `apiSuccess` / `apiError` / `handleApiError` из `lib/api/handler.ts`. Часть операций дублируется серверными действиями в `app/<модуль>/actions.ts`.
 - **Сервисы** `lib/services/*` — бизнес-логика, общая для маршрутов и серверных действий. Пишут сервисным клиентом `createAdminClient()` (`lib/supabase/admin.ts`) уже после проверки прав в коде; RLS остается страховкой для прямых запросов. Многие RPC в базе выданы только `service_role`.
 - Идентификаторы в zod проверяйте `PG_UUID_REGEX` из `@/lib/validations`, а не `.uuid()`: у части учетных записей UUID не по RFC.
@@ -91,7 +92,7 @@ ESLint не настроен: `npm run lint` запросит интеракти
 
 ## Переменные окружения
 
-Шаблон — `.env.example`, значения хранятся в Vercel. `CRON_SECRET` — ключ фоновых задач (без него вызовы Vercel Cron отклоняются); `NEXT_PUBLIC_APP_URL` — адрес в ссылках из Telegram; `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — лимиты запросов в `lib/api/rate-limit.ts` (без них — лимит в памяти процесса). Кроме лимита по адресу, вход и сброс пароля ограничены по логину (`LOGIN_ATTEMPTS_POLICY`, `loginRateLimitKey`).
+Шаблон — `.env.example`, значения хранятся в Vercel. `CRON_SECRET` — ключ фоновых задач (без него вызовы Vercel Cron отклоняются); `NEXT_PUBLIC_APP_URL` — адрес в ссылках из Telegram; `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — лимиты запросов в `lib/api/rate-limit.ts` (без них — лимит в памяти процесса). Лимит `/api/v1/` для вошедшего сотрудника считается по его идентификатору из cookie сессии (`lib/api/rate-limit-key.ts`, без проверки подписи), поверх — общий запасной лимит на адрес `API_IP_GUARD_POLICY`; вход и маршруты вне `/api/v1/` — по адресу. Кроме лимита по адресу, вход и сброс пароля ограничены по логину (`LOGIN_ATTEMPTS_POLICY`, `loginRateLimitKey`).
 
 ## Документация обновляется вместе с кодом
 

@@ -25,13 +25,11 @@ import {
 import { createClient } from '@/lib/supabase/client';
 import { useUser } from '@/components/auth/AuthProvider';
 import { api } from '@/lib/api/client';
-import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/actions';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { LeadStatusMatrix } from '@/components/dashboard/LeadStatusMatrix';
 import { PIPELINE_STATUS_OPTIONS } from '@/components/ui/DataJournal';
 import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
-import type { UserRole } from '@/types/database.types';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -41,10 +39,8 @@ export default function DashboardPage() {
   // Первая загрузка счетчиков и ленты: пока данных нет — заглушки вместо нулей, при ошибке — прочерк
   const [kpiStatus, setKpiStatus] = React.useState<LoadStatus>('loading');
   const [activityStatus, setActivityStatus] = React.useState<LoadStatus>('loading');
-  const [profile, setProfile] = React.useState<UserProfileData | null>(null);
-  const [userRole, setUserRole] = React.useState<UserRole>(user.role);
-  const [userName, setUserName] = React.useState(user.userName);
-  const [userLogin, setUserLogin] = React.useState(user.userLogin);
+  // Имя, логин и роль — из профиля сессии (AuthProvider): отдельный запрос профиля не нужен
+  const { role: userRole, userName, userLogin } = user;
 
   // Реальные оперативные метрики
   const [counts, setCounts] = React.useState({
@@ -71,18 +67,10 @@ export default function DashboardPage() {
   React.useEffect(() => {
     async function loadDashboardData() {
       // Блоки независимы: ошибка одного не обнуляет остальные
-      const [profileRes, kpiRes, activityRes] = await Promise.allSettled([
-        getUserProfileAndKpi(),
+      const [kpiRes, activityRes] = await Promise.allSettled([
         api.dashboard.getKpi(),
         api.dashboard.getActivity(),
       ]);
-
-      if (profileRes.status === 'fulfilled' && profileRes.value.profile) {
-        setProfile(profileRes.value.profile);
-        setUserRole(profileRes.value.role);
-        setUserName(profileRes.value.profile.short_name || profileRes.value.profile.full_name);
-        setUserLogin(profileRes.value.profile.login);
-      }
 
       let loadError: unknown = null;
 

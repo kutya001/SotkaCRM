@@ -6,8 +6,14 @@ import { useUser } from '@/components/auth/AuthProvider';
 import { api } from '@/lib/api/client';
 import { APP_VERSION, entriesSince, type ChangelogEntry } from '@/lib/changelog';
 import { ALL_TOURS_ID, isTourAvailable, stepsFor, tourById, tourForPath, type TourDef, type TourStep } from '@/lib/onboarding/tours';
-import { TourOverlay } from './TourOverlay';
-import { WhatsNewModal } from './WhatsNewModal';
+import dynamic from 'next/dynamic';
+
+/**
+ * Окно тура и «Что нового» нужны редко: их код грузится отдельным файлом при первом показе,
+ * а не с каждой страницей оболочки.
+ */
+const TourOverlay = dynamic(() => import('./TourOverlay').then((m) => m.TourOverlay), { ssr: false });
+const WhatsNewModal = dynamic(() => import('./WhatsNewModal').then((m) => m.WhatsNewModal), { ssr: false });
 
 type TourStatus = 'in_progress' | 'completed' | 'skipped';
 
@@ -81,6 +87,9 @@ export function GuideProvider({ children }: { children: React.ReactNode }) {
   const [loaded, setLoaded] = React.useState(false);
   const [active, setActive] = React.useState<{ tour: TourDef; steps: TourStep[]; key: number } | null>(null);
   const [whatsNew, setWhatsNew] = React.useState<{ open: boolean; entries?: ChangelogEntry[] }>({ open: false });
+  // Окно «Что нового» подключается при первом открытии (запоминание прошлого рендера — допустимый setState в рендере)
+  const [whatsNewMounted, setWhatsNewMounted] = React.useState(false);
+  if (whatsNew.open && !whatsNewMounted) setWhatsNewMounted(true);
   const [versionChecked, setVersionChecked] = React.useState(false);
   const [hasUnseenVersion, setHasUnseenVersion] = React.useState(false);
 
@@ -256,7 +265,8 @@ export function GuideProvider({ children }: { children: React.ReactNode }) {
           onSkip={handleSkip}
         />
       )}
-      <WhatsNewModal open={whatsNew.open} onClose={closeWhatsNew} entries={whatsNew.entries} />
+      {/* Окно монтируется с первого открытия и дальше остается: так сохраняется анимация закрытия */}
+      {whatsNewMounted && <WhatsNewModal open={whatsNew.open} onClose={closeWhatsNew} entries={whatsNew.entries} />}
     </GuideContext.Provider>
   );
 }

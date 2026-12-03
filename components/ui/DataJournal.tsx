@@ -49,7 +49,8 @@ import { formatDate, formatDateTime, formatMonth } from '@/lib/utils/format';
 import { formatPhoneDisplay, telHref, waHref } from '@/lib/utils/phone';
 import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { KanbanBoard, type KanbanConfig } from '@/components/ui/KanbanBoard';
+import dynamic from 'next/dynamic';
+import type { KanbanBoard as KanbanBoardComponent, KanbanConfig } from '@/components/ui/KanbanBoard';
 import { mergeColumnOrder } from '@/lib/utils/column-order';
 import {
   DEFAULT_PAGE_SIZE,
@@ -62,6 +63,19 @@ import {
   type SortRule,
 } from '@/lib/utils/sort-rules';
 import { cn } from '@/lib/utils/cn';
+
+/**
+ * Канбан (и @dnd-kit) грузится отдельным файлом только при выборе этого вида:
+ * таблицам и карточкам он не нужен. Тип компонента — из исходного модуля, чтобы сохранить обобщение <T>.
+ */
+const KanbanBoard = dynamic(() => import('@/components/ui/KanbanBoard').then((m) => m.KanbanBoard), {
+  ssr: false,
+  loading: () => (
+    <div className="flex min-h-[360px] items-center justify-center rounded-3xl border border-zinc-200/80 bg-white/70 text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-400">
+      Загрузка канбана…
+    </div>
+  ),
+}) as unknown as typeof KanbanBoardComponent;
 
 function UrlSearchParamsSync({ onQuery }: { onQuery: (q: string) => void }) {
   const searchParams = useSearchParams();
@@ -366,31 +380,69 @@ export function getColumnFilterBadgeCount(f?: ColumnFilterState): number {
   return count;
 }
 
+/** Задержка поиска по таблице: фильтрация тысяч строк не идет на каждый введенный символ */
+export const SEARCH_DEBOUNCE_MS = 200;
+
+/** Значение с задержкой; очистка (пустая строка) применяется сразу */
+function useDebouncedSearch(value: string, delayMs = SEARCH_DEBOUNCE_MS): string {
+  const [debounced, setDebounced] = React.useState(value);
+  React.useEffect(() => {
+    if (value.trim() === '') {
+      setDebounced(value);
+      return;
+    }
+    const timer = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(timer);
+  }, [value, delayMs]);
+  return debounced;
+}
+
+/**
+ * Текст строки для общего поиска (все значения в нижнем регистре): считается один раз на объект строки.
+ * После перезагрузки или правки строка — новый объект, поэтому текст пересчитается сам.
+ */
+const rowSearchText = new WeakMap<object, string>();
+function searchTextOf(item: Record<string, any>): string {
+  let text = rowSearchText.get(item);
+  if (text === undefined) {
+    text = Object.values(item)
+      .map((val) => String(val ?? '').toLowerCase())
+      .join('\u0001');
+    rowSearchText.set(item, text);
+  }
+  return text;
+}
+
+/** Пустой список вариантов для закрытых фильтров (одна ссылка — без лишних отрисовок) */
+const EMPTY_FILTER_OPTIONS: { value: string; label: string; count?: number }[] = [];
+
+/** Число строк по каждому значению колонки — один проход по данным вместо прохода на каждый вариант */
+function countByValue<T extends Record<string, any>>(data: T[], key: keyof T | string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const d of data) {
+    const v = String(d[key as keyof T] ?? '');
+    counts.set(v, (counts.get(v) || 0) + 1);
+  }
+  return counts;
+}
+
 export function getColumnFilterOptions<T extends Record<string, any>>(
   col: ColumnDef<T>,
   data: T[]
 ): { value: string; label: string; count?: number }[] {
   if (col.filterOptions && col.filterOptions.length > 0) {
-    return col.filterOptions.map((opt) => ({
-      ...opt,
-      count: data.filter((d) => String(d[col.key] ?? '') === opt.value).length,
-    }));
+    const counts = countByValue(data, col.key);
+    return col.filterOptions.map((opt) => ({ ...opt, count: counts.get(opt.value) || 0 }));
   }
 
   if (col.statusOptions && col.statusOptions.length > 0) {
-    return col.statusOptions.map((opt) => ({
-      value: opt.value,
-      label: opt.label,
-      count: data.filter((d) => String(d[col.key] ?? '') === opt.value).length,
-    }));
+    const counts = countByValue(data, col.key);
+    return col.statusOptions.map((opt) => ({ value: opt.value, label: opt.label, count: counts.get(opt.value) || 0 }));
   }
 
   if (col.type === 'status') {
-    return PIPELINE_STATUS_OPTIONS.map((opt) => ({
-      value: opt.value,
-      label: opt.label,
-      count: data.filter((d) => String(d[col.key] ?? '') === opt.value).length,
-    }));
+    const counts = countByValue(data, col.key);
+    return PIPELINE_STATUS_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label, count: counts.get(opt.value) || 0 }));
   }
 
   // Автоматическое извлечение категориальных значений из данных
@@ -2628,16 +2680,13 @@ export function DataJournal<T extends Record<string, any>>({
     return count;
   }, [columnFilters, effectiveSearch]);
 
+  // Фильтрация по поиску — с задержкой 200 мс после ввода (поле ввода обновляется сразу)
+  const debouncedSearch = useDebouncedSearch(effectiveSearch);
   const filteredData = React.useMemo(() => {
+    const q = debouncedSearch.trim() ? debouncedSearch.toLowerCase() : '';
     return data.filter((item) => {
       // 1. Глобальный текстовый поиск по всем полям
-      if (effectiveSearch.trim()) {
-        const q = effectiveSearch.toLowerCase();
-        const matchesAny = Object.values(item).some((val) =>
-          String(val ?? '').toLowerCase().includes(q)
-        );
-        if (!matchesAny) return false;
-      }
+      if (q && !searchTextOf(item).includes(q)) return false;
 
       // 2. Индивидуальные фильтры колонок (th)
       for (const [colKey, f] of Object.entries(columnFilters)) {
@@ -2695,7 +2744,7 @@ export function DataJournal<T extends Record<string, any>>({
 
       return true;
     });
-  }, [data, effectiveSearch, columnFilters, initialColumns]);
+  }, [data, debouncedSearch, columnFilters, initialColumns]);
 
   const sortedData = React.useMemo(() => {
     if (sortRules.length === 0) return filteredData;
@@ -3460,7 +3509,7 @@ export function DataJournal<T extends Record<string, any>>({
                         const f = columnFilters[col.key] || {};
                         const isColFiltered = isColumnFilterActive(f);
                         const isExpanded = expandedCardFilterCol === col.key;
-                        const opts = getColumnFilterOptions(col, data);
+                        const opts = isExpanded ? getColumnFilterOptions(col, data) : EMPTY_FILTER_OPTIONS;
 
                         return (
                           <div
@@ -3883,7 +3932,9 @@ export function DataJournal<T extends Record<string, any>>({
                     const isColFiltered = isColumnFilterActive(colFilter);
                     const filterBadge = getColumnFilterBadgeCount(colFilter);
                     const isFilterOpen = activeFilterColumnKey === col.key;
-                    const options = getColumnFilterOptions(col, data);
+                    // Варианты фильтра считаются только для открытого фильтра: на тысячах строк
+                    // расчет по всем колонкам на каждой отрисовке давал подвисания
+                    const options = isFilterOpen ? getColumnFilterOptions(col, data) : EMPTY_FILTER_OPTIONS;
                     const isRightAligned = colIndex >= orderedColumns.length - 2;
 
                     const canSort = col.sortable !== false;

@@ -21,11 +21,10 @@ import {
   PauseCircle,
 } from 'lucide-react';
 import { api } from '@/lib/api/client';
-import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/actions';
+import { useUser } from '@/components/auth/AuthProvider';
 import { useToast } from '@/components/ui/Toast';
 import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { formatMoney } from '@/lib/utils/money';
-import type { UserRole } from '@/types/database.types';
 import { EMPTY_LEAD_STATUS_COUNTS, type CancelReasonCount, type LeadStatusCounts } from '@/lib/leads/stats';
 
 /** Этапы воронки на странице: статус, счетчик, подпись и цвет */
@@ -65,9 +64,8 @@ export default function AnalyticsPage() {
   const { showToast } = useToast();
   // Первая загрузка сводки: пока данных нет — заглушки вместо нулей, при ошибке — прочерк
   const [status, setStatus] = React.useState<LoadStatus>('loading');
-  const [userRole, setUserRole] = React.useState<UserRole>('consultant');
-  const [userName, setUserName] = React.useState('Сотрудник');
-  const [userLogin, setUserLogin] = React.useState('user');
+  // Имя, логин и роль — из профиля сессии (AuthProvider): отдельный запрос профиля не нужен
+  const { role: userRole, userName, userLogin } = useUser();
 
   const [leadsStats, setLeadsStats] = React.useState<LeadStatusCounts>(EMPTY_LEAD_STATUS_COUNTS);
   const [cancelReasons, setCancelReasons] = React.useState<CancelReasonCount[]>([]);
@@ -90,16 +88,7 @@ export default function AnalyticsPage() {
   React.useEffect(() => {
     async function loadData() {
       try {
-        const [profileRes, summaryData] = await Promise.all([
-          getUserProfileAndKpi(),
-          api.analytics.getSummary(),
-        ]);
-
-        if (profileRes.profile) {
-          setUserRole(profileRes.profile.role as UserRole);
-          setUserName(profileRes.profile.full_name);
-          setUserLogin(profileRes.profile.login);
-        }
+        const summaryData = await api.analytics.getSummary();
 
         if (!summaryData) throw new Error('Сервер не вернул сводку');
         if (summaryData.leads) setLeadsStats({ ...EMPTY_LEAD_STATUS_COUNTS, ...summaryData.leads });

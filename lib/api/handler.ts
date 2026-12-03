@@ -49,6 +49,11 @@ export function handleApiError(err: any): NextResponse<ApiErrorBody> {
 
   const msg = err?.message || 'Внутренняя ошибка сервера';
 
+  // Отказы защиты начислений в БД (061): выплаченное начисление не меняется, подключение с выплатами не удаляется
+  if (err?.hint === 'PAID_ACCRUAL_LOCKED' || err?.hint === 'HAS_PAYOUTS') {
+    return apiError(msg, err.hint, 409);
+  }
+
   if (
     msg.includes('не авторизован') ||
     msg.includes('не аутентифицирован') ||

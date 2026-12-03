@@ -112,8 +112,9 @@ export async function DELETE(
       })
       .eq('payout_id', id);
 
+    // Без снятия отметки начисления остались бы «выплаченными» по удаленной выплате
     if (unfreezeErr) {
-      console.error('[DELETE payout] Ошибка разблокировки connection_accruals:', unfreezeErr);
+      return apiError(`Не удалось разблокировать начисления: ${unfreezeErr.message}`, 'DB_ERROR', 500);
     }
 
     // 2. Удаление самой выплаты

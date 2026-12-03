@@ -143,81 +143,6 @@ export interface CreatePayoutInput {
 }
 
 /**
- * Автоматическое самоисцеление (Self-Healing Backfill):
- * Проверяет наличие записей в connection_accruals, отсутствующих в employee_payouts,
- * и мгновенно переносит их в единый зарплатный регистр.
- */
-async function autoHealMissingAccruals(supabase: any): Promise<number> {
-  // 1. Попытка вызова быстрой RPC функции из миграции 024
-  try {
-    // RPC доступна только service_role (миграция 029); вызывается только при праве payouts.view_all
-    const { data: rpcRes, error: rpcErr } = await (createAdminClient().rpc as any)('sync_missing_connection_accruals');
-    if (!rpcErr && rpcRes && (rpcRes as any).synced_count > 0) {
-      return (rpcRes as any).synced_count;
-    }
-  } catch {}
-
-  // 2. Нативный TypeScript-перенос при отсутствии RPC
-  try {
-    const { data: missingAccruals } = await supabase
-      .from('connection_accruals')
-      .select('*')
-      .limit(200);
-
-    if (!missingAccruals || missingAccruals.length === 0) return 0;
-
-    const { data: existingPayouts } = await supabase
-      .from('employee_payouts')
-      .select('connection_id, operation_type, settlement_month')
-      .in('operation_type', ['accrual_connection', 'accrual_maintenance']);
-
-    const existingMap = new Set(
-      (existingPayouts || []).map(
-        (p: any) => `${p.connection_id}_${p.operation_type}_${p.settlement_month || ''}`
-      )
-    );
-
-    let synced = 0;
-    const todayStr = todayISODate();
-
-    for (const ma of missingAccruals) {
-      const opType = ma.accrual_type === 'connection' ? 'accrual_connection' : 'accrual_maintenance';
-      const key = `${ma.connection_id}_${opType}_${ma.settlement_month || ''}`;
-
-      if (!existingMap.has(key)) {
-        const { error: insErr } = await supabase.from('employee_payouts').insert({
-          user_id: ma.employee_id,
-          employee_id: ma.employee_id,
-          connection_id: ma.connection_id,
-          seller_phone: ma.seller_phone,
-          operation_sign: '+',
-          operation_type: opType,
-          payout_category: 'бонус',
-          amount: Number(ma.amount) || 0,
-          settlement_month: ma.settlement_month,
-          accrual_month: ma.settlement_month,
-          actual_date: ma.paid_at ? ma.paid_at.slice(0, 10) : ma.created_at?.slice(0, 10) || todayStr,
-          payout_date: ma.paid_at ? ma.paid_at.slice(0, 10) : ma.created_at?.slice(0, 10) || todayStr,
-          status: ma.is_paid ? 'paid' : 'completed',
-          note: ma.notes || (opType === 'accrual_connection' ? 'Бонус за подключение' : 'Бонус за сопровождение'),
-          comment: ma.notes || (opType === 'accrual_connection' ? 'Бонус за подключение' : 'Бонус за сопровождение'),
-          created_by: ma.employee_id,
-        } as any);
-
-        if (!insErr) {
-          synced++;
-          existingMap.add(key);
-        }
-      }
-    }
-    return synced;
-  } catch (err) {
-    console.warn('[AutoHeal] Could not auto-sync connection accruals:', err);
-    return 0;
-  }
-}
-
-/**
  * Получение реестра операций по ЗП с учетом прав (payouts.menu)
  * payouts.view_all: операции всех сотрудников (с фильтром по сотруднику по запросу)
  * иначе: строго свои строки (user_id = me или employee_id = me)
@@ -306,16 +231,8 @@ export async function getPayouts(
   const to = from + pageSize - 1;
   query = query.range(from, to);
 
-  let { data, count, error } = await query;
-
-  if (viewAll && (!data || data.length === 0)) {
-    const healed = await autoHealMissingAccruals(supabase);
-    if (healed > 0) {
-      const retry = await query;
-      data = retry.data;
-      count = retry.count;
-    }
-  }
+  // Реестры подключений и ЗП синхронизирует БД в обе стороны (061): чтение ничего не дописывает
+  const { data, count, error } = await query;
 
   if (error) {
     console.error('Error fetching salary operations:', error);
@@ -457,90 +374,6 @@ function categoryForOperationType(
 }
 
 /**
- * Прямое проведение операции по ЗП (повторяет process_employee_payout_atomic из миграции 019).
- * Используется, когда в БД нет актуальной версии RPC. Вызывать только после requirePermission('payouts.create').
- */
-async function insertSalaryOperationDirect(
-  adminSupabase: ReturnType<typeof createAdminClient>,
-  op: {
-    userId: string;
-    settlementMonth: string;
-    date: string;
-    amount: number;
-    sign: SalaryOperationSign;
-    operationType: string;
-    category: PayoutCategoryType;
-    paymentMethod: string | null;
-    comment: string;
-    connectionId: string | null;
-    sellerPhone: string | null;
-    createdBy: string;
-    accrualIds?: string[];
-  }
-): Promise<{ success: boolean; error?: string; payoutId?: string }> {
-  const { data: employee } = await adminSupabase
-    .from('users')
-    .select('user_id, is_active')
-    .eq('user_id', op.userId)
-    .maybeSingle();
-
-  if (!employee) {
-    return { success: false, error: 'Сотрудник не найден' };
-  }
-  if (!employee.is_active) {
-    return { success: false, error: 'Невозможно провести операцию для заблокированного сотрудника' };
-  }
-
-  const category = categoryForOperationType(op.operationType, op.category);
-
-  const { data: inserted, error: insertErr } = await adminSupabase
-    .from('employee_payouts')
-    .insert({
-      user_id: op.userId,
-      employee_id: op.userId,
-      accrual_month: op.settlementMonth,
-      settlement_month: op.settlementMonth,
-      actual_date: op.date,
-      payout_date: op.date,
-      amount: op.amount,
-      operation_sign: op.sign,
-      operation_type: op.operationType,
-      payout_category: category,
-      payment_method: op.paymentMethod,
-      connection_id: op.connectionId,
-      seller_phone: op.sellerPhone,
-      note: op.comment,
-      comment: op.comment,
-      description: op.comment,
-      status: 'paid',
-      created_by: op.createdBy,
-    } as any)
-    .select('payout_id')
-    .single();
-
-  if (insertErr || !inserted) {
-    console.error('Error creating salary operation directly:', insertErr);
-    return { success: false, error: insertErr?.message || 'Ошибка проведения операции по ЗП' };
-  }
-
-  if (op.accrualIds && op.accrualIds.length > 0) {
-    // Закрываем только неоплаченные начисления этого же сотрудника
-    const { error: accrualsErr } = await adminSupabase
-      .from('connection_accruals')
-      .update({ is_paid: true, payout_id: inserted.payout_id, paid_at: new Date().toISOString() } as any)
-      .in('id', op.accrualIds)
-      .eq('employee_id', op.userId)
-      .eq('is_paid', false);
-
-    if (accrualsErr) {
-      console.error('Error closing accruals for payout:', accrualsErr);
-    }
-  }
-
-  return { success: true, payoutId: inserted.payout_id };
-}
-
-/**
  * Создание операции по ЗП (начисление, удержание, штраф или выплата) — право payouts.create
  */
 export async function createPayout(
@@ -591,36 +424,12 @@ export async function createPayout(
       p_seller_phone: valid.seller_phone || undefined,
     });
 
-    let payoutId: string | undefined = (data as any)?.payout_id;
-
+    // Версия с видом и знаком операции есть в БД всегда (019, обновлена в 061): ошибка — отказ, без обходных путей
     if (error) {
-      // PGRST202: в БД нет 14-параметровой версии из миграции 019 (есть только 11-параметровая,
-      // которая не знает operation_sign) — проводим операцию напрямую с той же логикой
-      if (error.code !== 'PGRST202') {
-        console.error('Error creating salary operation atomically:', error);
-        return { success: false, error: error.message };
-      }
-
-      const direct = await insertSalaryOperationDirect(adminSupabase, {
-        userId: valid.user_id,
-        settlementMonth: effMonth,
-        date: effDate,
-        amount: roundMoney(valid.amount),
-        sign: effSign,
-        operationType,
-        category: effCategory,
-        paymentMethod,
-        comment,
-        connectionId: valid.connection_id || null,
-        sellerPhone: valid.seller_phone || null,
-        createdBy: profile.user_id,
-        accrualIds,
-      });
-      if (!direct.success) {
-        return { success: false, error: direct.error };
-      }
-      payoutId = direct.payoutId;
+      console.error('Error creating salary operation atomically:', error);
+      return { success: false, error: error.message };
     }
+    const payoutId: string | undefined = (data as any)?.payout_id;
 
     revalidatePath('/payouts');
     revalidatePath('/connections');

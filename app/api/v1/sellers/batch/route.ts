@@ -2,8 +2,7 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { SellersBatchActionSchema } from '@/lib/validations';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { assignSellerManager } from '@/app/sellers/actions';
+import { assignSellerManager, deleteSellerPermanently } from '@/app/sellers/actions';
 
 /** Право на конкретное массовое действие (в дополнение к «sellers.bulk») */
 const BATCH_ACTION_PERMISSION: Record<'change_manager' | 'delete', string> = {
@@ -28,7 +27,6 @@ export async function POST(req: NextRequest) {
 
     const action = parsed.data.action;
     await requirePermission(BATCH_ACTION_PERMISSION[action]);
-    const supabase = createAdminClient();
     const targetSellerIds = (parsed.data.seller_ids || parsed.data.ids || []) as string[];
     const manager_id = parsed.data.manager_id !== undefined ? parsed.data.manager_id : parsed.data.payload?.manager_id;
 
@@ -57,25 +55,21 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'delete') {
-      const { error } = await supabase
-        .from('sellers')
-        .delete()
-        .in('seller_phone', targetSellerIds);
-
-      if (error) {
-        // Попытка по organization_id если seller_ids содержат UUID/организации
-        const { error: orgError } = await supabase
-          .from('sellers')
-          .delete()
-          .in('organization_id', targetSellerIds);
-
-        if (orgError) throw orgError;
+      // Каждый продавец — тем же путем, что и одиночное удаление: подключения и начисления в обоих
+      // регистрах, привязанные лиды; продавец с выплатами по подключению не удаляется (061)
+      let successCount = 0;
+      const errors: string[] = [];
+      for (const sellerId of targetSellerIds) {
+        const res = await deleteSellerPermanently(sellerId);
+        if (res.success) successCount++;
+        else errors.push(`${sellerId}: ${res.error || 'Ошибка удаления'}`);
       }
 
       return apiSuccess({
         success: true,
         action,
-        affected_count: targetSellerIds.length,
+        affected_count: successCount,
+        errors: errors.length > 0 ? errors : undefined,
         ids: targetSellerIds,
       });
     }

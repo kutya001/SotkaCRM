@@ -505,16 +505,28 @@ export default function SellersPage() {
     }
   }, [isSyncing, showToast, fetchSellersData]);
 
+  // Итог массового действия: сколько выполнено и первая причина отказа (например, выплаты по подключению)
+  const showBatchResult = (res: { affected_count: number; errors?: string[] }, total: number, doneLabel: string) => {
+    const done = Number(res?.affected_count ?? 0);
+    const errors = res?.errors || [];
+    if (errors.length === 0) {
+      showToast(`${doneLabel}: ${done} из ${total}`, 'success');
+      return;
+    }
+    const reason = errors[0].replace(/^[^:]*:\s*/, '');
+    showToast(`${doneLabel}: ${done} из ${total}. Не выполнено: ${errors.length} — ${reason}`, done > 0 ? 'info' : 'error');
+  };
+
   const handleBatchManager = async (managerId: string | null, clearSelection: () => void) => {
     if (selectedSellerIds.length === 0) return;
     setIsBatchLoading(true);
     try {
-      await api.sellers.batch({
+      const res = await api.sellers.batch({
         seller_ids: selectedSellerIds,
         action: 'change_manager',
         manager_id: managerId,
       });
-      showToast(`Консультант назначен для ${selectedSellerIds.length} продавцов`, 'success');
+      showBatchResult(res, selectedSellerIds.length, managerId ? 'Консультант назначен' : 'Консультант снят');
       clearSelection();
       await fetchSellersData(1, searchQuery, true);
     } catch (err: any) {
@@ -537,11 +549,11 @@ export default function SellersPage() {
     if (!ok) return;
     setIsBatchLoading(true);
     try {
-      await api.sellers.batch({
+      const res = await api.sellers.batch({
         seller_ids: selectedSellerIds,
         action: 'delete',
       });
-      showToast(`Удалено ${selectedSellerIds.length} продавцов`, 'success');
+      showBatchResult(res, selectedSellerIds.length, 'Удалено');
       clearSelection();
       await fetchSellersData(1, searchQuery, true);
     } catch (err: any) {

@@ -3,10 +3,9 @@ import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
-import { connectionOrderError, type ConnectionAccrualHistoryRow } from '@/lib/payroll/connection-order';
 import { assignConnectionStaff, connectionOwnScopeFilter, deleteConnection, setConnectionConfirmation } from '@/lib/services/connections';
 import { notifyMaintenanceAccruals } from '@/lib/services/connection-notifications';
-import { todayISODate, currentMonthISO } from '@/lib/utils/format';
+import { currentMonthISO } from '@/lib/utils/format';
 
 /** Право на конкретное массовое действие (в дополнение к «connections.bulk») */
 const BATCH_ACTION_PERMISSION: Record<string, string> = {
@@ -175,284 +174,33 @@ export async function POST(req: NextRequest) {
       const settlementMonth = payload?.month || payload?.settlement_month || currentMonthISO();
       const startedAtIso = new Date().toISOString();
 
-      // 2.1. Попытка вызова RPC-процедуры в СУБД
-      try {
-        // RPC доступна только service_role (миграция 029), права admin проверены выше
-        const { data: rpcRes, error: rpcErr } = await (createAdminClient().rpc as any)('accrue_selected_connections', {
-          p_connection_ids: connection_ids,
-          p_mode: mode,
-          p_settlement_month: settlementMonth,
-        });
-
-        if (!rpcErr && rpcRes && (rpcRes as any).success) {
-          // Сопровождение: одно сообщение на сотрудника со списком «продавец — сумма» (044)
-          await notifyMaintenanceAccruals({ sinceIso: startedAtIso, connectionIds: connection_ids }).catch((err) => console.warn('[batch] Сводка Telegram не отправлена:', err));
-          scheduleTelegramDispatch();
-          return apiSuccess({
-            success: true,
-            action: 'accrue_selected',
-            settlement_month: settlementMonth,
-            mode,
-            ...(rpcRes as any),
-            message: `Начисления успешно проведены для выбранных подключений (${settlementMonth})`,
-          });
-        }
-      } catch (rpcCatch) {
-        console.warn('[Connections Batch] RPC accrue_selected_connections unavailable, using native engine:', rpcCatch);
+      // Начисление ведет только SQL-функция (одна транзакция, доли участников, порядок месяцев, уникальные
+      // начисления — 061). RPC доступна только service_role (миграция 029), права проверены выше
+      const { data: rpcRes, error: rpcErr } = await (supabase.rpc as any)('accrue_selected_connections', {
+        p_connection_ids: connection_ids,
+        p_mode: mode,
+        p_settlement_month: settlementMonth,
+      });
+      if (rpcErr) return handleApiError(rpcErr);
+      if (!rpcRes || !(rpcRes as any).success) {
+        return apiError((rpcRes as any)?.message || 'Начисление не выполнено', 'ACCRUAL_FAILED', 500);
       }
 
-      // 2.2. Нативный TypeScript-движок выборочного начисления
-      const { data: conns, error: connsErr } = await supabase
-        .from('connections')
-        .select(`
-          connection_id,
-          seller_phone,
-          seller_name,
-          store,
-          manager_id,
-          plan_price,
-          connection_fee_amount,
-          connection_fee,
-          maintenance_fee_monthly,
-          maintenance_months_total,
-          maintenance_months_limit,
-          maintenance_months_accrued,
-          maintenance_month_start,
-          accrual_month,
-          status,
-          client_status,
-          confirmation_status,
-          seller:sellers(is_active)
-        `)
-        .in('connection_id', connection_ids)
-        .eq('confirmation_status', 'confirmed');
-
-      if (connsErr) throw connsErr;
-
-      let connectionBonusesCreated = 0;
-      let maintenanceBonusesCreated = 0;
-      let maintenanceSkipped = 0;
-
-      // Участники (043) и сопровождающие по месяцам (042): доли поровну
-      const [{ data: assignmentRows }, { data: participantRows }] = await Promise.all([
-        supabase
-          .from('connection_maintenance_assignments')
-          .select('connection_id, month_index, user_id, assigned_at')
-          .in('connection_id', connection_ids)
-          .order('assigned_at', { ascending: true }),
-        supabase
-          .from('connection_participants')
-          .select('connection_id, user_id, added_at')
-          .in('connection_id', connection_ids)
-          .order('added_at', { ascending: true }),
-      ]);
-      const participantsOf = (connectionId: string, managerId: string) => {
-        const ids = [managerId];
-        for (const p of participantRows || []) if (p.connection_id === connectionId && !ids.includes(p.user_id)) ids.push(p.user_id);
-        return ids;
-      };
-      const maintenanceUsersFor = (connectionId: string, monthIndex: number, managerId: string) => {
-        const assigned = (assignmentRows || []).filter((a) => a.connection_id === connectionId && a.month_index === monthIndex).map((a) => a.user_id);
-        return assigned.length > 0 ? assigned : participantsOf(connectionId, managerId);
-      };
-      const splitAmount = (total: number, n: number, i: number) => {
-        if (n <= 1) return Math.round(total * 100) / 100;
-        const base = Math.round((total / n) * 100) / 100;
-        return i >= n ? Math.round((total - base * (n - 1)) * 100) / 100 : base;
-      };
-      const shareLabel = (n: number, i: number) => (n > 1 ? ` (доля ${i}/${n})` : '');
-
-      // История начислений для правила «сначала подключение, сопровождение — со следующего месяца»
-      const { data: historyRows } = await supabase
-        .from('employee_payouts')
-        .select('operation_type, settlement_month, accrual_month, seller_phone, connection_id')
-        .in('operation_type', ['accrual_connection', 'accrual_maintenance']);
-      const accrualHistory: ConnectionAccrualHistoryRow[] = [...((historyRows || []) as ConnectionAccrualHistoryRow[])];
-
-      for (const conn of (conns || [])) {
-        if (!conn.manager_id) continue;
-        if (conn.seller && (conn.seller as any).is_active === false) continue;
-
-        const planPrice = Number(conn.plan_price) || 0;
-        const feeConn = Number(conn.connection_fee_amount || conn.connection_fee || Math.round(planPrice * 0.5));
-        const feeMaint = Number(conn.maintenance_fee_monthly || Math.round(planPrice * 0.1));
-        const limitMonths = Number(conn.maintenance_months_total || conn.maintenance_months_limit || 2);
-
-        // Начисление за подключение
-        if (mode === 'all' || mode === 'connection' || mode === 'connection_only') {
-          const { data: existingConnAccruals } = await supabase
-            .from('employee_payouts')
-            .select('payout_id')
-            .eq('connection_id', conn.connection_id)
-            .eq('operation_type', 'accrual_connection')
-            .limit(1);
-
-          const accMonth = conn.accrual_month || settlementMonth;
-          const connOrderError = connectionOrderError(
-            'accrual_connection',
-            accMonth,
-            { sellerPhone: conn.seller_phone, connectionId: conn.connection_id },
-            accrualHistory
-          );
-
-          if ((!existingConnAccruals || existingConnAccruals.length === 0) && feeConn > 0 && !connOrderError) {
-            const users = participantsOf(conn.connection_id, conn.manager_id);
-            let connInsErr: unknown = null;
-            for (let i = 1; i <= users.length; i++) {
-              const label = `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone}${shareLabel(users.length, i)}`;
-              const { error } = await supabase.from('employee_payouts').insert({
-                user_id: users[i - 1],
-                employee_id: users[i - 1],
-                connection_id: conn.connection_id,
-                seller_phone: conn.seller_phone,
-                operation_sign: '+',
-                operation_type: 'accrual_connection',
-                payout_category: 'бонус',
-                amount: splitAmount(feeConn, users.length, i),
-                settlement_month: accMonth,
-                accrual_month: accMonth,
-                actual_date: todayISODate(),
-                payout_date: todayISODate(),
-                status: 'completed',
-                note: label,
-                comment: label,
-                created_by: conn.manager_id,
-              } as any);
-              if (error) connInsErr = error;
-            }
-
-            if (!connInsErr) {
-              connectionBonusesCreated++;
-              accrualHistory.push({
-                operation_type: 'accrual_connection',
-                settlement_month: accMonth,
-                seller_phone: conn.seller_phone,
-                connection_id: conn.connection_id,
-              });
-            }
-          }
-        }
-
-        // Начисление за сопровождение
-        if (mode === 'all' || mode === 'maintenance' || mode === 'maintenance_only') {
-          const { data: existingMaintThisMonth } = await supabase
-            .from('employee_payouts')
-            .select('payout_id')
-            .eq('connection_id', conn.connection_id)
-            .eq('operation_type', 'accrual_maintenance')
-            .or(`settlement_month.eq.${settlementMonth},accrual_month.eq.${settlementMonth}`)
-            .limit(1);
-
-          const { data: allMaintForConn } = await supabase
-            .from('employee_payouts')
-            .select('payout_id')
-            .eq('connection_id', conn.connection_id)
-            .eq('operation_type', 'accrual_maintenance');
-
-          const currentMaintCount = allMaintForConn?.length || conn.maintenance_months_accrued || 0;
-
-          const isDue =
-            (!existingMaintThisMonth || existingMaintThisMonth.length === 0) &&
-            feeMaint > 0 &&
-            currentMaintCount < limitMonths &&
-            (!conn.maintenance_month_start || settlementMonth >= conn.maintenance_month_start) &&
-            conn.client_status !== 'готов' &&
-            conn.status !== 'готов';
-
-          // Сопровождение — только со следующего месяца после начисления за подключение
-          const maintOrderError = isDue
-            ? connectionOrderError(
-                'accrual_maintenance',
-                settlementMonth,
-                { sellerPhone: conn.seller_phone, connectionId: conn.connection_id },
-                accrualHistory
-              )
-            : null;
-          if (maintOrderError) maintenanceSkipped++;
-
-          if (isDue && !maintOrderError) {
-            const monthIndex = currentMaintCount + 1;
-            const maintUsers = maintenanceUsersFor(conn.connection_id, monthIndex, conn.manager_id);
-            let maintInsErr: unknown = null;
-            for (let i = 1; i <= maintUsers.length; i++) {
-              const maintUser = maintUsers[i - 1];
-              const label = `Бонус за сопровождение ${monthIndex} мес. (${settlementMonth}): ${conn.seller_name || conn.store || conn.seller_phone}${shareLabel(maintUsers.length, i)}`;
-              const { error } = await supabase.from('employee_payouts').insert({
-                user_id: maintUser,
-                employee_id: maintUser,
-                connection_id: conn.connection_id,
-                seller_phone: conn.seller_phone,
-                operation_sign: '+',
-                operation_type: 'accrual_maintenance',
-                payout_category: 'бонус',
-                amount: splitAmount(feeMaint, maintUsers.length, i),
-                settlement_month: settlementMonth,
-                accrual_month: settlementMonth,
-                actual_date: todayISODate(),
-                payout_date: todayISODate(),
-                status: 'completed',
-                note: label,
-                comment: label,
-                created_by: maintUser,
-              } as any);
-              if (error) {
-                maintInsErr = error;
-                break;
-              }
-              // Назначение месяца подтверждается начислением
-              await supabase.from('connection_maintenance_assignments').upsert(
-                {
-                  connection_id: conn.connection_id,
-                  month_index: monthIndex,
-                  user_id: maintUser,
-                  status: 'accrued',
-                  accrued_month: settlementMonth,
-                  accrued_at: new Date().toISOString(),
-                },
-                { onConflict: 'connection_id,month_index,user_id' }
-              );
-            }
-
-            if (maintInsErr) {
-              maintenanceSkipped++;
-              continue;
-            }
-            accrualHistory.push({
-              operation_type: 'accrual_maintenance',
-              settlement_month: settlementMonth,
-              seller_phone: conn.seller_phone,
-              connection_id: conn.connection_id,
-            });
-
-            const nextCount = currentMaintCount + 1;
-            const nextStatus = nextCount >= limitMonths ? 'готов' : 'сопровождение';
-
-            await supabase
-              .from('connections')
-              .update({
-                maintenance_months_accrued: nextCount,
-                client_status: nextStatus,
-                status: nextStatus,
-              } as any)
-              .eq('connection_id', conn.connection_id);
-
-            maintenanceBonusesCreated++;
-          }
-        }
-      }
-
-      await notifyMaintenanceAccruals({ sinceIso: startedAtIso, connectionIds: connection_ids }).catch((err) => console.warn('[batch] Сводка Telegram не отправлена:', err));
+      // Сопровождение: одно сообщение на сотрудника со списком «продавец — сумма» (044)
+      await notifyMaintenanceAccruals({ sinceIso: startedAtIso, connectionIds: connection_ids }).catch((err) =>
+        console.warn('[batch] Сводка Telegram не отправлена:', err)
+      );
       scheduleTelegramDispatch();
+      const created = rpcRes as any;
       return apiSuccess({
         success: true,
         action: 'accrue_selected',
         settlement_month: settlementMonth,
         mode,
-        connection_bonuses_created: connectionBonusesCreated,
-        maintenance_bonuses_created: maintenanceBonusesCreated,
-        maintenance_skipped_same_month: maintenanceSkipped,
-        total_created: connectionBonusesCreated + maintenanceBonusesCreated,
-        message: `Выборочное начисление выполнено: подключений: ${connectionBonusesCreated}, сопровождений: ${maintenanceBonusesCreated}`,
+        ...created,
+        message: `Выборочное начисление выполнено: подключений: ${Number(created.connection_bonuses_created || 0)}, сопровождений: ${Number(
+          created.maintenance_bonuses_created || 0
+        )}`,
       });
     }
 

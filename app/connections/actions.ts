@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth, requirePermission } from '@/lib/auth/check-role';
 import { isConnectionInScope } from '@/lib/services/connections';
 import type { UserRole, ClientLifecycleStatus, ConnectionConfirmationStatus } from '@/types/database.types';
+import { currentMonthISO } from '@/lib/utils/format';
 
 export interface ConnectionItem {
   connection_id: string;
@@ -384,7 +385,7 @@ export async function getConnectionsStats(accrualMonth?: string): Promise<Connec
   let inMaintenance = 0;
   let totalBonusAmount = 0;
 
-  const currentMonth = new Date().toISOString().substring(0, 7);
+  const currentMonth = currentMonthISO();
 
   for (const c of data) {
     if (c.client_status === 'новый' || c.accrual_month === currentMonth) {
@@ -450,7 +451,7 @@ export async function updateConnectionClientStatus(
  * Получение списка расчетных месяцев (в области видимости подключений)
  */
 export async function getAccrualMonthsList(): Promise<string[]> {
-  const currentMonth = new Date().toISOString().substring(0, 7);
+  const currentMonth = currentMonthISO();
   const months = new Set<string>([currentMonth]);
 
   const ctx = await requirePermission('connections.menu').catch(() => null);

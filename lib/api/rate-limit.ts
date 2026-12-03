@@ -83,6 +83,19 @@ export function getRateLimitPolicy(pathname: string): RateLimitPolicy | null {
   return null;
 }
 
+/** Лимит попыток входа и сброса пароля на один логин (с любых адресов): 10 за 10 минут */
+export const LOGIN_ATTEMPTS_POLICY: RateLimitPolicy = { limit: 10, windowSeconds: 600 };
+
+/** Ключ лимита по логину: регистр, «@» и внутренний домен не меняют корзину */
+export function loginRateLimitKey(scope: 'login' | 'reset', rawLogin: string): string {
+  const login = String(rawLogin || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^@/, '')
+    .replace(/@internal\.sotka\.kg$/, '');
+  return `auth-${scope}:${login}`;
+}
+
 /**
  * Проверка лимита через Upstash Redis REST API (если сконфигурирован)
  */

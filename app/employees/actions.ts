@@ -3,6 +3,7 @@
 import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
+import { passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
 import { createCrmUser } from '@/app/auth/actions';
 import { createEmployeeSchema, updateEmployeeSchema } from '@/lib/validations';
 import { isValidHex, normalizeHex } from '@/lib/constants/colors';
@@ -347,6 +348,15 @@ export async function updateEmployee(
       updates.phone = valid.phone?.trim() || null;
     }
 
+    if (valid.role_id !== undefined || valid.role !== undefined) {
+      const denied = await roleAssignmentError(ctx, {
+        roleId: valid.role_id,
+        legacyRole: valid.role_id === undefined ? valid.role : undefined,
+        targetUserIds: [userId],
+      });
+      if (denied) return { success: false, error: denied };
+    }
+
     if (valid.role_id !== undefined) {
       updates.role_id = valid.role_id;
     } else if (valid.role !== undefined) {
@@ -433,11 +443,14 @@ export async function resetEmployeePassword(
   newPassword: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    await requirePermission('employees.reset_password');
+    const ctx = await requirePermission('employees.reset_password');
 
     if (!newPassword || newPassword.length < 6) {
       return { success: false, error: 'Пароль должен содержать минимум 6 символов' };
     }
+
+    const denied = await passwordResetTargetError(ctx, userId);
+    if (denied) return { success: false, error: denied };
 
     const adminClient = createAdminClient();
     const { data: targetUser, error: findError } = await adminClient

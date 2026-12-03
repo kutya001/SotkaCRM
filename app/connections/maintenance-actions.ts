@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
 import type { ClientLifecycleStatus } from '@/types/database.types';
+import { currentMonthISO } from '@/lib/utils/format';
 
 export interface MaintenanceAccrualResult {
   success: boolean;
@@ -46,7 +47,7 @@ export async function generateMonthlyMaintenanceAccruals(
   // Запись начислений разрешена RLS только администратору — после проверки права пишем сервисным клиентом
   const supabase = createAdminClient();
 
-  const month = targetMonth || new Date().toISOString().substring(0, 7);
+  const month = targetMonth || currentMonthISO();
 
   // 1. Получаем все активные подключения в статусе 'подключен' или 'сопровождение'
   const { data: connections, error: connError } = await supabase

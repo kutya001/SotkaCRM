@@ -4,8 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { ACTIVE_LEAD_STATUSES } from '@/lib/leads/status-rules';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth, type AuthContext } from '@/lib/auth/check-role';
+import { passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
 import { fullPhoneSchema, employeeProfileFieldsSchema } from '@/lib/validations';
 import type { Database, UserRole } from '@/types/database.types';
+import { currentMonthISO } from '@/lib/utils/format';
 
 export interface UserProfileData {
   user_id: string;
@@ -144,7 +146,7 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
 
   const role = targetProfile.role as UserRole;
   const userId = targetProfile.user_id;
-  const currentMonth = new Date().toISOString().substring(0, 7);
+  const currentMonth = currentMonthISO();
   // Права проверены выше; выборки по целевому сотруднику — сервисным клиентом с явным фильтром по userId
   const admin = createAdminClient();
   // Денежные показатели чужого профиля — только при праве видеть операции всех сотрудников
@@ -425,6 +427,15 @@ export async function updateProfileData(input: {
 
   const targetId = input.targetUserId || callerId;
 
+  if (changesRole) {
+    const denied = await roleAssignmentError(ctx, {
+      roleId: input.role_id,
+      legacyRole: input.role_id === undefined ? input.role : undefined,
+      targetUserIds: [targetId],
+    });
+    if (denied) return { success: false, error: denied };
+  }
+
   const updates: Database['public']['Tables']['users']['Update'] = {};
   if (input.full_name !== undefined) {
     if (input.full_name.trim().length < 2) {
@@ -556,6 +567,9 @@ export async function changeUserPassword(input: {
     let targetAuthId = ctx.user.id;
 
     if (isResettingOther) {
+      const denied = await passwordResetTargetError(ctx, input.targetUserId!);
+      if (denied) return { success: false, error: denied };
+
       const { data: targetUser, error: findError } = await adminClient
         .from('users')
         .select('auth_id')

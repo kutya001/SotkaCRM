@@ -22,6 +22,7 @@ import {
 } from '@/lib/payroll/classify';
 import { computePayrollSheet, fetchSalaryOperationsForSummary } from '@/lib/payroll/server';
 import type { Database, UserRole, PayoutCategoryType } from '@/types/database.types';
+import { todayISODate, currentMonthISO } from '@/lib/utils/format';
 
 export interface PayoutItem {
   payout_id: string;
@@ -177,7 +178,7 @@ async function autoHealMissingAccruals(supabase: any): Promise<number> {
     );
 
     let synced = 0;
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = todayISODate();
 
     for (const ma of missingAccruals) {
       const opType = ma.accrual_type === 'connection' ? 'accrual_connection' : 'accrual_maintenance';
@@ -554,8 +555,8 @@ export async function createPayout(
     }
 
     const valid = parsed.data;
-    const currentMonth = new Date().toISOString().substring(0, 7);
-    const today = new Date().toISOString().substring(0, 10);
+    const currentMonth = currentMonthISO();
+    const today = todayISODate();
 
     const effMonth = valid.settlement_month || valid.accrual_month || currentMonth;
     const effDate = valid.actual_date || valid.payout_date || today;
@@ -740,7 +741,7 @@ export async function getEmployeesList(): Promise<
  * Получение списка доступных расчетных месяцев (payouts.menu; без payouts.view_all — по своим операциям)
  */
 export async function getPayoutMonthsList(): Promise<string[]> {
-  const currentMonth = new Date().toISOString().substring(0, 7);
+  const currentMonth = currentMonthISO();
 
   let ctx;
   try {

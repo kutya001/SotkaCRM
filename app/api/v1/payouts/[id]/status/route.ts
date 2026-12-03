@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { todayISODate } from '@/lib/utils/format';
 
 /** Смена статуса операции: payouts.status */
 export async function PATCH(
@@ -24,7 +25,7 @@ export async function PATCH(
       .from('employee_payouts')
       .update({
         comment: transactionRef ? `[Транзакция: ${transactionRef}]` : undefined,
-        payout_date: new Date().toISOString().substring(0, 10),
+        payout_date: todayISODate(),
       })
       .eq('payout_id', id)
       .select('*')

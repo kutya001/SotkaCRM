@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '@/lib/api/client';
 import { FormattedDate } from '@/components/ui/FormattedDate';
-import { formatMonth } from '@/lib/utils/format';
+import { formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { useToast } from '@/components/ui/Toast';
 import {
@@ -52,7 +52,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
   isAdmin = false,
 }) => {
   const { showToast } = useToast();
-  const currentMonthStr = new Date().toISOString().substring(0, 7);
+  const currentMonthStr = currentMonthISO();
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthStr);
   const [data, setData] = useState<PayrollSheetData | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);

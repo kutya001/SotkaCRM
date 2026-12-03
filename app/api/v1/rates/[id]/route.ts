@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { upsertEmployeeRate, deleteEmployeeRate } from '@/app/rates/actions';
+import { todayISODate } from '@/lib/utils/format';
 
 /** Обновление ставки сотрудника: rates.manage */
 export async function PATCH(
@@ -17,7 +18,7 @@ export async function PATCH(
       user_id: body.user_id || id,
       connection_percent: body.connection_percent,
       maintenance_percent: body.maintenance_percent,
-      effective_from: body.effective_from || new Date().toISOString().substring(0, 10),
+      effective_from: body.effective_from || todayISODate(),
     });
 
     if (!res.success) {

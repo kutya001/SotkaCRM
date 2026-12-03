@@ -5,6 +5,7 @@ import { MapPin, ExternalLink, Search } from 'lucide-react';
 import { LocationPicker } from '@/components/ui/LocationPicker';
 import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { ButtonLink } from '@/components/ui/Button';
+import { todayISODate } from '@/lib/utils/format';
 
 export interface EmployeeProfileFormValue {
   address: string;
@@ -157,7 +158,7 @@ export function EmployeeProfileFields({
   const handleMapPick = (pickedLat: number, pickedLon: number) =>
     onChange({ ...value, latitude: String(pickedLat), longitude: String(pickedLon) });
   const age = ageFromBirthDate(value.birth_date);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISODate();
 
   const innInvalid = Boolean(value.inn) && value.inn.length !== 14;
 

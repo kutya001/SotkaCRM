@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { confirmPasswordReset } from '@/lib/telegram/password-reset';
+import { checkRateLimit, createRateLimitResponse, LOGIN_ATTEMPTS_POLICY, loginRateLimitKey } from '@/lib/api/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,10 @@ export async function POST(req: NextRequest) {
     if (!login || !code) return apiError('Введите логин и код из Telegram', 'VALIDATION_ERROR', 422);
     if (password.length < 6) return apiError('Пароль должен содержать минимум 6 символов', 'VALIDATION_ERROR', 422);
     if (password.length > 72) return apiError('Пароль слишком длинный', 'VALIDATION_ERROR', 422);
+
+    // Лимит по логину: подбор кода с разных адресов тоже упирается в него
+    const limit = await checkRateLimit(loginRateLimitKey('reset', login), LOGIN_ATTEMPTS_POLICY);
+    if (!limit.success) return createRateLimitResponse(limit);
 
     const result = await confirmPasswordReset(login, code, password);
 

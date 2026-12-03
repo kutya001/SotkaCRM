@@ -6,6 +6,7 @@ import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { PlanUpdateSchema } from '@/lib/validations';
 import { roundMoney } from '@/lib/utils/money';
 import type { UserRole } from '@/types/database.types';
+import { todayISODate } from '@/lib/utils/format';
 
 /** Чтение тарифов нужно и модулю подключений (выбор тарифа при оформлении) */
 const PLAN_READ_PERMISSIONS = ['plans.menu', 'connections.menu'];
@@ -129,7 +130,7 @@ export async function updatePlan(
     }
 
     // Сохраняем в версионирование по датам (plan_prices)
-    const effectiveFrom = data.effective_from || new Date().toISOString().substring(0, 10);
+    const effectiveFrom = data.effective_from || todayISODate();
     await supabase.from('plan_prices').upsert(
       {
         plan_id: planId,
@@ -191,7 +192,7 @@ export async function createPlan(data: {
     }
 
     // Сохраняем начальную цену в plan_prices
-    const effectiveFrom = data.effective_from || new Date().toISOString().substring(0, 10);
+    const effectiveFrom = data.effective_from || todayISODate();
     await supabase.from('plan_prices').insert({
       plan_id: planId,
       price: roundedPrice,
@@ -267,7 +268,7 @@ export async function upsertPlanPrice(
     }
 
     // Если дата меньше или равна сегодняшней, обновляем и базовое поле price в plans
-    const today = new Date().toISOString().substring(0, 10);
+    const today = todayISODate();
     if (effectiveFrom <= today) {
       // Ищем самую свежую цену на сегодня
       const { data: latestPrice } = await supabase

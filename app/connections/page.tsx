@@ -18,7 +18,7 @@ import { ConfirmDialog, useConfirm } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
-import { formatDateTime, formatMonth, currentMonthISO } from '@/lib/utils/format';
+import { formatDateTime, formatMonth, currentMonthISO, todayISODate } from '@/lib/utils/format';
 import { formatPhoneDisplay, telHref } from '@/lib/utils/phone';
 import { api } from '@/lib/api/client';
 import {
@@ -618,7 +618,7 @@ export default function ConnectionsPage() {
     setEditMaintenanceMonthsTotal(Number(connection.maintenance_months_total || connection.maintenance_months_limit || 2));
     const initialDate = connection.assigned_at
       ? connection.assigned_at.substring(0, 10)
-      : new Date().toISOString().substring(0, 10);
+      : todayISODate();
     setEditAssignedDate(initialDate);
     setPreviewRatePercent(Number(connection.connection_fee_percent) || 50);
     setPreviewBonus(Number(connection.connection_fee_amount) || 0);

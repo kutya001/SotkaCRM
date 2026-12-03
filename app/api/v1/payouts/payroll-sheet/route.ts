@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { getPayrollSheetAction } from '@/app/payouts/actions';
+import { currentMonthISO } from '@/lib/utils/format';
 
 /** Расчетный лист: payouts.menu; чужой лист — payouts.view_all */
 export async function GET(req: NextRequest) {
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest) {
       searchParams.get('month') ||
       searchParams.get('settlementMonth') ||
       searchParams.get('settlement_month') ||
-      new Date().toISOString().substring(0, 7);
+      currentMonthISO();
 
     if (!employeeId) {
       employeeId = profile.user_id;

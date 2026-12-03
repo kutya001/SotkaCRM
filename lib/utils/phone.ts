@@ -232,13 +232,15 @@ export function getOperatorPrefixes(): OperatorPrefixLists {
 }
 
 /**
- * Разбор списка кодов из поля ввода: «770-779, 220–228 600; 996» → коды по возрастанию без повторов.
+ * Разбор списка кодов из поля ввода: «770-779, 220 – 228 600; 996» → коды по возрастанию без повторов.
  * Диапазон «770-779» раскрывается (не больше 100 кодов за раз); всё, что не код из 3 цифр, — в invalid.
  */
 export function parsePrefixList(text: string): { prefixes: string[]; invalid: string[] } {
   const prefixes = new Set<string>();
   const invalid: string[] = [];
-  for (const token of String(text || '').split(/[\s,;]+/).filter(Boolean)) {
+  // Пробелы вокруг дефиса («770 - 779») не разрывают диапазон
+  const normalized = String(text || '').replace(/\s*([-–—])\s*/g, '$1');
+  for (const token of normalized.split(/[\s,;]+/).filter(Boolean)) {
     const rangeMatch = token.match(/^(\d{3})[-–—](\d{3})$/);
     if (rangeMatch) {
       const from = Number(rangeMatch[1]);

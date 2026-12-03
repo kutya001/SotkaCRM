@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { currentMonthISO } from '@/lib/utils/format';
 
 /** Расчет начислений за месяц: payouts.calculate */
 export async function POST(req: NextRequest) {
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
       // empty body
     }
 
-    const currentMonth = body.accrual_month || new Date().toISOString().substring(0, 7);
+    const currentMonth = body.accrual_month || currentMonthISO();
     const employeeId = body.employee_id;
 
     // 1. Попытка вызова высокопроизводительного SQL-агрегата в СУБД (1 раундтрип)

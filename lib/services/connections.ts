@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import type { AuthContext } from '@/lib/auth/check-role';
 import type { ConnectionConfirmationStatus } from '@/types/database.types';
+import { todayISODate } from '@/lib/utils/format';
 
 /**
  * Подключения продавцов к консультантам: назначение консультанта и подтверждение администратором.
@@ -419,21 +420,47 @@ export async function deleteConnection(connectionId: string): Promise<ServiceRes
   if (getErr) return fail(getErr.message, 'DB_ERROR', 500);
   if (!conn) return fail('Подключение не найдено', 'NOT_FOUND', 404);
 
+  // Выплаченные начисления не стираются: иначе баланс сотрудника уходит в минус, а журнал ЗП не сходится
+  const [{ count: paidAccruals, error: paidErr }, { count: payoutsOut, error: payoutsErr }] = await Promise.all([
+    admin
+      .from('connection_accruals')
+      .select('id', { count: 'exact', head: true })
+      .eq('connection_id', connectionId)
+      .or('is_paid.eq.true,payout_id.not.is.null'),
+    admin
+      .from('employee_payouts')
+      .select('payout_id', { count: 'exact', head: true })
+      .eq('connection_id', connectionId)
+      .eq('operation_sign', '-'),
+  ]);
+  if (paidErr || payoutsErr) return fail((paidErr || payoutsErr)!.message, 'DB_ERROR', 500);
+  if ((paidAccruals || 0) > 0 || (payoutsOut || 0) > 0) {
+    return fail(
+      'По подключению уже есть выплаты сотрудникам — удалить его нельзя. Сначала отмените выплаты в «Операциях по ЗП».',
+      'HAS_PAYOUTS',
+      409
+    );
+  }
+
+  // Шаги по порядку, на первой ошибке — остановка: подключение не удаляется, если не удалились его начисления
+  const steps: Array<[string, () => PromiseLike<{ error: { message: string } | null }>]> = [
+    ['назначения сопровождения', () => admin.from('connection_maintenance_assignments').delete().eq('connection_id', connectionId)],
+    ['участники', () => admin.from('connection_participants').delete().eq('connection_id', connectionId)],
+    ['начисления', () => admin.from('connection_accruals').delete().eq('connection_id', connectionId)],
+    ['журнал ЗП', () => admin.from('employee_payouts').delete().eq('connection_id', connectionId).eq('operation_sign', '+')],
+    // Устаревшая таблица сопровождения (каскад по connection_id)
+    ['сопровождение', () => admin.from('client_maintenance').delete().eq('connection_id', connectionId)],
+    ['подключение', () => admin.from('connections').delete().eq('connection_id', connectionId)],
+  ];
+  for (const [label, run] of steps) {
+    const { error } = await run();
+    if (error) return fail(`Не удалось удалить подключение (${label}): ${error.message}`, 'DB_ERROR', 500);
+  }
+
   if (conn.seller_phone) {
     const { error: sellerErr } = await admin.from('sellers').update({ manager_id: null }).eq('seller_phone', conn.seller_phone);
     if (sellerErr) console.error('[deleteConnection] Ошибка сброса консультанта продавца:', sellerErr);
   }
-
-  await admin.from('connection_maintenance_assignments').delete().eq('connection_id', connectionId);
-  await admin.from('connection_participants').delete().eq('connection_id', connectionId);
-  await admin.from('connection_accruals').delete().eq('connection_id', connectionId);
-  await admin.from('employee_payouts').delete().eq('connection_id', connectionId).eq('operation_sign', '+');
-  try {
-    await admin.from('client_maintenance').delete().eq('connection_id', connectionId);
-  } catch {}
-
-  const { error: delErr } = await admin.from('connections').delete().eq('connection_id', connectionId);
-  if (delErr) return fail(delErr.message, 'DB_ERROR', 500);
 
   // Привязанный лид возвращается в «Назначен» (046): подключения больше нет
   if (conn.seller_phone) await unlinkLeadsOfSeller(conn.seller_phone);
@@ -549,7 +576,7 @@ async function resolvePlanPriceAndRate(
   managerId: string
 ): Promise<{ planPrice: number; connectionPercent: number; maintenancePercent: number }> {
   let planPrice = 2500;
-  const today = new Date().toISOString().substring(0, 10);
+  const today = todayISODate();
   const currentMonth = today.substring(0, 7);
 
   if (planId) {
@@ -789,7 +816,7 @@ export async function setConnectionConfirmation(
   const nowIso = new Date().toISOString();
 
   if (action === 'confirm') {
-    const { error } = await admin
+    const { data: confirmedRows, error } = await admin
       .from('connections')
       .update({
         confirmation_status: 'confirmed',
@@ -798,8 +825,11 @@ export async function setConnectionConfirmation(
         rejection_reason: null,
       })
       .eq('connection_id', connectionId)
-      .eq('confirmation_status', 'pending');
+      .eq('confirmation_status', 'pending')
+      .select('connection_id');
     if (error) return fail(error.message, 'DB_ERROR', 500);
+    // Параллельно подключение уже подтвердили или отклонили — эта операция не выполнена
+    if (!confirmedRows?.length) return fail('Подключение уже обработано другим сотрудником', 'NOT_PENDING', 409);
 
     scheduleTelegramDispatch();
     return { success: true, connectionId, confirmationStatus: 'confirmed', sellerPhone: conn.seller_phone };
@@ -809,7 +839,7 @@ export async function setConnectionConfirmation(
     return fail('Укажите причину отклонения (не менее 3 символов)', 'REJECTION_REASON_REQUIRED', 422);
   }
 
-  const { error: rejectErr } = await admin
+  const { data: rejectedRows, error: rejectErr } = await admin
     .from('connections')
     .update({
       confirmation_status: 'rejected',
@@ -818,8 +848,11 @@ export async function setConnectionConfirmation(
       confirmed_at: nowIso,
     })
     .eq('connection_id', connectionId)
-    .eq('confirmation_status', 'pending');
+    .eq('confirmation_status', 'pending')
+    .select('connection_id');
   if (rejectErr) return fail(rejectErr.message, 'DB_ERROR', 500);
+  // Отклонение не состоялось (подключение успели подтвердить) — лид и консультанта не трогаем
+  if (!rejectedRows?.length) return fail('Подключение уже обработано другим сотрудником', 'NOT_PENDING', 409);
 
   // Привязанный лид возвращается в «Назначен», консультант у продавца снимается
   const { data: linkedLead } = await admin

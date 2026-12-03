@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { resolveAppBaseUrl } from '@/lib/telegram/bot';
 import { formatMonth } from '@/lib/utils/format';
+import { hasPermission, legacyPermissionsForRole } from '@/lib/auth/permissions';
 import { loadMaintenanceAssignments, loadParticipants, setConnectionConfirmation } from '@/lib/services/connections';
 
 /**
@@ -212,6 +213,29 @@ export async function findConfirmToken(token: string): Promise<ConfirmTokenInfo 
   };
 }
 
+/** Активен ли сотрудник из ссылки и есть ли у него сейчас право connections.confirm (права — как в requireAuth) */
+async function canStillConfirm(userId: string): Promise<boolean> {
+  const { data: user } = await createAdminClient()
+    .from('users')
+    .select('is_active, role, roles:role_id(is_admin, role_permissions(permission))')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (!user?.is_active) return false;
+  const roleJoin = (user as unknown as { roles: RoleJoin | RoleJoin[] | null }).roles;
+  const role = Array.isArray(roleJoin) ? roleJoin[0] || null : roleJoin;
+  const permissions = role
+    ? role.is_admin
+      ? ['*']
+      : (role.role_permissions || []).map((p) => p.permission)
+    : legacyPermissionsForRole(user.role);
+  return hasPermission(permissions, 'connections.confirm');
+}
+
+interface RoleJoin {
+  is_admin: boolean;
+  role_permissions: { permission: string }[] | null;
+}
+
 /** Подтверждение подключения по одноразовой ссылке: действует от имени администратора из ссылки */
 export async function confirmConnectionByToken(
   token: string
@@ -227,6 +251,11 @@ export async function confirmConnectionByToken(
       reason: info.connection.confirmation_status === 'confirmed' ? 'Подключение уже подтверждено' : 'Подключение уже отклонено',
       info,
     };
+  }
+
+  // Ссылка действует, только пока ее владелец активен и может подтверждать подключения
+  if (!(await canStillConfirm(info.admin_user_id))) {
+    return { ok: false, reason: 'У сотрудника из ссылки больше нет права подтверждать подключения', info };
   }
 
   const res = await setConnectionConfirmation({ connectionId: info.connection_id, action: 'confirm', actor: { user_id: info.admin_user_id } });

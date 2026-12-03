@@ -6,6 +6,7 @@ import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { EmployeeRateSchema } from '@/lib/validations';
 import { roundMoney } from '@/lib/utils/money';
 import type { UserRole } from '@/types/database.types';
+import { currentMonthISO } from '@/lib/utils/format';
 
 /** Чтение ставок доступно управляющему ставками и модулю сотрудников */
 const RATE_READ_PERMISSIONS = ['rates.manage', 'employees.menu'];
@@ -59,7 +60,7 @@ const fetchCachedEmployeeRates = unstable_cache(
       .select('*')
       .order('effective_from', { ascending: false });
 
-    const currentMonth = new Date().toISOString().substring(0, 7);
+    const currentMonth = currentMonthISO();
 
     // Сводим актуальную ставку для каждого пользователя
     const ratesMap = new Map<string, any>();

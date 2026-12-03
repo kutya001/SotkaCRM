@@ -6,6 +6,19 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { assignSellerManager } from '@/app/sellers/actions';
 import { findSellerByKey, isSellerInScope } from '@/lib/services/sellers';
 
+/**
+ * Продавец по номеру или organization_id. Два точных .eq() вместо строкового .or():
+ * запятые и скобки в идентификаторе из адреса не меняют фильтр PostgREST.
+ */
+async function findSellerRow(supabase: ReturnType<typeof createAdminClient>, key: string) {
+  for (const field of ['seller_phone', 'organization_id'] as const) {
+    const { data, error } = await supabase.from('sellers').select('*').eq(field, key).limit(1);
+    if (error) throw error;
+    if (data && data.length > 0) return data[0];
+  }
+  return null;
+}
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -16,13 +29,9 @@ export async function GET(
     const ctx = await requirePermission('sellers.menu');
     const supabase = createAdminClient();
 
-    const { data: seller, error } = await supabase
-      .from('sellers')
-      .select('*')
-      .or(`seller_phone.eq.${decodedId},organization_id.eq.${decodedId}`)
-      .single();
+    const seller = await findSellerRow(supabase, decodedId);
 
-    if (error || !seller) {
+    if (!seller) {
       return apiError('Продавец не найден', 'NOT_FOUND', 404);
     }
 
@@ -81,13 +90,9 @@ export async function PATCH(
     const supabase = createAdminClient();
 
     // Запись должна быть в области видимости сотрудника
-    const { data: current, error: currentErr } = await supabase
-      .from('sellers')
-      .select('*')
-      .or(`seller_phone.eq.${decodedId},organization_id.eq.${decodedId}`)
-      .single();
+    const current = await findSellerRow(supabase, decodedId);
 
-    if (currentErr || !current) {
+    if (!current) {
       return apiError('Продавец не найден', 'NOT_FOUND', 404);
     }
     if (!isSellerInScope(ctx, current)) {

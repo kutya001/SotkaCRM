@@ -1725,6 +1725,7 @@ export default function SellersPage() {
             onTabChange={handleTabChange}
             externalFilters={externalFilters}
             externalFiltersPanel={filterFields}
+            onResetAllFilters={() => setCuratorTab(canViewAllSellers ? 'all' : 'my')}
             enableSelection={canBulk}
             selectedIds={selectedSellerIds}
             onSelectionChange={setSelectedSellerIds}

@@ -7,6 +7,8 @@ import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
+import { checkRateLimit, LOGIN_ATTEMPTS_POLICY, loginRateLimitKey } from '@/lib/api/rate-limit';
+import { roleAssignmentError } from '@/lib/auth/admin-guard';
 import type { UserRole } from '@/types/database.types';
 
 export interface AuthState {
@@ -39,6 +41,12 @@ export async function login(prevState: AuthState, formData: FormData): Promise<A
 
   const cleanLogin = loginInput.trim().toLowerCase().replace(/^@/, '').replace(/@internal\.sotka\.kg$/, '');
   let shouldRedirect = false;
+
+  // Лимит попыток на логин (общий с POST /api/v1/auth/login)
+  const limit = await checkRateLimit(loginRateLimitKey('login', cleanLogin), LOGIN_ATTEMPTS_POLICY);
+  if (!limit.success) {
+    return { error: `Слишком много попыток входа. Повторите через ${Math.ceil(limit.retryAfter / 60)} мин.` };
+  }
 
   try {
     const supabase = await createClient();
@@ -134,7 +142,9 @@ export async function createCrmUser(
   input: CreateUserInput
 ): Promise<{ success: boolean; userId?: string; error?: string }> {
   try {
-    await requirePermission('employees.create');
+    const ctx = await requirePermission('employees.create');
+    const denied = await roleAssignmentError(ctx, { roleId: input.role_id, legacyRole: input.role, targetUserIds: [] });
+    if (denied) return { success: false, error: denied };
   } catch (err: any) {
     return { success: false, error: err?.message || 'Недостаточно прав для создания сотрудников' };
   }

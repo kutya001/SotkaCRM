@@ -299,6 +299,13 @@ export function EntityModal<T extends Record<string, any>>({
     }
   }, [isOpen, initialMode, data, fields, statusOptions]);
 
+  // Хуки — до раннего выхода (порядок вызовов не зависит от isOpen). Сообщаем странице об изменении формы (через ref — без лишних перезапусков эффекта)
+  const onFormChangeRef = React.useRef(onFormChange);
+  onFormChangeRef.current = onFormChange;
+  React.useEffect(() => {
+    if (isOpen) onFormChangeRef.current?.(formData as Record<string, any>, mode);
+  }, [formData, mode, isOpen]);
+
   if (!isOpen) return null;
 
   const handleCopyImmutable = (value: string, fieldKey: string) => {
@@ -309,13 +316,6 @@ export function EntityModal<T extends Record<string, any>>({
     showToast('Скопировано в буфер', 'success');
     setTimeout(() => setCopiedFieldName(null), 1500);
   };
-
-  // Сообщаем странице об изменении формы (через ref — без лишних перезапусков эффекта)
-  const onFormChangeRef = React.useRef(onFormChange);
-  onFormChangeRef.current = onFormChange;
-  React.useEffect(() => {
-    if (isOpen) onFormChangeRef.current?.(formData as Record<string, any>, mode);
-  }, [formData, mode, isOpen]);
 
   const handleFieldChange = (fieldName: string, value: any) => {
     setFormData((prev) => ({ ...prev, [fieldName]: value }));

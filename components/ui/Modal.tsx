@@ -108,6 +108,7 @@ export interface ModalProps {
   footer?: React.ReactNode;
   footerClassName?: string;
   children: React.ReactNode;
+  /** Закрытие кликом по подложке; по умолчанию — да, у форм (formId) — нет, чтобы не потерять введенное */
   closeOnOverlay?: boolean;
   closeOnEscape?: boolean;
   /** Идет операция: окно нельзя закрыть подложкой, Escape и крестиком */
@@ -139,7 +140,7 @@ export function Modal({
   footer,
   footerClassName,
   children,
-  closeOnOverlay = true,
+  closeOnOverlay: closeOnOverlayProp,
   closeOnEscape = true,
   busy = false,
   mobileSheet = true,
@@ -153,6 +154,7 @@ export function Modal({
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
   useModalBehavior(open, onClose, { closeOnEscape, busy });
+  const closeOnOverlay = closeOnOverlayProp ?? !formId;
 
   const titleId = React.useId();
   const overlayMouseDownTarget = React.useRef<EventTarget | null>(null);
@@ -192,10 +194,43 @@ export function Modal({
     }
   };
 
+  // Фокус переходит в окно (Tab идет по его элементам, а не по странице под подложкой)
+  React.useEffect(() => {
+    if (!open || !mounted) return;
+    const raf = window.requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, mounted]);
+
   if (!open || !mounted) return null;
+
+  // Tab и Shift+Tab не выходят за пределы окна
+  const handlePanelKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !panelRef.current) return;
+    const focusable = Array.from(
+      panelRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => el.offsetParent !== null);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panelRef.current)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
 
   const handleOverlayMouseDown = (e: React.MouseEvent) => {
     overlayMouseDownTarget.current = e.target;
+    // Клик по подложке окна, которое так не закрывается, не уводит фокус с полей
+    if (e.target === e.currentTarget && (!closeOnOverlay || busy)) e.preventDefault();
   };
   const handleOverlayClick = (e: React.MouseEvent) => {
     // Закрываем только если и нажатие, и отпускание были на подложке (а не выделение текста в окне)
@@ -224,8 +259,11 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
+        onKeyDown={handlePanelKeyDown}
         className={cn(
-          'relative w-full max-h-[92vh] lg:max-h-[90vh] flex flex-col bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl overflow-hidden animate-in duration-200',
+          // dvh — высота видимой области (без панелей браузера на телефоне)
+          'relative w-full max-h-[92vh] max-h-[92dvh] lg:max-h-[90vh] flex flex-col outline-none bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl overflow-hidden animate-in duration-200',
           mobileSheet ? 'rounded-t-3xl lg:rounded-3xl slide-in-from-bottom-6 lg:slide-in-from-bottom-0 lg:zoom-in-95' : 'rounded-3xl zoom-in-95',
           SIZE_CLASS[size],
           className

@@ -125,7 +125,7 @@ export function AccrueBonusesModal({
                     <span className="text-xs font-bold">Сопровождение за месяц</span>
                     {accrualType === 'maintenance' && (
                       <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                        <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                        <Check className="w-2.5 h-2.5" strokeWidth={2} />
                       </span>
                     )}
                   </div>
@@ -158,7 +158,7 @@ export function AccrueBonusesModal({
                     <span className="text-xs font-bold">Проверить бонусы за подключение</span>
                     {accrualType === 'connection' && (
                       <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center">
-                        <Check className="w-2.5 h-2.5" strokeWidth={3} />
+                        <Check className="w-2.5 h-2.5" strokeWidth={2} />
                       </span>
                     )}
                   </div>

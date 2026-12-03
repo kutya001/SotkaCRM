@@ -767,6 +767,7 @@ export default function TasksPage() {
           tone={statusDialog?.status === 'Отложен' ? 'warning' : 'danger'}
           icon={statusDialog?.status === 'Отложен' ? PauseCircle : XCircle}
           confirmLabel={statusDialog?.status === 'Отложен' ? 'Отложить' : 'Отменить задачу'}
+          cancelLabel="Назад"
           level={2}
         >
           {statusDialog?.status === 'Отложен' && (

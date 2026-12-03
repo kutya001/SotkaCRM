@@ -920,7 +920,7 @@ export default function SellersPage() {
                   : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
-              {bal.toLocaleString('ru-RU')} KGS
+              {bal.toLocaleString('ru-RU')} сом
             </span>
           );
         },
@@ -1224,7 +1224,7 @@ export default function SellersPage() {
     },
     {
       name: 'balance',
-      label: 'Баланс (KGS)',
+      label: 'Баланс (сом)',
       type: 'currency',
       immutable: true,
     },
@@ -1686,7 +1686,7 @@ export default function SellersPage() {
         <div className="min-w-0">
           <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Общий баланс</div>
           <div className="text-sm sm:text-base lg:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100 truncate">
-            {stats.totalBalance.toLocaleString('ru-RU')} KGS
+            {stats.totalBalance.toLocaleString('ru-RU')} сом
           </div>
         </div>
       </div>
@@ -1716,7 +1716,7 @@ export default function SellersPage() {
             keyField="seller_phone"
             storageKey="sotka_sellers_journal"
             searchPlaceholder="Поиск по имени, телефону или магазину..."
-            emptyMessage={showOthers ? 'Продавцов, не прошедших модерацию, нет' : 'Продавцы не найдены. Выполните синхронизацию с Sotka API.'}
+            emptyMessage={showOthers ? 'Продавцов, не прошедших модерацию, нет' : canSync ? 'Продавцы не найдены. Выполните синхронизацию с Sotka API.' : 'Продавцы не найдены'}
             totalCount={visibleSellers.length}
             externalSearchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -1925,7 +1925,7 @@ export default function SellersPage() {
                 <span>Внимание: действие необратимо</span>
               </div>
               <p className="text-[11px] leading-relaxed">
-                Запись продавца будет физически удалена из локальной базы данных SotkaCRM. Все привязанные лиды будут автоматически отвязаны.
+                Продавец будет удален из SotkaCRM вместе с подключениями и начислениями сотрудников за них. Привязанный лид вернется в «Назначен». Если по подключениям уже есть выплаты, удалить продавца нельзя.
               </p>
             </div>
           }

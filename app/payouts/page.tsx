@@ -61,6 +61,8 @@ import {
   type SalaryOperationSign,
 } from '@/lib/validations';
 import type { UserRole } from '@/types/database.types';
+import { ROLE_LABELS } from '@/lib/constants/roles';
+import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/validations';
 
 const CREATE_FORM_ID = 'payout-create-form';
 const BULK_EDIT_FORM_ID = 'payout-bulk-edit-form';
@@ -1109,8 +1111,8 @@ export default function PayoutsPage() {
                 {selectedPayout.payment_method && (
                   <div className="flex justify-between items-center">
                     <span className="text-zinc-400">Кошелек:</span>
-                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 uppercase">
-                      {selectedPayout.payment_method}
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100">
+                      {PAYMENT_METHOD_LABELS[selectedPayout.payment_method as PaymentMethod] || selectedPayout.payment_method}
                     </span>
                   </div>
                 )}
@@ -1199,7 +1201,7 @@ export default function PayoutsPage() {
                     <option value="">— Выберите сотрудника —</option>
                     {employees.map((emp) => (
                       <option key={emp.user_id} value={emp.user_id}>
-                        {emp.full_name} ({emp.role} • @{emp.login})
+                        {emp.full_name} ({ROLE_LABELS[emp.role as UserRole] || emp.role} • @{emp.login})
                       </option>
                     ))}
                   </Select>

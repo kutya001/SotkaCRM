@@ -1002,6 +1002,7 @@ export default function ProfilePage() {
               <Input
                 id="profile-new-password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={newPassword}
@@ -1015,6 +1016,7 @@ export default function ProfilePage() {
               <Input
                 id="profile-confirm-password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={confirmPassword}

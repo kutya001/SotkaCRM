@@ -806,7 +806,7 @@ export default function ConnectionsPage() {
         renderCell: (row) =>
           row.store ? (
             <span className="inline-flex items-center gap-1 min-w-0 max-w-full text-xs text-zinc-600 dark:text-zinc-300" title={row.store}>
-              <Store className="w-3 h-3 flex-shrink-0 text-zinc-400" strokeWidth={1.5} />
+              <Store className="w-3 h-3 flex-shrink-0 text-zinc-400" strokeWidth={1.75} />
               <span className="truncate">{row.store}</span>
             </span>
           ) : (
@@ -905,7 +905,7 @@ export default function ConnectionsPage() {
                     {m.names.length > 0 ? m.names.join(', ') : 'участники'}
                   </span>
                   {m.accrued ? (
-                    <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={2.5} aria-label="Начислено" />
+                    <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" strokeWidth={2} aria-label="Начислено" />
                   ) : !m.isDefault ? (
                     <Hourglass className="w-3 h-3 text-amber-500 flex-shrink-0" strokeWidth={2} aria-label="Ждет начисления" />
                   ) : null}

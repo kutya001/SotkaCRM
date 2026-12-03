@@ -700,6 +700,8 @@ export function EntityModal<T extends Record<string, any>>({
       footer={footer}
       formId={showCustomTab ? undefined : FORM_ID}
       onSubmit={handleSubmit}
+      // Просмотр закрывается кликом мимо окна; форму правки так не потерять — только крестик, «Отмена» или Escape
+      closeOnOverlay={mode === 'view'}
     >
       {showCustomTab ? (
         renderTabContent!(activeTab)

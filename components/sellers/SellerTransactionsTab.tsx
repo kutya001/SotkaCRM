@@ -112,7 +112,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
           <div className="min-w-0">
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Баланс Sotka HQ</div>
             <div className="text-sm font-bold font-mono text-zinc-900 dark:text-zinc-100 truncate">
-              {Number(tx.total_amount || 0).toLocaleString('ru-RU')} KGS
+              {Number(tx.total_amount || 0).toLocaleString('ru-RU')} сом
             </div>
           </div>
         </div>
@@ -125,7 +125,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
           <div className="min-w-0">
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Пополнения</div>
             <div className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 truncate">
-              +{Number(tx.total_topups || 0).toLocaleString('ru-RU')} KGS
+              +{Number(tx.total_topups || 0).toLocaleString('ru-RU')} сом
             </div>
           </div>
         </div>
@@ -138,7 +138,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
           <div className="min-w-0">
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Списания</div>
             <div className="text-sm font-bold font-mono text-rose-600 dark:text-rose-400 truncate">
-              -{Number(tx.total_charges || 0).toLocaleString('ru-RU')} KGS
+              -{Number(tx.total_charges || 0).toLocaleString('ru-RU')} сом
             </div>
           </div>
         </div>
@@ -147,7 +147,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
       {/* 2. Таблица транзакций */}
       {tx.items.length === 0 ? (
         <div className="py-10 text-center rounded-2xl bg-zinc-50/50 dark:bg-zinc-800/30 border border-zinc-200/60 dark:border-zinc-700/60 space-y-2">
-          <Receipt className="w-8 h-8 text-zinc-400 mx-auto" strokeWidth={1.5} />
+          <Receipt className="w-8 h-8 text-zinc-400 mx-auto" strokeWidth={1.75} />
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
             Транзакции в системе Sotka HQ не найдены
           </p>
@@ -203,7 +203,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
                         }`}
                       >
                         {isPositive ? `+${amt.toLocaleString('ru-RU')}` : amt.toLocaleString('ru-RU')}{' '}
-                        <span className="text-[10px] font-normal text-zinc-400">KGS</span>
+                        <span className="text-[10px] font-normal text-zinc-400">сом</span>
                       </td>
                       <td className="py-2 px-3 text-center whitespace-nowrap">
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">

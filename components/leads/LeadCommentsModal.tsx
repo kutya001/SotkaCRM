@@ -54,6 +54,12 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
   const [historyAvailable, setHistoryAvailable] = React.useState(true);
   const [canComment, setCanComment] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  // Ошибка загрузки ленты — показывается в окне, а не как «пусто»
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [historyFailed, setHistoryFailed] = React.useState(false);
+  const [reloadKey, setReloadKey] = React.useState(0);
+  // Для какого лида уже выставлены фильтр и черновик: «Повторить» их не сбрасывает
+  const initializedForRef = React.useRef<string | null>(null);
   const [draft, setDraft] = React.useState('');
   const [sending, setSending] = React.useState(false);
   const listEndRef = React.useRef<HTMLDivElement | null>(null);
@@ -62,13 +68,21 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
   const leadId = target?.lead_id;
 
   React.useEffect(() => {
-    if (!leadId) return;
+    if (!leadId) {
+      initializedForRef.current = null;
+      return;
+    }
     let cancelled = false;
     setLoading(true);
+    setLoadError(null);
+    setHistoryFailed(false);
     setComments([]);
     setHistory(null);
-    setFilter(target?.filter ?? 'all');
-    setDraft('');
+    if (initializedForRef.current !== leadId) {
+      initializedForRef.current = leadId;
+      setFilter(target?.filter ?? 'all');
+      setDraft('');
+    }
     // Журнал изменений грузится рядом с комментариями; его ошибка не мешает ленте комментариев
     const historyLoad = api.leads.getHistory(leadId).catch(() => null);
     api.leads
@@ -79,10 +93,12 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
         setHistoryAvailable(res.history_available);
         setCanComment(res.can_comment);
         const events = await historyLoad;
-        if (!cancelled) setHistory(events);
+        if (cancelled) return;
+        setHistory(events);
+        setHistoryFailed(events === null);
       })
       .catch((err: any) => {
-        if (!cancelled) showToast(err?.message || 'Не удалось загрузить комментарии', 'error');
+        if (!cancelled) setLoadError(err?.message || 'Не удалось загрузить комментарии');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -90,7 +106,8 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
     return () => {
       cancelled = true;
     };
-  }, [leadId, showToast]);
+    // target?.filter читается только при открытии окна
+  }, [leadId, reloadKey]);
 
   // Новые комментарии внизу: после загрузки и отправки лента прокручивается к последнему
   React.useEffect(() => {
@@ -167,7 +184,7 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
         {!sending && <Send className="w-4 h-4" strokeWidth={1.75} />}
       </Button>
     </div>
-  ) : (
+  ) : loadError || loading ? undefined : (
     <p className="w-full text-[11px] text-zinc-500">
       Комментировать лид может ответственный, создатель лида и сотрудники с правом видеть все лиды — при праве на комментарий.
     </p>
@@ -214,10 +231,21 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
           </ModalCallout>
         )}
 
+        {!loading && !loadError && historyFailed && filter !== 'comments' && (
+          <ModalCallout tone="warning">Не удалось загрузить журнал изменений, показаны только комментарии.</ModalCallout>
+        )}
+
         {loading ? (
           <div className="py-10 flex justify-center text-zinc-400">
             <Loader2 className="w-5 h-5 animate-spin" strokeWidth={1.75} />
           </div>
+        ) : loadError ? (
+          <ModalCallout tone="danger" className="flex items-center justify-between gap-3">
+            <span>{loadError}</span>
+            <Button variant="secondary" size="sm" onClick={() => setReloadKey((k) => k + 1)}>
+              Повторить
+            </Button>
+          </ModalCallout>
         ) : feed.length === 0 ? (
           <p className="py-10 text-center text-xs text-zinc-400">
             {filter === 'events'

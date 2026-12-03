@@ -856,12 +856,12 @@ export default function EmployeesPage() {
     >
       <div className="space-y-4 pb-16">
         {/* Разделы модуля: реестр сотрудников / роли и доступы */}
-        <div className="flex items-center">
-          <div data-tour="employees-sections" className="inline-flex items-center bg-zinc-200/60 dark:bg-zinc-800/60 p-1 rounded-2xl border border-zinc-200/40 dark:border-zinc-700/40 h-10">
+        <div className="flex items-center min-w-0">
+          <div data-tour="employees-sections" className="inline-flex items-center max-w-full overflow-x-auto no-scrollbar bg-zinc-200/60 dark:bg-zinc-800/60 p-1 rounded-2xl border border-zinc-200/40 dark:border-zinc-700/40 h-10">
             <button
               type="button"
               onClick={() => setPageTab('employees')}
-              className={`h-8 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              className={`h-8 px-3 rounded-xl text-xs font-semibold flex-shrink-0 whitespace-nowrap flex items-center gap-1.5 transition-all ${
                 pageTab === 'employees'
                   ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
                   : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -875,7 +875,7 @@ export default function EmployeesPage() {
               <button
                 type="button"
                 onClick={() => setPageTab('roles')}
-                className={`h-8 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`h-8 px-3 rounded-xl text-xs font-semibold flex-shrink-0 whitespace-nowrap flex items-center gap-1.5 transition-all ${
                   pageTab === 'roles'
                     ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -890,7 +890,7 @@ export default function EmployeesPage() {
               <button
                 type="button"
                 onClick={() => setPageTab('training')}
-                className={`h-8 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                className={`h-8 px-3 rounded-xl text-xs font-semibold flex-shrink-0 whitespace-nowrap flex items-center gap-1.5 transition-all ${
                   pageTab === 'training'
                     ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
                     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
@@ -1072,6 +1072,7 @@ export default function EmployeesPage() {
               <Input
                 id="employee-create-password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={newPassword}
@@ -1363,6 +1364,7 @@ export default function EmployeesPage() {
               <Input
                 id="employee-reset-password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={resetNewPassword}
@@ -1376,6 +1378,7 @@ export default function EmployeesPage() {
               <Input
                 id="employee-reset-confirm"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={6}
                 value={resetConfirmPassword}

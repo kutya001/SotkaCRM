@@ -100,9 +100,9 @@ function PeoplePicker({
             >
               <EmployeeBadge name={o.full_name} color={o.color} size="xs" />
               {locked ? (
-                <Check className="w-3 h-3" strokeWidth={2.5} />
+                <Check className="w-3 h-3" strokeWidth={2} />
               ) : selected ? (
-                <X className="w-3 h-3" strokeWidth={2.5} />
+                <X className="w-3 h-3" strokeWidth={2} />
               ) : (
                 <span className="w-3 h-3 rounded-full border border-current opacity-50" />
               )}

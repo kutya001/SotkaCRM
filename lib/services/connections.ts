@@ -421,26 +421,8 @@ export async function deleteConnection(connectionId: string): Promise<ServiceRes
   if (!conn) return fail('Подключение не найдено', 'NOT_FOUND', 404);
 
   // Выплаченные начисления не стираются: иначе баланс сотрудника уходит в минус, а журнал ЗП не сходится
-  const [{ count: paidAccruals, error: paidErr }, { count: payoutsOut, error: payoutsErr }] = await Promise.all([
-    admin
-      .from('connection_accruals')
-      .select('id', { count: 'exact', head: true })
-      .eq('connection_id', connectionId)
-      .or('is_paid.eq.true,payout_id.not.is.null'),
-    admin
-      .from('employee_payouts')
-      .select('payout_id', { count: 'exact', head: true })
-      .eq('connection_id', connectionId)
-      .eq('operation_sign', '-'),
-  ]);
-  if (paidErr || payoutsErr) return fail((paidErr || payoutsErr)!.message, 'DB_ERROR', 500);
-  if ((paidAccruals || 0) > 0 || (payoutsOut || 0) > 0) {
-    return fail(
-      'По подключению уже есть выплаты сотрудникам — удалить его нельзя. Сначала отмените выплаты в «Операциях по ЗП».',
-      'HAS_PAYOUTS',
-      409
-    );
-  }
+  const blocked = await paidPayoutsBlock([connectionId]);
+  if (blocked) return blocked;
 
   // Шаги по порядку, на первой ошибке — остановка: подключение не удаляется, если не удалились его начисления
   const steps: Array<[string, () => PromiseLike<{ error: { message: string } | null }>]> = [
@@ -467,6 +449,54 @@ export async function deleteConnection(connectionId: string): Promise<ServiceRes
 
   scheduleTelegramDispatch();
   return { success: true, deletedId: connectionId, sellerPhone: conn.seller_phone ?? null };
+}
+
+/** Отказ, если по подключениям уже есть выплаты сотрудникам (выплаченные начисления или операции «−») */
+async function paidPayoutsBlock(connectionIds: string[]): Promise<ServiceError | null> {
+  if (connectionIds.length === 0) return null;
+  const admin = createAdminClient();
+  const [{ count: paidAccruals, error: paidErr }, { count: payoutsOut, error: payoutsErr }] = await Promise.all([
+    admin
+      .from('connection_accruals')
+      .select('id', { count: 'exact', head: true })
+      .in('connection_id', connectionIds)
+      .or('is_paid.eq.true,payout_id.not.is.null'),
+    admin
+      .from('employee_payouts')
+      .select('payout_id', { count: 'exact', head: true })
+      .in('connection_id', connectionIds)
+      .eq('operation_sign', '-'),
+  ]);
+  if (paidErr || payoutsErr) return fail((paidErr || payoutsErr)!.message, 'DB_ERROR', 500);
+  if ((paidAccruals || 0) > 0 || (payoutsOut || 0) > 0) {
+    return fail(
+      connectionIds.length === 1
+        ? 'По подключению уже есть выплаты сотрудникам — удалить его нельзя. Сначала отмените выплаты в «Операциях по ЗП».'
+        : 'По подключениям продавца уже есть выплаты сотрудникам — удалить нельзя. Сначала отмените выплаты в «Операциях по ЗП».',
+      'HAS_PAYOUTS',
+      409
+    );
+  }
+  return null;
+}
+
+/**
+ * Удаление всех подключений продавца перед удалением самого продавца: та же очистка, что у deleteConnection
+ * (участники, сопровождение, начисления в обоих регистрах, привязанный лид). Если хоть по одному подключению
+ * есть выплаты — не удаляется ничего.
+ */
+export async function deleteSellerConnections(sellerPhone: string): Promise<ServiceResult<{ deleted: number }>> {
+  const admin = createAdminClient();
+  const { data: conns, error } = await admin.from('connections').select('connection_id').eq('seller_phone', sellerPhone);
+  if (error) return fail(error.message, 'DB_ERROR', 500);
+  const ids = (conns || []).map((c) => c.connection_id);
+  const blocked = await paidPayoutsBlock(ids);
+  if (blocked) return blocked;
+  for (const id of ids) {
+    const res = await deleteConnection(id);
+    if (!res.success) return res;
+  }
+  return { success: true, deleted: ids.length };
 }
 
 /** Лиды, привязанные к продавцу, возвращаются в «Назначен» (SQL-функция ведет только лид, 046) */

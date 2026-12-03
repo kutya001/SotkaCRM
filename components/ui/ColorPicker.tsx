@@ -106,7 +106,7 @@ export function ColorPicker({
               aria-label={col.label}
             >
               {isSelected && (
-                <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />
+                <Check className="w-3.5 h-3.5 text-white" strokeWidth={2} />
               )}
             </button>
           );
@@ -128,7 +128,7 @@ export function ColorPicker({
           title="Произвольный выбор цвета (спектр / пипетка)"
           aria-label="Произвольный выбор цвета (спектр / пипетка)"
         >
-          <Palette className="w-3.5 h-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" strokeWidth={2.25} />
+          <Palette className="w-3.5 h-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" strokeWidth={2} />
           {isCustomColor && (
             <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-blue-500 border border-white dark:border-zinc-900" />
           )}

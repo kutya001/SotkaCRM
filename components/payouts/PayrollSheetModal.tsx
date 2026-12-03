@@ -21,6 +21,7 @@ import { SALARY_OPERATION_TYPE_LABELS, type SalaryOperationType } from '@/lib/va
 import { formatDateOnly, formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import type { UserRole } from '@/types/database.types';
+import { ROLE_LABELS } from '@/lib/constants/roles';
 
 interface PayrollSheetModalProps {
   isOpen: boolean;
@@ -293,7 +294,7 @@ export function PayrollSheetModal({
               >
                 {employees.map((emp) => (
                   <option key={emp.user_id} value={emp.user_id}>
-                    {emp.full_name} ({emp.role})
+                    {emp.full_name} ({ROLE_LABELS[emp.role as UserRole] || emp.role})
                   </option>
                 ))}
               </select>

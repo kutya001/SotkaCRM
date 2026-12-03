@@ -12,7 +12,7 @@ import {
   logoutSotkaSession,
 } from '@/lib/services/sotka-api';
 import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
-import { assignSellerToManager } from '@/lib/services/connections';
+import { assignSellerToManager, deleteSellerConnections } from '@/lib/services/connections';
 import { applySellersOrder, findSellerByKey, isSellerInScope, sellersOwnScopeFilter } from '@/lib/services/sellers';
 import { refreshSellersHqTotals } from '@/lib/services/hq-totals';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
@@ -1023,16 +1023,14 @@ export async function deleteSellerPermanently(
     }
     const targetPhone = seller.seller_phone;
 
-    // 2. Отвязываем лиды
+    // 2. Подключения удаляются вместе с начислениями в обоих регистрах; при выплатах — отказ без изменений
+    const connRes = await deleteSellerConnections(targetPhone);
+    if (!connRes.success) return { success: false, error: connRes.error };
+
+    // 3. Отвязываем лиды
     await supabase
       .from('leads')
       .update({ seller_phone: null, linked_at: null, status: 'Назначен' } as any)
-      .eq('seller_phone', targetPhone);
-
-    // 3. Удаляем связанные подключения
-    await supabase
-      .from('connections')
-      .delete()
       .eq('seller_phone', targetPhone);
 
     // 4. Удаляем самого продавца

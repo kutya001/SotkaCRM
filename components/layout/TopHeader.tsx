@@ -115,8 +115,8 @@ export function TopHeader({
             className="w-10 h-10 rounded-xl bg-zinc-200/50 dark:bg-zinc-800/50 hover:bg-zinc-200 dark:hover:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/50 dark:border-zinc-700/50 flex items-center justify-center transition-colors island-interactive"
             title={
               layoutWidth === 'wide'
-                ? 'Компактный вид (max-w-7xl)'
-                : 'Широкий экран (Full-Width)'
+                ? 'Компактный вид'
+                : 'Во всю ширину экрана'
             }
             aria-label={
               layoutWidth === 'wide'

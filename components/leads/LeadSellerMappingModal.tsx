@@ -298,7 +298,7 @@ export function LeadSellerMappingModal({
                           isSelected ? 'bg-blue-600 border-blue-600 text-white' : 'border-zinc-300 dark:border-zinc-700'
                         }`}
                       >
-                        {isSelected && <Check className="w-3 h-3" strokeWidth={2.5} />}
+                        {isSelected && <Check className="w-3 h-3" strokeWidth={2} />}
                       </div>
                     </div>
                   </div>

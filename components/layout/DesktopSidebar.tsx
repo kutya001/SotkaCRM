@@ -65,7 +65,7 @@ export function DesktopSidebar({
               SotkaCRM
             </span>
             <span className="text-[10px] text-zinc-500 uppercase font-medium tracking-wider">
-              Management System
+              Привлечение продавцов
             </span>
           </div>
         </Link>

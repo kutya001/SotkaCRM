@@ -42,7 +42,7 @@ import {
   RefreshCw,
   Rows4,
 } from 'lucide-react';
-import { Modal } from '@/components/ui/Modal';
+import { Modal, useModalBehavior } from '@/components/ui/Modal';
 import { createPortal } from 'react-dom';
 import { useToast, type ToastType } from '@/components/ui/Toast';
 import { formatDate, formatDateTime, formatMonth } from '@/lib/utils/format';
@@ -830,6 +830,9 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
               <div className="inline-block relative">
                 <button
                   type="button"
+                  data-status-trigger
+                  aria-haspopup="listbox"
+                  aria-expanded={isDropdownOpen}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isDropdownOpen) {
@@ -920,14 +923,14 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
                 className="inline-flex items-center gap-1.5 cursor-pointer tabular-nums hover:text-zinc-900 dark:hover:text-white"
                 title="Нажмите для копирования"
               >
-                <span>{phoneStr || '—'}</span>
+                <span>{phoneStr.replace(/\D/g, '') ? formatPhoneDisplay(phoneStr) : '—'}</span>
                 <OperatorBadge phone={phoneStr} />
                 {copiedKey === `${rowKey}_${col.key}` ? (
                   <Check className="w-3 h-3 text-emerald-500" strokeWidth={2} />
                 ) : (
                   <Copy
                     className="w-3 h-3 text-zinc-400 group-hover:opacity-100 opacity-0 transition-opacity"
-                    strokeWidth={1.5}
+                    strokeWidth={1.75}
                   />
                 )}
               </span>
@@ -965,6 +968,8 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
             type="button"
             title="Действия"
             aria-label="Действия"
+            aria-haspopup="menu"
+            data-row-menu-trigger
             onClick={(e) => {
               e.stopPropagation();
               onRowContextMenu(e, row);
@@ -1478,6 +1483,8 @@ const DataJournalListItemInner = <T extends Record<string, any>>({
         className="h-10 w-9 rounded-xl flex items-center justify-center text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex-shrink-0"
         title="Действия"
         aria-label="Действия"
+        aria-haspopup="menu"
+        data-row-menu-trigger
         data-tour="row-menu"
       >
         <MoreHorizontal className="w-5 h-5" strokeWidth={1.75} />
@@ -1507,6 +1514,8 @@ function StatusSheet({
   onPick: (opt: StatusOption) => void;
   onClose: () => void;
 }) {
+  // Escape и стек окон — как у остальных окон; прокрутка страницы под шторкой заблокирована
+  useModalBehavior(true, onClose);
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end" onClick={onClose}>
@@ -1704,30 +1713,40 @@ interface ContextMenuPayload<T> {
  */
 function useContextMenuController<T>(onContextMenuOpen?: (row: T) => void) {
   const listenersRef = React.useRef<Set<(data: ContextMenuPayload<T> | null) => void>>(new Set());
+  // Строка, для которой меню сейчас открыто: повторное нажатие «⋯» той же строки закрывает меню
+  const openRowRef = React.useRef<T | null>(null);
+
+  const close = React.useCallback(() => {
+    openRowRef.current = null;
+    listenersRef.current.forEach((cb) => cb(null));
+  }, []);
 
   const open = React.useCallback(
     (e: React.MouseEvent, row: T) => {
       e.preventDefault();
       e.stopPropagation();
-      const menuW = 200;
-      const menuH = 150;
-      const x =
-        e.clientX + menuW > window.innerWidth ? window.innerWidth - menuW - 12 : e.clientX;
-      const y =
-        e.clientY + menuH > window.innerHeight ? window.innerHeight - menuH - 12 : e.clientY;
-
+      if (e.type === 'click' && openRowRef.current === row) {
+        close();
+        return;
+      }
+      // Нажатие с клавиатуры (Enter/пробел на «⋯») приходит без координат — берем угол кнопки
+      let x = e.clientX;
+      let y = e.clientY;
+      if (e.detail === 0 && x === 0 && y === 0) {
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom + 4;
+      }
+      // Точное положение внутри экрана меню уточняет само после отрисовки (по своему размеру)
       const sheet = window.innerWidth < PHONE_MAX_WIDTH;
+      openRowRef.current = row;
       listenersRef.current.forEach((cb) => cb({ x, y, row, sheet }));
       if (onContextMenuOpen) {
         onContextMenuOpen(row);
       }
     },
-    [onContextMenuOpen]
+    [onContextMenuOpen, close]
   );
-
-  const close = React.useCallback(() => {
-    listenersRef.current.forEach((cb) => cb(null));
-  }, []);
 
   const subscribe = React.useCallback((cb: (data: ContextMenuPayload<T> | null) => void) => {
     listenersRef.current.add(cb);
@@ -1741,6 +1760,8 @@ function useContextMenuController<T>(onContextMenuOpen?: (row: T) => void) {
 
 interface DataJournalContextMenuProps<T extends Record<string, any>> {
   subscribe: (cb: (data: ContextMenuPayload<T> | null) => void) => () => void;
+  /** Закрытие через контроллер: он помнит открытую строку для повторного нажатия «⋯» */
+  onClose: () => void;
   onRowClick?: (row: T) => void;
   initialColumns: ColumnDef<T>[];
   customRowActions?: (row: T) => React.ReactNode;
@@ -1749,34 +1770,66 @@ interface DataJournalContextMenuProps<T extends Record<string, any>> {
 
 function DataJournalContextMenuInner<T extends Record<string, any>>({
   subscribe,
+  onClose,
   onRowClick,
   initialColumns,
   customRowActions,
   onWhatsApp,
 }: DataJournalContextMenuProps<T>) {
   const [menu, setMenu] = React.useState<ContextMenuPayload<T> | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+  // Положение меню после замера: не выходит за края экрана при любом числе пунктов
+  const [placed, setPlaced] = React.useState<{ top: number; left: number } | null>(null);
 
   React.useEffect(() => {
     return subscribe(setMenu);
   }, [subscribe]);
 
+  React.useLayoutEffect(() => {
+    if (!menu || menu.sheet || !menuRef.current) {
+      setPlaced(null);
+      return;
+    }
+    // offset*, а не getBoundingClientRect: размер без масштаба анимации появления
+    const { offsetWidth: width, offsetHeight: height } = menuRef.current;
+    setPlaced({
+      top: Math.max(8, Math.min(menu.y, window.innerHeight - height - 12)),
+      left: Math.max(8, Math.min(menu.x, window.innerWidth - width - 12)),
+    });
+  }, [menu]);
+
   React.useEffect(() => {
     if (!menu) return;
-    const close = () => setMenu(null);
-    window.addEventListener('click', close);
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
+    const close = () => onClose();
+    // Нажатие вне меню закрывает его, даже если элемент под курсором гасит всплытие клика.
+    // Кнопку «⋯» не трогаем: она сама закрывает меню своей строки или открывает меню другой.
+    // Шторку на телефоне закрывает только ее подложка — иначе касание «проваливается» в строку под ней.
+    const handlePointerDown = (e: PointerEvent) => {
+      if (menu.sheet) return;
+      const target = e.target as Element | null;
+      if (menuRef.current?.contains(target as Node)) return;
+      if (target?.closest?.('[data-row-menu-trigger]')) return;
+      close();
+    };
+    // Прокрутка внутри самого меню (длинный список, альбомная ориентация) его не закрывает
+    const handleScroll = (e: Event) => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      close();
+    };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
     };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', close);
     window.addEventListener('keydown', handleKey);
     return () => {
-      window.removeEventListener('click', close);
-      window.removeEventListener('scroll', close, true);
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', close);
       window.removeEventListener('keydown', handleKey);
     };
-  }, [menu]);
+  }, [menu, onClose]);
 
   if (!menu || typeof document === 'undefined') return null;
 
@@ -1789,7 +1842,7 @@ function DataJournalContextMenuInner<T extends Record<string, any>>({
   const cleanDigits = rawPhone.replace(/\D/g, '');
   const titleCol = initialColumns.find((c) => c.cardTitle);
   const sheetTitle = (titleCol && columnTextValue(titleCol, menu.row)) || (cleanDigits ? formatPhoneDisplay(rawPhone) : 'Действия');
-  const close = () => setMenu(null);
+  const close = onClose;
 
   const waClass =
     'w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 flex items-center gap-2.5 transition-colors';
@@ -1860,6 +1913,7 @@ function DataJournalContextMenuInner<T extends Record<string, any>>({
       <div className="fixed inset-0 z-[1200] flex items-end" onClick={close}>
         <div className="absolute inset-0 bg-black/30 animate-in fade-in duration-150" />
         <div
+          ref={menuRef}
           role="menu"
           onClick={(e) => e.stopPropagation()}
           className="relative w-full max-h-[80vh] overflow-y-auto rounded-t-3xl bg-white dark:bg-zinc-900 border-t border-zinc-200/80 dark:border-zinc-800 shadow-2xl px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] animate-in slide-in-from-bottom-6 duration-200 [&_a]:py-3 [&_a]:text-sm [&_button]:py-3 [&_button]:text-sm"
@@ -1875,14 +1929,18 @@ function DataJournalContextMenuInner<T extends Record<string, any>>({
 
   return createPortal(
     <div
+      ref={menuRef}
+      role="menu"
       style={{
         position: 'fixed',
-        top: `${menu.y}px`,
-        left: `${menu.x}px`,
+        top: `${placed?.top ?? menu.y}px`,
+        left: `${placed?.left ?? menu.x}px`,
         zIndex: 1200,
+        // До замера меню невидимо: не мелькает в исходной точке у края экрана
+        visibility: placed ? 'visible' : 'hidden',
       }}
       onClick={(e) => e.stopPropagation()}
-      className="min-w-[190px] p-1.5 rounded-2xl backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-1 animate-in fade-in zoom-in-95 duration-100"
+      className="min-w-[190px] max-h-[calc(100vh-24px)] overflow-y-auto p-1.5 rounded-2xl backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-1 animate-in fade-in zoom-in-95 duration-100"
     >
       {items}
     </div>,
@@ -2378,12 +2436,14 @@ export function DataJournal<T extends Record<string, any>>({
   type ActiveDropdown = 'columns' | null;
   const [activeDropdown, setActiveDropdown] = React.useState<ActiveDropdown>(null);
   const toolbarRef = React.useRef<HTMLDivElement | null>(null);
+  // Окно «Колонки» с его кнопкой: клик по другим кнопкам панели тоже закрывает окно
+  const columnsMenuRef = React.useRef<HTMLDivElement | null>(null);
 
   // Click outside обработчик для всех поповеров и выпадающих меню
   React.useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
+    function handleClickOutside(event: PointerEvent) {
       const target = event.target as Node;
-      if (toolbarRef.current && !toolbarRef.current.contains(target)) {
+      if (columnsMenuRef.current && !columnsMenuRef.current.contains(target)) {
         setActiveDropdown(null);
       }
       if (filterPopoverRef.current && !filterPopoverRef.current.contains(target)) {
@@ -2402,10 +2462,10 @@ export function DataJournal<T extends Record<string, any>>({
       }
     }
 
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handleClickOutside);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handleClickOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
@@ -2743,6 +2803,27 @@ export function DataJournal<T extends Record<string, any>>({
   >(null);
   const statusDropdownRef = React.useRef<HTMLDivElement | null>(null);
 
+  // Список статусов строки закрывается кликом вне него и Escape. Клик по кнопке статуса не трогаем:
+  // она сама закрывает свой список или открывает список другой строки (без закрытия и повторного открытия)
+  React.useEffect(() => {
+    if (!activeStatusDropdownRowKey) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (statusDropdownRef.current?.contains(target as Node)) return;
+      if (target?.closest?.('[data-status-trigger]')) return;
+      setActiveStatusDropdownRowKey(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveStatusDropdownRowKey(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeStatusDropdownRowKey]);
+
   // Вкладки: компактный режим (только значки) — общая настройка для всех модулей;
   // на экранах < md подписи вкладок скрыты всегда
   const [tabsCompact, setTabsCompact] = React.useState(false);
@@ -2789,6 +2870,11 @@ export function DataJournal<T extends Record<string, any>>({
   const swipeRef = React.useRef<{ x: number; y: number; at: number } | null>(null);
   const handleSwipeStart = (e: React.TouchEvent) => {
     if (!tabs || tabs.length < 2 || viewMode !== 'cards') return;
+    // Касания в шторках и меню (порталы) всплывают сюда по дереву React — их не считаем свайпом
+    if (!e.currentTarget.contains(e.target as Node)) {
+      swipeRef.current = null;
+      return;
+    }
     // Горизонтальная прокрутка (строка вкладок, таблица) и модальные окна не переключают вкладки
     const target = e.target as HTMLElement | null;
     if (target?.closest?.('[data-no-swipe], .overflow-x-auto, [role="dialog"]')) {
@@ -3012,7 +3098,7 @@ export function DataJournal<T extends Record<string, any>>({
                 title={createTooltip || 'Добавить запись'}
                 aria-label={createTooltip || 'Добавить запись'}
               >
-                <Plus className="w-4 h-4 md:w-5 md:h-5" strokeWidth={2.25} />
+                <Plus className="w-4 h-4 md:w-5 md:h-5" strokeWidth={2} />
               </button>
             )}
             {onRefresh && (
@@ -3067,7 +3153,7 @@ export function DataJournal<T extends Record<string, any>>({
                 title={createTooltip || 'Добавить запись'}
                 aria-label={createTooltip || 'Добавить запись'}
               >
-                <Plus className="w-4 h-4 md:w-5 md:h-5" strokeWidth={2.25} />
+                <Plus className="w-4 h-4 md:w-5 md:h-5" strokeWidth={2} />
               </button>
             )}
             {onRefresh && (
@@ -3139,6 +3225,8 @@ export function DataJournal<T extends Record<string, any>>({
               <button
                 type="button"
                 onClick={() => setIsMobileGroupByOpen((prev) => !prev)}
+                aria-haspopup="dialog"
+                aria-expanded={isMobileGroupByOpen}
                 className={`h-9 w-9 p-0 rounded-xl border flex items-center justify-center relative transition-all island-interactive ${
                   groupByField
                     ? 'bg-blue-500/15 border-blue-500/40 text-blue-600 dark:text-blue-400 shadow-sm'
@@ -3158,13 +3246,14 @@ export function DataJournal<T extends Record<string, any>>({
               </button>
 
               {isMobileGroupByOpen && (
-                <div className="absolute left-0 top-11 z-50 w-52 p-2 rounded-2xl backdrop-blur-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-1 animate-in fade-in zoom-in-95 duration-150">
+                <div className="absolute right-0 top-11 z-50 w-52 p-2 rounded-2xl backdrop-blur-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-1 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-2 py-1 text-[11px] font-bold text-zinc-500 dark:text-zinc-400 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
                     <span>Группировка</span>
                     <button
                       type="button"
                       onClick={() => setIsMobileGroupByOpen(false)}
                       className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                      aria-label="Закрыть"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -3505,10 +3594,13 @@ export function DataJournal<T extends Record<string, any>>({
             </div>
 
           {/* Меню настройки видимости колонок (в списке на телефоне колонки не показываются — кнопки нет) */}
-          <div className={isPhone && viewMode === 'cards' ? 'hidden' : 'relative flex-shrink-0'}>
+          {/* На телефоне окно растягивается по ширине панели (иначе обрезается слева), с md — под кнопкой */}
+          <div ref={columnsMenuRef} className={isPhone && viewMode === 'cards' ? 'hidden' : 'md:relative flex-shrink-0'}>
             <button
               type="button"
               onClick={() => toggleDropdown('columns')}
+              aria-haspopup="dialog"
+              aria-expanded={activeDropdown === 'columns'}
               data-tour="journal-columns"
               className={`h-9 md:h-11 w-9 md:w-auto p-0 md:px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center md:gap-1.5 transition-all island-interactive flex-shrink-0 ${
                 activeDropdown === 'columns'
@@ -3524,7 +3616,7 @@ export function DataJournal<T extends Record<string, any>>({
             </button>
 
             {activeDropdown === 'columns' && (
-              <div className="absolute right-0 top-12 md:top-[52px] z-50 w-72 p-3.5 rounded-2xl backdrop-blur-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
+              <div className="absolute inset-x-0 md:inset-x-auto md:right-0 top-12 md:top-[52px] z-50 md:w-72 max-h-[70vh] overflow-y-auto p-3.5 rounded-2xl backdrop-blur-2xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
                 <div className="flex items-center justify-between border-b border-zinc-200/60 dark:border-zinc-800/60 pb-2">
                   <div>
                     <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">
@@ -3791,7 +3883,7 @@ export function DataJournal<T extends Record<string, any>>({
                                 ) : (
                                   <ArrowUpDown
                                     className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity"
-                                    strokeWidth={1.5}
+                                    strokeWidth={1.75}
                                   />
                                 )}
                               </span>
@@ -3800,9 +3892,12 @@ export function DataJournal<T extends Record<string, any>>({
 
                           {/* Кнопка воронки фильтра колонки */}
                           {col.filterable !== false && (
-                            <div className="relative flex-shrink-0">
+                            // ref на обертке с кнопкой: повторное нажатие воронки закрывает фильтр, а не открывает заново
+                            <div className="relative flex-shrink-0" ref={isFilterOpen ? filterPopoverRef : undefined}>
                               <button
                                 type="button"
+                                aria-haspopup="dialog"
+                                aria-expanded={isFilterOpen}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setActiveFilterColumnKey(
@@ -3830,7 +3925,7 @@ export function DataJournal<T extends Record<string, any>>({
 
                               {/* Контекстный поповер фильтра колонки */}
                               {isFilterOpen && (
-                                <div ref={filterPopoverRef}>
+                                <div>
                                   <ColumnFilterPopover
                                     column={col}
                                     filterState={colFilter}
@@ -4244,6 +4339,7 @@ export function DataJournal<T extends Record<string, any>>({
       {/* Контекстное меню ПКМ (Изолированный компонент, исключающий ре-рендер таблицы) */}
       <DataJournalContextMenu
         subscribe={contextMenuCtrl.subscribe}
+        onClose={contextMenuCtrl.close}
         onRowClick={onRowClick}
         initialColumns={initialColumns}
         customRowActions={customRowActions}
@@ -4253,8 +4349,9 @@ export function DataJournal<T extends Record<string, any>>({
       {/* Плавающий стеклянный островок массовых действий (Apple Island Glassmorphism) */}
       {enableSelection && selectedIds && selectedIds.length > 0 && typeof document !== 'undefined' &&
         createPortal(
-          <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-bulk flex items-center gap-3 px-5 py-3 rounded-2xl backdrop-blur-2xl bg-zinc-900/90 dark:bg-zinc-800/95 text-white border border-white/20 shadow-2xl animate-in slide-in-from-bottom-5 duration-200">
-            <div className="flex items-center gap-2">
+          // До lg — над подвалом страниц и нижней навигацией; не шире экрана (лишнее прокручивается вбок)
+          <div className="fixed bottom-[calc(var(--app-pager-bottom)+3.5rem)] lg:bottom-8 left-1/2 -translate-x-1/2 z-bulk max-w-[calc(100vw-1.5rem)] overflow-x-auto no-scrollbar flex items-center gap-3 px-4 sm:px-5 py-3 rounded-2xl backdrop-blur-2xl bg-zinc-900/90 dark:bg-zinc-800/95 text-white border border-white/20 shadow-2xl animate-in slide-in-from-bottom-5 duration-200">
+            <div className="flex items-center gap-2 flex-shrink-0">
               <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
               <span className="text-xs font-semibold whitespace-nowrap">
                 Выбрано: {selectedIds.length}

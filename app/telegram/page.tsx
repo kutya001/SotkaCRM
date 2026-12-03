@@ -419,7 +419,7 @@ export default function TelegramPage() {
     return (
       <AppLayout>
         <div className="p-8 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-center space-y-2">
-          <ShieldCheck className="w-8 h-8 mx-auto text-zinc-400" strokeWidth={1.5} />
+          <ShieldCheck className="w-8 h-8 mx-auto text-zinc-400" strokeWidth={1.75} />
           <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Модуль доступен только администратору</p>
           <p className="text-xs text-zinc-500">Подключить свои уведомления можно в разделе «Профиль».</p>
         </div>

@@ -242,7 +242,7 @@ export function LinkSellerLeadModal({
                         isSelected ? 'bg-blue-600 text-white' : 'border border-zinc-300 dark:border-zinc-600'
                       }`}
                     >
-                      {isSelected && <Check className="w-3.5 h-3.5" strokeWidth={2.5} />}
+                      {isSelected && <Check className="w-3.5 h-3.5" strokeWidth={2} />}
                     </div>
                   </div>
                 );

@@ -36,9 +36,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { id, message, type }]);
 
+    // Ошибку нужно успеть прочитать: она держится дольше, длинный текст — еще дольше
+    const ttl = type === 'error' ? Math.min(10000, Math.max(6000, message.length * 60)) : 3000;
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
+    }, ttl);
   }, []);
 
   // Ошибки загрузки чанков старой версии (next/dynamic) не проходят через showToast
@@ -60,10 +62,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-20 sm:bottom-6 left-1/2 -translate-x-1/2 z-toast flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-sm">
+      {/* До lg — над подвалом страниц и нижней навигацией, чтобы не закрывать их */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-[calc(var(--app-pager-bottom)+3.5rem)] lg:bottom-6 left-1/2 -translate-x-1/2 z-toast flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-sm"
+      >
         {toasts.map((toast) => (
           <div
             key={toast.id}
+            role={toast.type === 'error' ? 'alert' : undefined}
             className="pointer-events-auto flex items-center gap-2.5 px-4 py-2.5 rounded-2xl backdrop-blur-xl bg-zinc-900/90 dark:bg-zinc-100/90 text-white dark:text-zinc-900 border border-white/10 dark:border-zinc-200/30 shadow-2xl text-xs font-medium animate-in fade-in slide-in-from-bottom-3 duration-200"
           >
             {toast.type === 'success' && (
@@ -77,6 +85,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             )}
             <span className="flex-1">{toast.message}</span>
             <button
+              type="button"
               onClick={() => removeToast(toast.id)}
               className="p-1 text-zinc-400 hover:text-zinc-200 dark:hover:text-zinc-700 transition-colors"
               aria-label="Закрыть уведомление"

@@ -139,7 +139,7 @@ export default function DashboardPage() {
                 href="/leads?action=create"
                 className="h-10 px-4 rounded-2xl bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-95"
               >
-                <Plus className="w-4 h-4" strokeWidth={2.5} />
+                <Plus className="w-4 h-4" strokeWidth={2} />
                 <span>Создать лид</span>
               </Link>
             )}

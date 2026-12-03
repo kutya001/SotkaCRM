@@ -830,6 +830,9 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
               <div className="inline-block relative">
                 <button
                   type="button"
+                  data-status-trigger
+                  aria-haspopup="listbox"
+                  aria-expanded={isDropdownOpen}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (isDropdownOpen) {
@@ -920,7 +923,7 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
                 className="inline-flex items-center gap-1.5 cursor-pointer tabular-nums hover:text-zinc-900 dark:hover:text-white"
                 title="Нажмите для копирования"
               >
-                <span>{phoneStr || '—'}</span>
+                <span>{phoneStr.replace(/\D/g, '') ? formatPhoneDisplay(phoneStr) : '—'}</span>
                 <OperatorBadge phone={phoneStr} />
                 {copiedKey === `${rowKey}_${col.key}` ? (
                   <Check className="w-3 h-3 text-emerald-500" strokeWidth={2} />
@@ -2742,6 +2745,27 @@ export function DataJournal<T extends Record<string, any>>({
     string | null
   >(null);
   const statusDropdownRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Список статусов строки закрывается кликом вне него и Escape. Клик по кнопке статуса не трогаем:
+  // она сама закрывает свой список или открывает список другой строки (без закрытия и повторного открытия)
+  React.useEffect(() => {
+    if (!activeStatusDropdownRowKey) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (statusDropdownRef.current?.contains(target as Node)) return;
+      if (target?.closest?.('[data-status-trigger]')) return;
+      setActiveStatusDropdownRowKey(null);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveStatusDropdownRowKey(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeStatusDropdownRowKey]);
 
   // Вкладки: компактный режим (только значки) — общая настройка для всех модулей;
   // на экранах < md подписи вкладок скрыты всегда

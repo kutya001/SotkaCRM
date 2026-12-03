@@ -122,7 +122,7 @@ export function PhoneInput({
         />
       </div>
       {showHint && (
-        <p className={cn('text-[10px] leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5', touched && !valid ? 'text-rose-500' : 'text-zinc-400')}>
+        <p className={cn('text-[11px] leading-snug flex flex-wrap items-center gap-x-1.5 gap-y-0.5', touched && !valid ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400')}>
           <span>
             {touched && !valid
               ? `${country.name}: номер должен содержать ${expected} цифр (введено ${national.length})`

@@ -29,6 +29,7 @@ import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/action
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { LeadStatusMatrix } from '@/components/dashboard/LeadStatusMatrix';
 import { PIPELINE_STATUS_OPTIONS } from '@/components/ui/DataJournal';
+import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import type { UserRole } from '@/types/database.types';
 
@@ -37,7 +38,9 @@ export default function DashboardPage() {
   const { showToast } = useToast();
   const user = useUser();
 
-  const [isLoading, setIsLoading] = React.useState(true);
+  // Первая загрузка счетчиков и ленты: пока данных нет — заглушки вместо нулей, при ошибке — прочерк
+  const [kpiStatus, setKpiStatus] = React.useState<LoadStatus>('loading');
+  const [activityStatus, setActivityStatus] = React.useState<LoadStatus>('loading');
   const [profile, setProfile] = React.useState<UserProfileData | null>(null);
   const [userRole, setUserRole] = React.useState<UserRole>(user.role);
   const [userName, setUserName] = React.useState(user.userName);
@@ -52,13 +55,14 @@ export default function DashboardPage() {
     totalConnections: 0,
     monthPayouts: 0,
   });
-  // Область данных по модулям: «all» — все записи, «own» — только свои (по правам роли)
-  const [scope, setScope] = React.useState<{ leads: 'all' | 'own'; sellers: 'all' | 'own'; connections: 'all' | 'own'; payouts: 'all' | 'own' }>({
-    leads: 'own',
-    sellers: 'own',
-    connections: 'own',
-    payouts: 'own',
-  });
+  // Область данных по модулям: «all» — все записи, «own» — только свои (по правам роли).
+  // До ответа сервера — по правам из сессии, чтобы подписи карточек не менялись после загрузки
+  const [scope, setScope] = React.useState<{ leads: 'all' | 'own'; sellers: 'all' | 'own'; connections: 'all' | 'own'; payouts: 'all' | 'own' }>(() => ({
+    leads: user.canViewAll('leads') ? 'all' : 'own',
+    sellers: user.canViewAll('sellers') ? 'all' : 'own',
+    connections: user.canViewAll('connections') ? 'all' : 'own',
+    payouts: user.canViewAll('payouts') ? 'all' : 'own',
+  }));
 
   const [recentLeads, setRecentLeads] = React.useState<
     { lead_id: string; client_name: string; phone: string; country_code?: string | null; status: string; created_at: string }[]
@@ -66,38 +70,55 @@ export default function DashboardPage() {
 
   React.useEffect(() => {
     async function loadDashboardData() {
-      setIsLoading(true);
+      // Блоки независимы: ошибка одного не обнуляет остальные
+      const [profileRes, kpiRes, activityRes] = await Promise.allSettled([
+        getUserProfileAndKpi(),
+        api.dashboard.getKpi(),
+        api.dashboard.getActivity(),
+      ]);
+
+      if (profileRes.status === 'fulfilled' && profileRes.value.profile) {
+        setProfile(profileRes.value.profile);
+        setUserRole(profileRes.value.role);
+        setUserName(profileRes.value.profile.short_name || profileRes.value.profile.full_name);
+        setUserLogin(profileRes.value.profile.login);
+      }
+
+      let loadError: unknown = null;
+
       try {
-        const [profileRes, kpiRes, activityRes] = await Promise.all([
-          getUserProfileAndKpi(),
-          api.dashboard.getKpi(),
-          api.dashboard.getActivity(),
-        ]);
-
-        if (profileRes.profile) {
-          setProfile(profileRes.profile);
-          setUserRole(profileRes.role);
-          setUserName(profileRes.profile.short_name || profileRes.profile.full_name);
-          setUserLogin(profileRes.profile.login);
-        }
-
+        if (kpiRes.status === 'rejected') throw kpiRes.reason;
+        const kpi = kpiRes.value;
         setCounts({
-          totalLeads: kpiRes.total_leads,
-          openLeads: kpiRes.open_leads,
-          signedLeads: kpiRes.signed_leads,
-          totalSellers: kpiRes.active_sellers,
-          totalConnections: kpiRes.total_connections,
-          monthPayouts: Math.round(kpiRes.month_payouts),
+          totalLeads: kpi.total_leads,
+          openLeads: kpi.open_leads,
+          signedLeads: kpi.signed_leads,
+          totalSellers: kpi.active_sellers,
+          totalConnections: kpi.total_connections,
+          monthPayouts: Math.round(kpi.month_payouts),
         });
-        if (kpiRes.scope) setScope(kpiRes.scope);
-
-        if (activityRes.recent_leads) {
-          setRecentLeads(activityRes.recent_leads);
-        }
+        if (kpi.scope) setScope(kpi.scope);
+        setKpiStatus('ready');
       } catch (err) {
-        console.error('Error loading dashboard:', err);
-      } finally {
-        setIsLoading(false);
+        loadError = err;
+        setKpiStatus('error');
+      }
+
+      try {
+        if (activityRes.status === 'rejected') throw activityRes.reason;
+        if (activityRes.value?.recent_leads) {
+          setRecentLeads(activityRes.value.recent_leads);
+        }
+        setActivityStatus('ready');
+      } catch (err) {
+        loadError = loadError || err;
+        setActivityStatus('error');
+      }
+
+      if (loadError) {
+        console.error('Error loading dashboard:', loadError);
+        const message = (loadError as { message?: string })?.message;
+        showToast(`Не удалось загрузить показатели главной${message ? `: ${message}` : ''}`, 'error');
       }
     }
 
@@ -154,22 +175,22 @@ export default function DashboardPage() {
         </div>
 
         {/* 2. Живые оперативные счетчики */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5" aria-busy={kpiStatus === 'loading'}>
           <Link
             href="/leads"
             className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1 hover:border-zinc-300 dark:hover:border-zinc-700 transition-all cursor-pointer block"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[11px] leading-tight text-zinc-400 font-medium line-clamp-2">{scope.leads === 'all' ? 'Всего лидов в воронке' : 'Мои лиды в воронке'}</span>
+              <span className="text-[11px] leading-tight text-zinc-500 dark:text-zinc-400 font-medium line-clamp-2">{scope.leads === 'all' ? 'Всего лидов в воронке' : 'Мои лиды в воронке'}</span>
               <div className="w-7 h-7 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
                 <UserCheck className="w-4 h-4" strokeWidth={1.75} />
               </div>
             </div>
             <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-zinc-900 dark:text-zinc-100">
-              {counts.totalLeads}
+              <StatValue status={kpiStatus}>{counts.totalLeads}</StatValue>
             </p>
             <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold block">
-              {counts.openLeads} открытых заявок
+              <StatValue status={kpiStatus} skeletonClassName="w-5">{counts.openLeads}</StatValue> открытых заявок
             </span>
           </Link>
 
@@ -186,7 +207,7 @@ export default function DashboardPage() {
               </div>
             </div>
             <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-purple-700 dark:text-purple-300">
-              {counts.totalSellers}
+              <StatValue status={kpiStatus}>{counts.totalSellers}</StatValue>
             </p>
             <span className="text-[11px] text-purple-600 dark:text-purple-400 block">
               {scope.sellers === 'all' ? 'Синхронизировано из API' : 'Закреплены за вами'}
@@ -206,10 +227,10 @@ export default function DashboardPage() {
               </div>
             </div>
             <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-emerald-700 dark:text-emerald-300">
-              {counts.totalConnections}
+              <StatValue status={kpiStatus}>{counts.totalConnections}</StatValue>
             </p>
             <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block">
-              {counts.signedLeads} {scope.leads === 'all' ? 'подписанных лидов' : 'моих подписанных лидов'}
+              <StatValue status={kpiStatus} skeletonClassName="w-5">{counts.signedLeads}</StatValue> {scope.leads === 'all' ? 'подписанных лидов' : 'моих подписанных лидов'}
             </span>
           </Link>
 
@@ -226,7 +247,9 @@ export default function DashboardPage() {
               </div>
             </div>
             <p className="text-xl sm:text-2xl font-bold tabular-nums leading-tight text-amber-700 dark:text-amber-300">
-              {counts.monthPayouts.toLocaleString('ru-RU')} сом
+              <StatValue status={kpiStatus} skeletonClassName="w-24">
+                {counts.monthPayouts.toLocaleString('ru-RU')} сом
+              </StatValue>
             </p>
             <span className="text-[11px] text-amber-600 dark:text-amber-400 block">
               {scope.payouts === 'all' ? 'По всем сотрудникам' : 'Бонусы и начисления по вашим операциям'}
@@ -257,12 +280,12 @@ export default function DashboardPage() {
                   <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 transition-colors">
                     Воронка лидов
                   </h3>
-                  <p className="hidden sm:block text-[11px] text-zinc-400">
+                  <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
                     Реестр заявок, воронка статусов и скрипты продаж
                   </p>
                 </div>
               </div>
-              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
             </Link>
 
             {user.can('sellers.menu') && (
@@ -278,12 +301,12 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-purple-600 transition-colors">
                       База продавцов
                     </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
                       Клиенты платформы Sotka и их лицевые балансы
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
@@ -300,12 +323,12 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-emerald-600 transition-colors">
                       Подключения клиентов
                     </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
                       Привязка к консультантам и сопровождение
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
@@ -322,12 +345,12 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-amber-600 transition-colors">
                       Журнал выплат
                     </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
                       Учет заработной платы, авансов и премий
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
@@ -344,12 +367,12 @@ export default function DashboardPage() {
                     <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-600 transition-colors">
                       Справочники системы
                     </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-400">
+                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
                       Тарифы платформы и индивидуальные процентные ставки
                     </p>
                   </div>
                 </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
               </Link>
             )}
 
@@ -365,12 +388,12 @@ export default function DashboardPage() {
                   <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-purple-600 transition-colors">
                     Профиль и KPI
                   </h3>
-                  <p className="hidden sm:block text-[11px] text-zinc-400">
+                  <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
                     Персональные показатели, переключатель темы и сессия
                   </p>
                 </div>
               </div>
-              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
+              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
             </Link>
           </div>
         </div>
@@ -380,10 +403,10 @@ export default function DashboardPage() {
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+                <Clock className="w-4 h-4 text-zinc-500 dark:text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
                 <span>Последние лиды</span>
               </h2>
-              <p className="hidden sm:block text-xs text-zinc-400 mt-0.5">
+              <p className="hidden sm:block text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Оперативный входящий поток заявок
               </p>
             </div>
@@ -396,31 +419,47 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          <div className="space-y-2">
-            {recentLeads.length === 0 ? (
-              <p className="text-xs text-zinc-400 text-center py-4">Лиды отсутствуют в базе</p>
+          <div className="space-y-2" aria-busy={activityStatus === 'loading'}>
+            {activityStatus === 'loading' ? (
+              Array.from({ length: 3 }, (_, i) => (
+                <div
+                  key={i}
+                  className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800/60 flex items-center gap-2.5 sm:gap-3"
+                >
+                  <Skeleton className="w-8 h-8 rounded-xl flex-shrink-0" />
+                  <span className="min-w-0 flex-1 space-y-1.5">
+                    <Skeleton className="block h-3 w-32 max-w-full" />
+                    <Skeleton className="block h-2.5 w-24 max-w-full" />
+                  </span>
+                </div>
+              ))
+            ) : activityStatus === 'error' ? (
+              <p className="text-xs text-rose-600 dark:text-rose-400 text-center py-4">Не удалось загрузить последние лиды</p>
+            ) : recentLeads.length === 0 ? (
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center py-4">Лиды отсутствуют в базе</p>
             ) : (
               recentLeads.map((l) => (
-                <div
+                <button
+                  type="button"
                   key={l.lead_id}
                   onClick={() => router.push('/leads')}
-                  className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between gap-2 sm:gap-3 text-xs cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors"
+                  className="w-full text-left p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-100 dark:border-zinc-800/60 flex items-center justify-between gap-2 sm:gap-3 text-xs cursor-pointer hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
                 >
-                  <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold flex-shrink-0">
+                  <span className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold flex-shrink-0">
                       {l.client_name.charAt(0)}
-                    </div>
-                    <div className="min-w-0">
+                    </span>
+                    <span className="block min-w-0">
                       <span className="font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
                         {l.client_name}
                       </span>
-                      <span className="text-[11px] text-zinc-400 tabular-nums">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums">
                         {formatPhoneDisplay(l.phone, l.country_code)}
                       </span>
-                    </div>
-                  </div>
+                    </span>
+                  </span>
 
-                  <div className="flex items-center gap-3 flex-shrink-0">
+                  <span className="flex items-center gap-3 flex-shrink-0">
                     <span
                       className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${
                         PIPELINE_STATUS_OPTIONS.find((o) => o.value === l.status)?.colorClass ||
@@ -429,11 +468,11 @@ export default function DashboardPage() {
                     >
                       {l.status}
                     </span>
-                    <span className="text-[11px] text-zinc-400 tabular-nums hidden sm:inline">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 tabular-nums hidden sm:inline">
                       <FormattedDate date={l.created_at} type="dateTime" />
                     </span>
-                  </div>
-                </div>
+                  </span>
+                </button>
               ))
             )}
           </div>

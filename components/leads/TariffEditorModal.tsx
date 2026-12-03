@@ -176,7 +176,7 @@ export function TariffEditorModal({ tariff, onClose, onSaved }: TariffEditorModa
           <FormField label="Что входит" htmlFor="tariff-features" hint="По одному пункту в строке — описание тарифа для справки">
             <Textarea id="tariff-features" rows={5} value={form.features} onChange={(e) => set('features', e.target.value)} />
           </FormField>
-          <p className="text-[11px] text-zinc-400 leading-relaxed">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             Стандартные шаблоны о тарифах («Цены и тарифы», «Тариф «…»», «Чем отличаются тарифы», «Сколько точек и сотрудников») и шпаргалка обновятся сами. Шаблоны, которые вы меняли вручную, остаются как есть. Цены в справочнике «Тарифы» для подключений меняются отдельно.
           </p>
         </div>

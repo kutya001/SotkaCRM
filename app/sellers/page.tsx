@@ -35,7 +35,6 @@ import {
   ShieldAlert,
   Wallet,
   CheckCircle2,
-  Building2,
   RefreshCw,
   Loader2,
   RotateCcw,
@@ -173,7 +172,7 @@ function ConnectionConfirmationBadge({
     return (
       <span
         className={`inline-flex items-center gap-1 rounded-md font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 ${
-          size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+          size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-[11px]'
         }`}
         title="Подключение подтверждено администратором"
       >
@@ -186,7 +185,7 @@ function ConnectionConfirmationBadge({
     return (
       <span
         className={`inline-flex items-center gap-1 rounded-md font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 ${
-          size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+          size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-[11px]'
         }`}
         title="Подключение ожидает подтверждения администратора"
       >
@@ -199,7 +198,7 @@ function ConnectionConfirmationBadge({
     return (
       <span
         className={`inline-flex items-center gap-1 rounded-md font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 ${
-          size === 'xs' ? 'px-1.5 py-0.5 text-[10px]' : 'px-2 py-0.5 text-[11px]'
+          size === 'xs' ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-[11px]'
         }`}
         title={reason ? `Причина: ${reason}` : 'Подключение отклонено администратором'}
       >
@@ -389,7 +388,7 @@ export default function SellersPage() {
 
   // Клиентская фильтрация: вкладка (все / мои / без консультанта), консультант и активность
   // По умолчанию в реестре только продавцы, прошедшие модерацию; остальные («другие организации»:
-  // на модерации, отклонённые, заблокированные) показываются отдельной кнопкой
+  // на модерации, отклонённые, заблокированные) выбираются полем «Организации» в окне «Фильтры и сортировка»
   const [showOthers, setShowOthers] = React.useState(false);
   const baseSellers = React.useMemo(
     () => sellers.filter((s) => (showOthers ? s.moderation !== 'approved' : s.moderation === 'approved')),
@@ -764,7 +763,7 @@ export default function SellersPage() {
           ? [seller.manager_user]
           : [];
       if (people.length === 0) {
-        return <span className="text-[11px] text-zinc-400 italic">— Не назначен —</span>;
+        return <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">— Не назначен —</span>;
       }
       if (inCell) {
         return (
@@ -772,7 +771,7 @@ export default function SellersPage() {
             {people.map((p) => (
               <EmployeeBadge key={p.user_id} name={p.full_name} color={p.color} size={people.length > 1 ? 'xs' : size} />
             ))}
-            {people.length > 1 && <span className="text-[10px] font-mono text-zinc-400 flex-shrink-0">1/{people.length}</span>}
+            {people.length > 1 && <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex-shrink-0">1/{people.length}</span>}
           </div>
         );
       }
@@ -782,7 +781,7 @@ export default function SellersPage() {
             {people.map((p) => (
               <EmployeeBadge key={p.user_id} name={p.full_name} color={p.color} size={people.length > 1 ? 'xs' : size} />
             ))}
-            {people.length > 1 && <span className="text-[10px] font-mono text-zinc-400">1/{people.length}</span>}
+            {people.length > 1 && <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400">1/{people.length}</span>}
           </div>
           <ConnectionConfirmationBadge
             status={seller.connection?.confirmation_status}
@@ -824,7 +823,7 @@ export default function SellersPage() {
               {row.seller_name || 'Не указано'}
             </span>
             {row.is_deleted_from_source && (
-              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex-shrink-0">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex-shrink-0">
                 Удален в HQ
               </span>
             )}
@@ -871,7 +870,7 @@ export default function SellersPage() {
               {row.hq_tariff}
             </span>
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -935,7 +934,7 @@ export default function SellersPage() {
         filterable: true,
         renderCell: (row: SellerRow) => {
           if (!row.hq_tx_synced_at) {
-            return <span className="text-[11px] text-zinc-400 italic">нет данных</span>;
+            return <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">нет данных</span>;
           }
           return (
             <span
@@ -958,7 +957,7 @@ export default function SellersPage() {
         filterable: true,
         renderCell: (row: SellerRow) => {
           if (!row.hq_tx_synced_at) {
-            return <span className="text-[11px] text-zinc-400 italic">нет данных</span>;
+            return <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">нет данных</span>;
           }
           return (
             <span
@@ -1110,7 +1109,7 @@ export default function SellersPage() {
               showConfirmed
             />
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -1146,7 +1145,7 @@ export default function SellersPage() {
             );
           }
 
-          return <span className="text-[11px] text-zinc-400">—</span>;
+          return <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>;
         },
       },
       {
@@ -1165,7 +1164,7 @@ export default function SellersPage() {
               {row.linked_lead_status}
             </span>
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
     ],
@@ -1195,7 +1194,7 @@ export default function SellersPage() {
       renderCustomView: (_val: any, data: SellerItem) => {
         if (!data.linked_lead) {
           return (
-            <span className="text-xs text-zinc-400">Прямое подключение (без лида)</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">Прямое подключение (без лида)</span>
           );
         }
         return (
@@ -1204,7 +1203,7 @@ export default function SellersPage() {
               <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                 {data.linked_lead.client_name}
               </p>
-              <p className="text-[11px] text-zinc-400 font-mono">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
                 ID: {data.linked_lead.lead_id.slice(0, 8)}...
               </p>
             </div>
@@ -1380,6 +1379,27 @@ export default function SellersPage() {
   const filterFields = (
     <div className="space-y-3.5">
       <div>
+        <label
+          htmlFor="sellers-filter-moderation"
+          className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5"
+        >
+          Организации
+        </label>
+        <select
+          id="sellers-filter-moderation"
+          value={showOthers ? 'others' : 'approved'}
+          onChange={(e) => setShowOthers(e.target.value === 'others')}
+          className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
+        >
+          <option value="approved">Прошедшие модерацию ({sellers.length - othersCount})</option>
+          <option value="others">Другие: не прошли модерацию ({othersCount})</option>
+        </select>
+        <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+          Другие — на модерации, отклоненные и заблокированные
+        </p>
+      </div>
+
+      <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
           Подписка в Sotka HQ
         </label>
@@ -1441,9 +1461,19 @@ export default function SellersPage() {
     </div>
   );
 
-  // Подписка, активность и консультант — чипами в строке «Активные фильтры» реестра (снять — крестиком)
+  // Организации (не по умолчанию), подписка, активность и консультант — чипами в строке «Активные фильтры»
+  // реестра (снять — крестиком; чип «Организации» возвращает к прошедшим модерацию)
   const externalFilters: JournalExternalFilter[] = React.useMemo(() => {
     const chips: JournalExternalFilter[] = [];
+    if (showOthers) {
+      chips.push({
+        key: 'moderation',
+        label: 'Организации',
+        value: 'Не прошли модерацию',
+        dotClassName: 'bg-amber-500',
+        onRemove: () => setShowOthers(false),
+      });
+    }
     if (filterSubscription !== 'all') {
       const option = SUBSCRIPTION_OPTIONS.find((o) => o.value === filterSubscription);
       chips.push({
@@ -1480,53 +1510,30 @@ export default function SellersPage() {
       });
     }
     return chips;
-  }, [filterSubscription, filterActive, filterManager, managers, currentUserId, nameOf]);
+  }, [showOthers, filterSubscription, filterActive, filterManager, managers, currentUserId, nameOf]);
 
-  // Контекстные действия тулбара реестра продавцов (ЯРУС 3); «Обновить» — стандартная кнопка DataJournal
-  const sellerActions = (
+  // Контекстные действия тулбара реестра продавцов (ЯРУС 3); «Обновить» — стандартная кнопка DataJournal.
+  // Выбор «прошедшие модерацию / другие организации» — поле «Организации» в окне «Фильтры и сортировка»
+  const sellerActions = canSync ? (
     <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-      {canSync && (
-        <button
-          type="button"
-          onClick={handleSyncApi}
-          disabled={isSyncing}
-          data-tour="sellers-sync"
-          className={`h-9 md:h-11 w-9 md:w-auto p-0 md:px-3.5 rounded-xl text-xs font-semibold flex items-center justify-center md:gap-2 transition-all active:scale-95 shadow-sm border island-interactive flex-shrink-0 ${
-            isSyncing
-              ? 'bg-blue-500/10 text-blue-600 border-blue-500/30 cursor-wait'
-              : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 border-transparent'
-          }`}
-          title={lastSyncedAt ? `Синхронизация API Sotka HQ. Последняя: ${formatDateTime(lastSyncedAt)}` : 'Запустить синхронизацию с платформой Sotka HQ'}
-          aria-label="Синхронизация API"
-        >
-          <RefreshCw className={`w-4 h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
-          <span className="hidden md:inline">{isSyncing ? 'Синхронизация...' : 'Синхронизация API'}</span>
-        </button>
-      )}
       <button
         type="button"
-        onClick={() => setShowOthers((v) => !v)}
-        aria-pressed={showOthers}
-        className={`h-9 md:h-11 px-2.5 md:px-3.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 md:gap-2 transition-all active:scale-95 shadow-sm border island-interactive flex-shrink-0 ${
-          showOthers
-            ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
-            : 'bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 border-zinc-200/50 dark:border-zinc-700/50'
+        onClick={handleSyncApi}
+        disabled={isSyncing}
+        data-tour="sellers-sync"
+        className={`h-9 md:h-11 w-9 md:w-auto p-0 md:px-3.5 rounded-xl text-xs font-semibold flex items-center justify-center md:gap-2 transition-all active:scale-95 shadow-sm border island-interactive flex-shrink-0 ${
+          isSyncing
+            ? 'bg-blue-500/10 text-blue-600 border-blue-500/30 cursor-wait'
+            : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 border-transparent'
         }`}
-        title={showOthers ? 'Вернуться к продавцам, прошедшим модерацию' : 'Показать другие организации (не прошли модерацию, отклонены, заблокированы)'}
-        aria-label={showOthers ? 'Прошедшие модерацию' : 'Другие организации'}
+        title={lastSyncedAt ? `Синхронизация API Sotka HQ. Последняя: ${formatDateTime(lastSyncedAt)}` : 'Запустить синхронизацию с платформой Sotka HQ'}
+        aria-label="Синхронизация API"
       >
-        <Building2 className={`w-4 h-4 flex-shrink-0 ${showOthers ? 'text-amber-500' : 'text-zinc-500'}`} strokeWidth={1.75} />
-        <span className="hidden md:inline">{showOthers ? 'Прошедшие модерацию' : 'Другие организации'}</span>
-        <span
-          className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold flex items-center justify-center ${
-            showOthers ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-zinc-200/80 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300'
-          }`}
-        >
-          {showOthers ? sellers.length - othersCount : othersCount}
-        </span>
+        <RefreshCw className={`w-4 h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+        <span className="hidden md:inline">{isSyncing ? 'Синхронизация...' : 'Синхронизация API'}</span>
       </button>
     </div>
-  );
+  ) : null;
 
   // Действия строки: только в контекстном меню DataJournal (ПКМ / «⋯» / карточка)
   const renderCustomRowActions = React.useCallback(
@@ -1599,7 +1606,7 @@ export default function SellersPage() {
           <Store className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.75} />
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Всего продавцов</div>
+          <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Всего продавцов</div>
           <div className="text-base sm:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100">{stats.total}</div>
         </div>
       </div>
@@ -1630,10 +1637,10 @@ export default function SellersPage() {
               <Icon className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.75} />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{label}</div>
+              <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{label}</div>
               <div className={`text-base sm:text-lg font-bold font-mono ${tone}`}>{subscriptionCounts[state]}</div>
               {state === 'inactive' && subscriptionCounts.unknown > 0 && (
-                <div className="text-[10px] text-zinc-400 truncate">не проверено: {subscriptionCounts.unknown}</div>
+                <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">не проверено: {subscriptionCounts.unknown}</div>
               )}
             </div>
           </button>
@@ -1646,7 +1653,7 @@ export default function SellersPage() {
           <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.75} />
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Активные</div>
+          <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Активные</div>
           <div className="text-base sm:text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">{stats.active}</div>
         </div>
       </div>
@@ -1657,7 +1664,7 @@ export default function SellersPage() {
           <UserMinus className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.75} />
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Без консультанта</div>
+          <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Без консультанта</div>
           <div className="text-base sm:text-lg font-bold font-mono text-amber-600 dark:text-amber-400">
             {Math.max(0, stats.total - stats.assigned)}
           </div>
@@ -1670,10 +1677,10 @@ export default function SellersPage() {
           <UserCheck className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.75} />
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">С консультантом</div>
+          <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">С консультантом</div>
           <div className="text-base sm:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100">
             {stats.assigned}
-            <span className="text-[11px] text-zinc-400 font-normal"> / {stats.total}</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-normal"> / {stats.total}</span>
           </div>
         </div>
       </div>
@@ -1684,7 +1691,7 @@ export default function SellersPage() {
           <Wallet className="w-4 h-4 sm:w-5 sm:h-5" strokeWidth={1.75} />
         </div>
         <div className="min-w-0">
-          <div className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Общий баланс</div>
+          <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Общий баланс</div>
           <div className="text-sm sm:text-base lg:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100 truncate">
             {stats.totalBalance.toLocaleString('ru-RU')} сом
           </div>
@@ -1706,7 +1713,7 @@ export default function SellersPage() {
         {/* УНИВЕРСАЛЬНЫЙ РЕЕСТР DATAJOURNAL (ЯРУС 3) */}
         {isLoading ? (
           <div className="p-12 text-center rounded-3xl island-glass border border-white/20 dark:border-zinc-800/40 space-y-3">
-            <Loader2 className="w-6 h-6 animate-spin mx-auto text-zinc-400" strokeWidth={1.75} />
+            <Loader2 className="w-6 h-6 animate-spin mx-auto text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
             <p className="text-xs text-zinc-500">Загрузка базы продавцов...</p>
           </div>
         ) : (
@@ -1725,7 +1732,10 @@ export default function SellersPage() {
             onTabChange={handleTabChange}
             externalFilters={externalFilters}
             externalFiltersPanel={filterFields}
-            onResetAllFilters={() => setCuratorTab(canViewAllSellers ? 'all' : 'my')}
+            onResetAllFilters={() => {
+              setCuratorTab(canViewAllSellers ? 'all' : 'my');
+              setShowOthers(false);
+            }}
             enableSelection={canBulk}
             selectedIds={selectedSellerIds}
             onSelectionChange={setSelectedSellerIds}

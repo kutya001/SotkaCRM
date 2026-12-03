@@ -61,7 +61,7 @@ export function LeadNextStep({ status, meeting_at, next_contact_at, trial_until,
       : status === 'Пробный период'
       ? trial_until
       : null;
-  if (!meta || !iso) return <span className="text-zinc-400">—</span>;
+  if (!meta || !iso) return <span className="text-zinc-500 dark:text-zinc-400">—</span>;
   const state = nextStepState(iso);
   const Icon = meta.icon;
   const note = STATE_LABEL[state];

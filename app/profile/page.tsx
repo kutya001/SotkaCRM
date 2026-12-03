@@ -30,6 +30,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input, Select } from '@/components/ui/Field';
 import { TelegramCard } from '@/components/profile/TelegramCard';
+import { Skeleton, type LoadStatus } from '@/components/ui/Skeleton';
 import { DEFAULT_EMPLOYEE_COLOR, getEmployeeColorConfig } from '@/lib/constants/colors';
 import {
   EmployeeProfileFields,
@@ -86,7 +87,9 @@ export default function ProfilePage() {
   const { showToast } = useToast();
   const user = useUser();
 
-  const [isLoading, setIsLoading] = React.useState(true);
+  // Загрузка профиля: 'loading' — первая загрузка или открыт другой сотрудник (заглушки вместо данных),
+  // повторная загрузка после сохранения статус не меняет — данные на экране не мигают
+  const [profileStatus, setProfileStatus] = React.useState<LoadStatus>('loading');
   const [profile, setProfile] = React.useState<UserProfileData | null>(null);
   const [currentUserRole, setCurrentUserRole] = React.useState<UserRole>('consultant');
   const [activeViewingUserId, setActiveViewingUserId] = React.useState<string | undefined>(undefined);
@@ -151,7 +154,8 @@ export default function ProfilePage() {
 
   const fetchProfile = React.useCallback(
     async (targetId?: string) => {
-      setIsLoading(true);
+      // Ошибка повторной загрузки оставляет на экране загруженные данные (сообщение — в уведомлении)
+      const markFailed = () => setProfileStatus((s) => (s === 'ready' ? s : 'error'));
       try {
         const res = await getUserProfileAndKpi(targetId);
         if (res.profile) {
@@ -164,6 +168,7 @@ export default function ProfilePage() {
           setSmmStats(res.smmStats || null);
           setConsultantStats(res.consultantStats || null);
           setAdminStats(res.adminStats || null);
+          setProfileStatus('ready');
 
           // Если администратор, подгружаем список пользователей
           if (user.can('profile.others')) {
@@ -173,18 +178,20 @@ export default function ProfilePage() {
             }
           }
         } else {
+          markFailed();
           showToast(res.error || 'Не удалось загрузить профиль', 'error');
         }
       } catch {
+        markFailed();
         showToast('Ошибка при загрузке данных профиля', 'error');
-      } finally {
-        setIsLoading(false);
       }
     },
     [showToast]
   );
 
   React.useEffect(() => {
+    // Другой сотрудник — новые данные: пока не загрузились, не показываем данные прежнего
+    setProfileStatus('loading');
     fetchProfile(activeViewingUserId);
 
     try {
@@ -227,7 +234,7 @@ export default function ProfilePage() {
   };
 
   const openEditModal = () => {
-    if (!profile) return;
+    if (!profile || profileStatus !== 'ready') return;
     setEditFullName(profile.full_name);
     setEditShortName(profile.short_name || '');
     editPhoneParts.reset(profile.phone);
@@ -324,7 +331,9 @@ export default function ProfilePage() {
 
   const isViewingOtherUser = Boolean(activeViewingUserId && profile && activeViewingUserId !== allUsers.find(u => u.login === profile.login)?.user_id);
 
-  const displayedRole = profile?.role || 'consultant';
+  const profileReady = profileStatus === 'ready';
+  // Пока профиль не загружен, KPI не показываются (в том числе данные ранее открытого сотрудника)
+  const displayedRole = profileReady ? profile?.role || 'consultant' : null;
   const roleLabel =
     displayedRole === 'admin'
       ? 'Администратор'
@@ -383,68 +392,100 @@ export default function ProfilePage() {
 
         {/* 1. Карточка профиля пользователя (Apple Island Glassmorphism) */}
         <div className="p-6 sm:p-8 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div className="flex items-center gap-4">
-            <div
-              className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl text-white flex items-center justify-center text-2xl sm:text-3xl font-bold shadow-lg flex-shrink-0 transition-transform hover:scale-105"
-              style={{ backgroundColor: profile?.color || DEFAULT_EMPLOYEE_COLOR }}
-            >
-              {profile?.full_name ? profile.full_name.charAt(0).toUpperCase() : 'U'}
-            </div>
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-100">
-                  {profile?.short_name || profile?.full_name || 'Загрузка...'}
-                </h1>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
-                    profile?.is_active
-                      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                      : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                  }`}
-                >
-                  {profile?.is_active ? 'Активен' : 'Заблокирован'}
-                </span>
+          {profile && profileReady ? (
+            <div className="flex items-center gap-4">
+              <div
+                className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl text-white flex items-center justify-center text-2xl sm:text-3xl font-bold shadow-lg flex-shrink-0 transition-transform hover:scale-105"
+                style={{ backgroundColor: profile.color || DEFAULT_EMPLOYEE_COLOR }}
+              >
+                {profile.full_name ? profile.full_name.charAt(0).toUpperCase() : 'U'}
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
-                <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">
-                  @{profile?.login}
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-blue-500" strokeWidth={2} />
-                  {roleLabel}
-                </span>
-                {profile?.phone && (
-                  <>
-                    <span>•</span>
-                    <span className="flex items-center gap-1 font-mono">
-                      <Phone className="w-3.5 h-3.5" strokeWidth={1.75} />
-                      {formatPhoneDisplay(profile.phone)}
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-100">
+                    {profile.short_name || profile.full_name}
+                  </h1>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                      profile.is_active
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
+                    }`}
+                  >
+                    {profile.is_active ? 'Активен' : 'Заблокирован'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="font-mono font-medium text-zinc-700 dark:text-zinc-300">
+                    @{profile.login}
+                  </span>
+                  <span>•</span>
+                  <span className="flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-blue-500" strokeWidth={2} />
+                    {roleLabel}
+                  </span>
+                  {profile.phone && (
+                    <>
+                      <span>•</span>
+                      <span className="flex items-center gap-1 font-mono">
+                        <Phone className="w-3.5 h-3.5" strokeWidth={1.75} />
+                        {formatPhoneDisplay(profile.phone)}
+                      </span>
+                    </>
+                  )}
+                </div>
+                {profile.created_at && (
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 pt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <span>
+                      В системе с <FormattedDate date={profile.created_at} type="date" />
                     </span>
-                  </>
+                    <span className="flex items-center gap-1" title="Последняя активность в CRM">
+                      <Activity className="w-3 h-3 text-emerald-500" strokeWidth={2} />
+                      Последняя активность:{' '}
+                      {profile.last_active_at ? <FormattedDate date={profile.last_active_at} type="dateTime" /> : 'нет данных'}
+                    </span>
+                  </p>
                 )}
               </div>
-              {profile?.created_at && (
-                <p className="text-[11px] text-zinc-400 pt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                  <span>
-                    В системе с <FormattedDate date={profile.created_at} type="date" />
-                  </span>
-                  <span className="flex items-center gap-1" title="Последняя активность в CRM">
-                    <Activity className="w-3 h-3 text-emerald-500" strokeWidth={2} />
-                    Последняя активность:{' '}
-                    {profile.last_active_at ? <FormattedDate date={profile.last_active_at} type="dateTime" /> : 'нет данных'}
-                  </span>
-                </p>
-              )}
             </div>
-          </div>
+          ) : profileStatus === 'loading' ? (
+            // Первая загрузка: заглушки вместо «Загрузка...», «Заблокирован» и пустого логина
+            <div className="flex items-center gap-4" aria-busy="true">
+              <Skeleton className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl flex-shrink-0" />
+              <div className="space-y-2.5">
+                <Skeleton className="block h-6 sm:h-7 w-44" />
+                <Skeleton className="block h-3 w-56 max-w-full" />
+                <span className="sr-only">Загрузка профиля</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-4">
+              <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-3xl bg-zinc-200/70 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 flex items-center justify-center text-2xl sm:text-3xl font-bold flex-shrink-0">
+                —
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-xl sm:text-2xl font-bold text-zinc-900 dark:text-zinc-100">Профиль не загружен</h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileStatus('loading');
+                    fetchProfile(activeViewingUserId);
+                  }}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                >
+                  Повторить
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2.5 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 pt-4 md:pt-0 border-zinc-100 dark:border-zinc-800">
             {/* Кнопка редактирования данных профиля */}
             <button
               type="button"
               onClick={openEditModal}
-              className="h-10 px-3.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 shadow-sm"
+              disabled={!profileReady}
+              className="h-10 px-3.5 rounded-2xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 shadow-sm disabled:opacity-50 disabled:pointer-events-none"
               title="Изменить данные профиля"
             >
               <Edit3 className="w-4 h-4 text-zinc-500" strokeWidth={1.75} />
@@ -475,7 +516,7 @@ export default function ProfilePage() {
                 className={`p-2 rounded-xl transition-all ${
                   currentTheme === 'light'
                     ? 'bg-white text-zinc-900 shadow-sm font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
                 }`}
               >
                 <Sun className="w-4 h-4" strokeWidth={1.75} />
@@ -487,7 +528,7 @@ export default function ProfilePage() {
                 className={`p-2 rounded-xl transition-all ${
                   currentTheme === 'dark'
                     ? 'bg-zinc-900 text-white shadow-sm font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
                 }`}
               >
                 <Moon className="w-4 h-4" strokeWidth={1.75} />
@@ -499,7 +540,7 @@ export default function ProfilePage() {
                 className={`p-2 rounded-xl transition-all ${
                   currentTheme === 'system'
                     ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white shadow-sm font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200'
                 }`}
               >
                 <Monitor className="w-4 h-4" strokeWidth={1.75} />
@@ -519,7 +560,7 @@ export default function ProfilePage() {
 
 
         {/* Анкета сотрудника */}
-        {profile && (
+        {profile && profileReady && (
           <div className="p-5 sm:p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
@@ -538,7 +579,7 @@ export default function ProfilePage() {
               <div className="flex items-start gap-2">
                 <MapPin className="w-3.5 h-3.5 text-rose-500 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
                 <div className="min-w-0">
-                  <span className="text-[10px] text-zinc-400 block">Адрес проживания</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Адрес проживания</span>
                   {profile.address || (profile.latitude !== null && profile.longitude !== null) ? (
                     <span className="text-zinc-800 dark:text-zinc-200 break-words">
                       {profile.address || `${profile.latitude}, ${profile.longitude}`}
@@ -554,27 +595,27 @@ export default function ProfilePage() {
                       )}
                     </span>
                   ) : (
-                    <span className="text-zinc-400">не указан</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">не указан</span>
                   )}
                 </div>
               </div>
               <div className="flex items-start gap-2">
-                <Fingerprint className="w-3.5 h-3.5 text-zinc-400 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
+                <Fingerprint className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">ИНН</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">ИНН</span>
                   <span className="font-mono text-zinc-800 dark:text-zinc-200">{profile.inn || 'не указан'}</span>
                 </div>
               </div>
               <div className="flex items-start gap-2">
-                <Calendar className="w-3.5 h-3.5 text-zinc-400 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
+                <Calendar className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">Дата рождения</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Дата рождения</span>
                   <span className="text-zinc-800 dark:text-zinc-200">
                     {profile.birth_date ? (
                       <>
                         <FormattedDate date={profile.birth_date} type="dateOnly" />
                         {ageFromBirthDate(profile.birth_date) !== null && (
-                          <span className="text-zinc-400"> • {ageFromBirthDate(profile.birth_date)} лет</span>
+                          <span className="text-zinc-500 dark:text-zinc-400"> • {ageFromBirthDate(profile.birth_date)} лет</span>
                         )}
                       </>
                     ) : (
@@ -584,9 +625,9 @@ export default function ProfilePage() {
                 </div>
               </div>
               <div className="flex items-start gap-2">
-                <User className="w-3.5 h-3.5 text-zinc-400 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
+                <User className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 mt-0.5 flex-shrink-0" strokeWidth={1.75} />
                 <div>
-                  <span className="text-[10px] text-zinc-400 block">Пол</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Пол</span>
                   <span className="text-zinc-800 dark:text-zinc-200">
                     {profile.gender === 'male' || profile.gender === 'female' ? GENDER_LABELS[profile.gender] : 'не указан'}
                   </span>
@@ -594,7 +635,7 @@ export default function ProfilePage() {
               </div>
               {profile.bio && (
                 <div className="sm:col-span-2">
-                  <span className="text-[10px] text-zinc-400 block">О себе</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">О себе</span>
                   <p className="text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap leading-snug">{profile.bio}</p>
                 </div>
               )}
@@ -618,7 +659,7 @@ export default function ProfilePage() {
               <div>
                 <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                   <span>Документация API (Swagger)</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-mono font-semibold">
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 font-mono font-semibold">
                     OpenAPI 3.0
                   </span>
                 </div>
@@ -629,12 +670,31 @@ export default function ProfilePage() {
             </div>
             <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400">
               <span className="hidden sm:inline">Открыть Swagger UI</span>
-              <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" strokeWidth={2} />
+              <ArrowUpRight className="w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" strokeWidth={2} />
             </div>
           </Link>
         )}
 
         {/* Персональный KPI-дашборд в зависимости от отображаемой роли */}
+        {/* Пока показатели загружаются — заглушки плиток, а не пустое место или нули */}
+        {profileStatus === 'loading' && (
+          <div className="space-y-4" aria-busy="true">
+            <Skeleton className="block h-5 w-64 max-w-full" />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div
+                  key={i}
+                  className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-2"
+                >
+                  <Skeleton className="block h-3 w-20 max-w-full" />
+                  <Skeleton className="block h-7 w-16 max-w-full" />
+                </div>
+              ))}
+            </div>
+            <span className="sr-only">Загрузка показателей</span>
+          </div>
+        )}
+
         {/* ДАШБОРД ДЛЯ SMM-СПЕЦИАЛИСТА */}
         {displayedRole === 'smm' && smmStats && (
           <div className="space-y-4">
@@ -643,12 +703,12 @@ export default function ProfilePage() {
                 <Sparkles className="w-4 h-4 text-purple-500" strokeWidth={2} />
                 <span>Оперативные показатели SMM</span>
               </h2>
-              <span className="text-xs text-zinc-400">Лидогенерация и конверсия</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Лидогенерация и конверсия</span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
               <div className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1">
-                <span className="text-[11px] text-zinc-400 font-medium">За сегодня</span>
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">За сегодня</span>
                 <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 font-mono">
                   {smmStats.todayLeads}
                 </p>
@@ -690,7 +750,7 @@ export default function ProfilePage() {
                     style={{ width: `${smmStats.signedRate}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   {smmStats.signedLeads} из {smmStats.totalLeads} заявок успешно завершились подключением
                 </p>
               </div>
@@ -711,7 +771,7 @@ export default function ProfilePage() {
                     style={{ width: `${smmStats.cancellationRate}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                   {smmStats.cancelledLeads} заявок были аннулированы с фиксацией причины
                 </p>
               </div>
@@ -727,7 +787,7 @@ export default function ProfilePage() {
                 <TrendingUp className="w-4 h-4 text-emerald-500" strokeWidth={2} />
                 <span>KPI и вознаграждения консультанта</span>
               </h2>
-              <span className="text-xs text-zinc-400">Текущий расчетный период</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Текущий расчетный период</span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
@@ -766,14 +826,14 @@ export default function ProfilePage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                 <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-1">
-                  <span className="text-zinc-400 block">Бонус за первичное подключение:</span>
+                  <span className="text-zinc-500 dark:text-zinc-400 block">Бонус за первичное подключение:</span>
                   <span className="font-mono font-bold text-base text-zinc-900 dark:text-zinc-100">
                     +{consultantStats.monthConnectionBonus.toLocaleString('ru-RU')} сом
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-1">
-                  <span className="text-zinc-400 block">Бонус за ежемесячное сопровождение:</span>
+                  <span className="text-zinc-500 dark:text-zinc-400 block">Бонус за ежемесячное сопровождение:</span>
                   <span className="font-mono font-bold text-base text-purple-600 dark:text-purple-400">
                     +{consultantStats.monthMaintenanceBonus.toLocaleString('ru-RU')} сом
                   </span>
@@ -800,7 +860,7 @@ export default function ProfilePage() {
                 <ShieldCheck className="w-4 h-4 text-blue-500" strokeWidth={2} />
                 <span>Глобальные показатели CRM (Консоль Администратора)</span>
               </h2>
-              <span className="text-xs text-zinc-400">Сквозной аудит системы</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Сквозной аудит системы</span>
             </div>
 
             {/* Финансы и продавцы */}
@@ -840,7 +900,7 @@ export default function ProfilePage() {
 
               <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-center">
                 <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800">
-                  <span className="text-[11px] text-zinc-400 block">Всего</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Всего</span>
                   <span className="text-lg font-bold text-zinc-900 dark:text-zinc-100 font-mono">
                     {adminStats.leadsFunnel.total}
                   </span>
@@ -950,7 +1010,7 @@ export default function ProfilePage() {
                     <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">
                       Статус активности аккаунта
                     </span>
-                    <span className="text-[11px] text-zinc-400">Разрешить вход в систему CRM</span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Разрешить вход в систему CRM</span>
                   </div>
                   <input
                     type="checkbox"
@@ -966,7 +1026,7 @@ export default function ProfilePage() {
 
             <div className="pt-3 border-t border-zinc-200/70 dark:border-zinc-800/70 space-y-3">
               <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Анкета сотрудника</h4>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                 Роль, персональные ставки и активность аккаунта меняет только сотрудник с правами модуля «Сотрудники».
               </p>
               <EmployeeProfileFields value={editProfileFields} onChange={setEditProfileFields} />

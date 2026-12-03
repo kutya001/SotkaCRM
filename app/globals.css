@@ -163,6 +163,18 @@
   background: rgba(161, 161, 170, 0.5);
 }
 
+/*
+ * Зона касания не меньше 40px у мелких кнопок на сенсорных экранах, без изменения их вида и раскладки:
+ * невидимый слой выходит за кнопку на 6px. Кнопке нужен relative (или absolute/fixed).
+ */
+@media (pointer: coarse) {
+  .tap-target::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}
+
 /* Горизонтальные строки вкладок без видимой полосы прокрутки */
 .no-scrollbar {
   scrollbar-width: none;

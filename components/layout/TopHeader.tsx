@@ -8,6 +8,8 @@ import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import type { UserRole } from '@/types/database.types';
 import { useUser } from '@/components/auth/AuthProvider';
 import { HelpButton } from '@/components/layout/HelpModal';
+import { moduleTitle } from '@/lib/navigation';
+import { ROLE_LABELS } from '@/lib/constants/roles';
 
 interface TopHeaderProps {
   collapsed: boolean;
@@ -19,30 +21,6 @@ interface TopHeaderProps {
   layoutWidth?: 'compact' | 'wide';
   onToggleLayoutWidth?: () => void;
 }
-
-const MODULE_TITLES: Record<string, string> = {
-  '/': 'Дашборд',
-  '/leads': 'Лиды (Воронка)',
-  '/sellers': 'База продавцов',
-  '/payments': 'Транзакции и платежи',
-  '/connections': 'Подключения',
-  '/payouts': 'Выплаты',
-  '/plans': 'Справочники и тарифы',
-  '/rates': 'Персональные ставки',
-  '/analytics': 'KPI и аналитика',
-  '/employees': 'Сотрудники',
-  '/profile': 'Мой профиль',
-  '/telegram': 'Telegram',
-  '/tasks': 'Задачи',
-  '/goals': 'Планы по подключениям',
-};
-
-const ROLE_LABELS: Record<UserRole, string> = {
-  admin: 'Админ',
-  supervisor: 'Учредитель',
-  consultant: 'Консультант',
-  smm: 'SMM',
-};
 
 export function TopHeader({
   collapsed,
@@ -56,7 +34,7 @@ export function TopHeader({
 }: TopHeaderProps) {
   const pathname = usePathname();
   const user = useUser();
-  const currentTitle = MODULE_TITLES[pathname] || 'SotkaCRM';
+  const currentTitle = moduleTitle(pathname);
   const roleCaption = user.roleName || ROLE_LABELS[userRole] || userRole;
 
   return (
@@ -76,7 +54,7 @@ export function TopHeader({
         {onSearchChange ? (
           <div className="relative flex-1" data-tour="search">
             <Search
-              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none"
               strokeWidth={1.75}
             />
             <input
@@ -90,7 +68,7 @@ export function TopHeader({
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="w-7 h-7 absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg transition-colors"
+                className="w-7 h-7 absolute right-2 top-1/2 -translate-y-1/2 flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 rounded-lg transition-colors"
                 title="Очистить поиск"
               >
                 <X className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -145,7 +123,7 @@ export function TopHeader({
             <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors leading-tight">
               {userName}
             </span>
-            <span className="text-[10px] text-zinc-500 dark:text-zinc-400 leading-tight">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-tight">
               {roleCaption}
             </span>
           </div>

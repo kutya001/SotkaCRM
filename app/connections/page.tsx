@@ -806,11 +806,11 @@ export default function ConnectionsPage() {
         renderCell: (row) =>
           row.store ? (
             <span className="inline-flex items-center gap-1 min-w-0 max-w-full text-xs text-zinc-600 dark:text-zinc-300" title={row.store}>
-              <Store className="w-3 h-3 flex-shrink-0 text-zinc-400" strokeWidth={1.75} />
+              <Store className="w-3 h-3 flex-shrink-0 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
               <span className="truncate">{row.store}</span>
             </span>
           ) : (
-            <span className="text-[11px] text-zinc-400">Без магазина</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Без магазина</span>
           ),
       },
       {
@@ -841,7 +841,7 @@ export default function ConnectionsPage() {
           const people = row.participants && row.participants.length > 0 ? row.participants : row.manager_user ? [row.manager_user] : [];
           if (people.length === 0) {
             return (
-              <span className="text-[11px] text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 px-2 py-0.5 rounded-md">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 px-2 py-0.5 rounded-md">
                 Не назначен
               </span>
             );
@@ -854,7 +854,7 @@ export default function ConnectionsPage() {
               ))}
               {people.length > 1 && (
                 <span
-                  className="text-[10px] font-mono text-zinc-400 flex-shrink-0"
+                  className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex-shrink-0"
                   title="Первый — основной участник; бонус делится поровну"
                 >
                   1/{people.length}
@@ -898,7 +898,7 @@ export default function ConnectionsPage() {
             <div className="flex items-center gap-2.5 min-w-0 overflow-hidden text-[11px]" title={hint}>
               {months.map((m) => (
                 <span key={m.index} className="inline-flex items-center gap-1 min-w-0">
-                  <span className="font-mono text-zinc-400 flex-shrink-0">{m.index}</span>
+                  <span className="font-mono text-zinc-500 dark:text-zinc-400 flex-shrink-0">{m.index}</span>
                   <span
                     className={`truncate ${m.isDefault ? 'text-zinc-500 dark:text-zinc-400' : 'font-semibold text-zinc-800 dark:text-zinc-200'}`}
                   >
@@ -911,7 +911,7 @@ export default function ConnectionsPage() {
                   ) : null}
                 </span>
               ))}
-              {total > 4 && <span className="text-[10px] text-zinc-400 flex-shrink-0">+{total - 4} мес.</span>}
+              {total > 4 && <span className="text-[11px] text-zinc-500 dark:text-zinc-400 flex-shrink-0">+{total - 4} мес.</span>}
             </div>
           );
         },
@@ -941,7 +941,7 @@ export default function ConnectionsPage() {
               {row.rejection_reason}
             </span>
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -995,7 +995,7 @@ export default function ConnectionsPage() {
           const amt = Number(row.bonus_connection ?? row.connection_bonus_accrued ?? 0);
           if (amt <= 0) {
             return (
-              <span className="font-mono text-xs text-zinc-400 dark:text-zinc-500">
+              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                 0 сом
               </span>
             );
@@ -1059,7 +1059,7 @@ export default function ConnectionsPage() {
           const amt = Number(row.bonus_maintenance ?? row.maintenance_bonus_accrued ?? 0);
           if (amt <= 0) {
             return (
-              <span className="font-mono text-xs text-zinc-400 dark:text-zinc-500">
+              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                 0 сом
               </span>
             );
@@ -1082,7 +1082,7 @@ export default function ConnectionsPage() {
           const total = Number(row.total_bonuses ?? row.total_bonus ?? 0);
           if (total <= 0) {
             return (
-              <span className="font-mono text-xs text-zinc-400 dark:text-zinc-500">
+              <span className="font-mono text-xs text-zinc-500 dark:text-zinc-400">
                 0 сом
               </span>
             );
@@ -1235,19 +1235,19 @@ export default function ConnectionsPage() {
   const connectionsStats = (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
       <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1">
-        <span className="text-[10px] sm:text-[11px] text-zinc-400 font-medium truncate block">Всего подключений</span>
+        <span className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 font-medium truncate block">Всего подключений</span>
         <p className="text-base sm:text-xl font-bold font-mono text-zinc-900 dark:text-zinc-100">{stats.total}</p>
       </div>
       <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-blue-500/10 dark:bg-blue-500/5 border border-blue-500/20 shadow-sm space-y-1">
-        <span className="text-[10px] sm:text-[11px] text-blue-600 dark:text-blue-400 font-semibold truncate block">Новые за месяц</span>
+        <span className="text-[11px] sm:text-[11px] text-blue-600 dark:text-blue-400 font-semibold truncate block">Новые за месяц</span>
         <p className="text-base sm:text-xl font-bold font-mono text-blue-700 dark:text-blue-300">{stats.newThisMonth}</p>
       </div>
       <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-purple-500/10 dark:bg-purple-500/5 border border-purple-500/20 shadow-sm space-y-1">
-        <span className="text-[10px] sm:text-[11px] text-purple-600 dark:text-purple-400 font-semibold truncate block">В сопровождении</span>
+        <span className="text-[11px] sm:text-[11px] text-purple-600 dark:text-purple-400 font-semibold truncate block">В сопровождении</span>
         <p className="text-base sm:text-xl font-bold font-mono text-purple-700 dark:text-purple-300">{stats.inMaintenance}</p>
       </div>
       <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/20 shadow-sm space-y-1">
-        <span className="text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold truncate block">Бонусы к начислению</span>
+        <span className="text-[11px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold truncate block">Бонусы к начислению</span>
         <p className="text-base sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono truncate">
           +{stats.totalBonusAmount.toLocaleString('ru-RU')} сом
         </p>
@@ -1451,7 +1451,7 @@ export default function ConnectionsPage() {
               {/* Сетка параметров */}
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-1 min-w-0">
-                  <span className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-semibold">
                     Участники подключения
                   </span>
                   <div className="pt-0.5 min-w-0 max-w-full flex flex-col gap-1">
@@ -1462,29 +1462,29 @@ export default function ConnectionsPage() {
                           : selectedConnection.manager_user
                           ? [selectedConnection.manager_user]
                           : [];
-                      if (people.length === 0) return <span className="text-xs text-zinc-400 font-medium">Не назначен</span>;
+                      if (people.length === 0) return <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">Не назначен</span>;
                       return people.map((p, i) => (
                         <div key={p.user_id} className="flex items-center gap-1.5 min-w-0">
                           <EmployeeBadge name={p.full_name} color={p.color} size="sm" />
                           {people.length > 1 && (
-                            <span className="text-[10px] text-zinc-400 whitespace-nowrap">{i === 0 ? 'основной · ' : ''}доля 1/{people.length}</span>
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">{i === 0 ? 'основной · ' : ''}доля 1/{people.length}</span>
                           )}
                         </div>
                       ));
                     })()}
                   </div>
-                  <span className="text-[10px] text-zinc-400 block pt-0.5 truncate" title={selectedConnection.assigned_user?.full_name || 'Система'}>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block pt-0.5 truncate" title={selectedConnection.assigned_user?.full_name || 'Система'}>
                     Привязал: {selectedConnection.assigned_user?.full_name || 'Система'}
                   </span>
                 </div>
 
                 <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-1 min-w-0">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-semibold">
                       Дата подключения
                     </span>
                     {canEdit && (
-                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium">
                         Редактирование
                       </span>
                     )}
@@ -1498,7 +1498,7 @@ export default function ConnectionsPage() {
                         value={editAssignedDate}
                         onChange={(e) => handleDateOrPlanChange(e.target.value, editPlanId)}
                       />
-                      <span className="text-[10px] text-zinc-400 block font-mono">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block font-mono">
                         Период: {formatMonth(editAssignedDate ? editAssignedDate.substring(0, 7) : selectedConnection.accrual_month)}
                       </span>
                     </div>
@@ -1507,7 +1507,7 @@ export default function ConnectionsPage() {
                       <p className="font-semibold text-zinc-900 dark:text-zinc-100 font-mono">
                         <FormattedDate date={selectedConnection.assigned_at} type="dateTime" />
                       </p>
-                      <span className="text-[10px] text-zinc-400 block font-mono">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block font-mono">
                         Период: {formatMonth(selectedConnection.accrual_month)}
                       </span>
                     </>
@@ -1518,7 +1518,7 @@ export default function ConnectionsPage() {
               {/* Сопровождение по месяцам (042) */}
               <div className="p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">Сопровождает по месяцам</span>
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-semibold">Сопровождает по месяцам</span>
                   {(canEdit || isParticipantOf(selectedConnection)) && (
                     <Button size="sm" variant="outline" onClick={() => openStaffModal([selectedConnection])} leftIcon={<Users className="w-3 h-3" strokeWidth={1.75} />}>
                       {canEdit ? 'Назначить' : 'Исключить…'}
@@ -1547,16 +1547,16 @@ export default function ConnectionsPage() {
                           {people.length > 0 ? (
                             people.map((p) => <EmployeeBadge key={p.user_id} name={p.full_name} color={p.color} size="xs" />)
                           ) : (
-                            <span className="text-zinc-400">—</span>
+                            <span className="text-zinc-500 dark:text-zinc-400">—</span>
                           )}
                           {accruedRow ? (
-                            <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                               начислено {accruedRow.accrued_month ? formatMonth(accruedRow.accrued_month) : ''}
                             </span>
                           ) : !isDefault ? (
-                            <span className="text-[10px] text-amber-600 dark:text-amber-400 whitespace-nowrap">ждет начисления</span>
+                            <span className="text-[11px] text-amber-600 dark:text-amber-400 whitespace-nowrap">ждет начисления</span>
                           ) : (
-                            <span className="text-[10px] text-zinc-400 whitespace-nowrap">все участники</span>
+                            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 whitespace-nowrap">все участники</span>
                           )}
                         </div>
                       </div>
@@ -1571,7 +1571,7 @@ export default function ConnectionsPage() {
                   <span className="font-semibold text-zinc-800 dark:text-zinc-200">
                     Тариф и расчет комиссии
                   </span>
-                  <span className="font-mono text-[11px] text-zinc-400">
+                  <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                     Ставка: {previewRatePercent}%
                   </span>
                 </div>
@@ -1588,7 +1588,7 @@ export default function ConnectionsPage() {
                             <button
                               type="button"
                               onClick={() => setShowPlanPriceHistory(!showPlanPriceHistory)}
-                              className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
+                              className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
                             >
                               <span>История цен</span>
                               {showPlanPriceHistory ? (
@@ -1638,10 +1638,10 @@ export default function ConnectionsPage() {
                       <div className="p-2.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 space-y-1.5 text-xs animate-in fade-in duration-150">
                         <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
                           <span>Действие тарифа по датам:</span>
-                          <span className="text-[10px] text-zinc-400">Кликните, чтобы применить</span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Кликните, чтобы применить</span>
                         </div>
                         {planPricesHistory.length === 0 ? (
-                          <div className="p-2 text-center text-[11px] text-zinc-400">
+                          <div className="p-2 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
                             Периоды цен не зафиксированы
                           </div>
                         ) : (
@@ -1678,7 +1678,7 @@ export default function ConnectionsPage() {
                           +{previewBonus.toLocaleString('ru-RU')} сом
                         </span>
                         {isRecalculating && (
-                          <span className="text-[10px] text-zinc-400 italic block">Пересчет...</span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic block">Пересчет...</span>
                         )}
                       </div>
                       <Button
@@ -1739,7 +1739,7 @@ export default function ConnectionsPage() {
                   <label className="font-semibold text-zinc-700 dark:text-zinc-300">
                     Статус жизненного цикла (FSM):
                   </label>
-                  <span className="text-[10px] text-zinc-400 italic">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">
                     Автоматический переход (FSM)
                   </span>
                 </div>
@@ -1771,7 +1771,7 @@ export default function ConnectionsPage() {
                       <span className="text-[11px] font-medium text-zinc-600 dark:text-zinc-300 block">
                         Срок сопровождения (месяцев):
                       </span>
-                      <span className="text-[10px] text-zinc-400">
+                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
                         По умолчанию 2 мес. Задайте срок (1, 3, 4 и т.д.)
                       </span>
                     </div>

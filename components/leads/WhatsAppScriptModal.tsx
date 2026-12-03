@@ -210,7 +210,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
             Все скрипты
           </button>
           <div>
-            <p className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400">{selected.category}</p>
+            <p className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">{selected.category}</p>
             <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">{selected.title}</h3>
           </div>
           <ScriptFieldInputs fields={fields} values={values} onChange={changeField} />
@@ -237,7 +237,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
               Заполните перед отправкой: {manualFields.map((f) => `[${f}]`).join(', ')}
             </ModalCallout>
           )}
-          <p className="text-[11px] text-zinc-400">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
             Текст можно поправить. «Открыть WhatsApp» вставит его в чат с клиентом — останется нажать «Отправить».
           </p>
         </div>
@@ -255,7 +255,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
             Открыть чат без текста
           </ButtonLink>
 
-          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider font-semibold text-zinc-400">
+          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">
             <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
             или выберите скрипт
             <span className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
@@ -264,7 +264,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
           <div className="space-y-2.5">
             <div className="relative">
               <Search
-                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none"
+                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none"
                 strokeWidth={1.75}
               />
               <input
@@ -278,7 +278,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
                 <button
                   type="button"
                   onClick={() => setQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-600"
                   aria-label="Очистить поиск"
                 >
                   <X className="w-3.5 h-3.5" strokeWidth={1.75} />
@@ -305,12 +305,12 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
           </div>
 
           {grouped.length === 0 ? (
-            <p className="py-8 text-center text-xs text-zinc-400">Скрипты по запросу не найдены</p>
+            <p className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">Скрипты по запросу не найдены</p>
           ) : (
             <div className="space-y-4">
               {grouped.map((group) => (
                 <section key={group.category} className="space-y-1.5">
-                  <h4 className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400 flex items-center gap-1.5">
+                  <h4 className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
                     <span className="w-4 h-4 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-500 flex items-center justify-center text-[9px] font-bold">
                       {SALES_SCRIPT_CATEGORIES.indexOf(group.category) + 1}
                     </span>
@@ -329,7 +329,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
                           <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                             <span className="truncate">{script.title}</span>
                             {sent && (
-                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 flex-shrink-0">
+                              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex-shrink-0">
                                 <Check className="w-3 h-3" strokeWidth={2} />
                                 отправлен
                               </span>

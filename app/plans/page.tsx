@@ -402,7 +402,7 @@ export default function PlansPage() {
             <span>Активен</span>
           </span>
         ) : (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-400 border border-zinc-200 dark:border-zinc-700">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 border border-zinc-200 dark:border-zinc-700">
             <XCircle className="w-3 h-3" strokeWidth={2} />
             <span>Архив</span>
           </span>
@@ -650,7 +650,7 @@ export default function PlansPage() {
                     <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                       История действий тарифа (Цены по датам)
                     </h4>
-                    <p className="text-[10px] text-zinc-400">
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                       При проведении подключений задним числом сумма пересчитывается по этой таблице
                     </p>
                   </div>
@@ -702,9 +702,9 @@ export default function PlansPage() {
                 {/* Список периодов цен */}
                 <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
                   {isPriceItemsLoading ? (
-                    <div className="p-4 text-center text-xs text-zinc-400">Загрузка истории цен...</div>
+                    <div className="p-4 text-center text-xs text-zinc-500 dark:text-zinc-400">Загрузка истории цен...</div>
                   ) : priceItems.length === 0 ? (
-                    <div className="p-4 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl border border-zinc-200/50 dark:border-zinc-800">
+                    <div className="p-4 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl border border-zinc-200/50 dark:border-zinc-800">
                       Периоды цен еще не зафиксированы. Используется текущая стоимость тарифа.
                     </div>
                   ) : (
@@ -717,12 +717,12 @@ export default function PlansPage() {
                           <span className="font-mono font-bold text-zinc-900 dark:text-zinc-100">
                             {Number(item.price).toLocaleString('ru-RU')} сом
                           </span>
-                          <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 font-mono text-[10px] font-semibold border border-blue-500/20">
+                          <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 font-mono text-[11px] font-semibold border border-blue-500/20">
                             с {formatDateOnly(item.effective_from)}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] text-zinc-400 font-mono hidden sm:inline">
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono hidden sm:inline">
                             Создано: <FormattedDate date={item.created_at} type="dateTime" />
                           </span>
                           {canManagePlans && priceItems.length > 1 && (
@@ -762,9 +762,9 @@ export default function PlansPage() {
         >
           <div className="space-y-2">
             {historyModal.loading ? (
-              <div className="p-6 text-center text-xs text-zinc-400">Загрузка аудита...</div>
+              <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400">Загрузка аудита...</div>
             ) : historyModal.items.length === 0 ? (
-              <div className="p-6 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-200/50 dark:border-zinc-800">
+              <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-200/50 dark:border-zinc-800">
                 История изменений цен отсутствует. Стоимость еще не менялась.
               </div>
             ) : (
@@ -778,16 +778,16 @@ export default function PlansPage() {
                       <span className="text-rose-500 line-through">
                         {Number(item.old_price).toLocaleString('ru-RU')} сом
                       </span>
-                      <ArrowRight className="w-3.5 h-3.5 text-zinc-400" />
+                      <ArrowRight className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
                       <span className="text-emerald-600 dark:text-emerald-400">
                         {Number(item.new_price).toLocaleString('ru-RU')} сом
                       </span>
                     </div>
-                    <span className="text-[10px] text-zinc-400 font-mono">
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
                       <FormattedDate date={item.changed_at} type="dateTime" />
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1 border-t border-zinc-200/40 dark:border-zinc-700/40">
+                  <div className="flex items-center justify-between text-[11px] text-zinc-500 dark:text-zinc-400 pt-1 border-t border-zinc-200/40 dark:border-zinc-700/40">
                     <span>Изменил:</span>
                     <span className="font-medium text-zinc-700 dark:text-zinc-300">
                       {item.changer?.full_name || 'Администратор'}

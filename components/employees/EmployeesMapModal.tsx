@@ -68,7 +68,7 @@ export function EmployeesMapModal({ isOpen, onClose }: EmployeesMapModalProps) {
         {error && <ModalCallout tone="danger">{error}</ModalCallout>}
 
         {isLoading ? (
-          <div className="h-[70vh] flex items-center justify-center text-zinc-400">
+          <div className="h-[70vh] flex items-center justify-center text-zinc-500 dark:text-zinc-400">
             <Loader2 className="w-6 h-6 animate-spin" />
           </div>
         ) : (
@@ -76,7 +76,7 @@ export function EmployeesMapModal({ isOpen, onClose }: EmployeesMapModalProps) {
         )}
 
         {withoutPoint.length > 0 && !isLoading && (
-          <p className="text-[11px] text-zinc-400 leading-snug">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug">
             Без координат: {withoutPoint.join(', ')}. Укажите место проживания в карточке сотрудника — кликом по карте.
           </p>
         )}

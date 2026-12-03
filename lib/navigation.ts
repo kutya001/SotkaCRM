@@ -35,6 +35,22 @@ export const NAV_ITEMS: NavItem[] = [
   { title: 'Telegram', href: '/telegram', icon: Send, permission: 'telegram.menu' },
 ];
 
+/** Разделы вне меню: заголовок в шапке */
+const EXTRA_TITLES: Record<string, string> = {
+  '/profile': 'Мой профиль',
+  '/rates': 'Персональные ставки',
+  '/docs': 'Документация API',
+};
+
+/** Заголовок раздела в шапке — то же название, что в меню (один источник для ПК и телефона) */
+export function moduleTitle(pathname: string): string {
+  if (pathname === '/') return NAV_ITEMS[0].title;
+  const extra = Object.keys(EXTRA_TITLES).find((href) => pathname.startsWith(href));
+  if (extra) return EXTRA_TITLES[extra];
+  const item = NAV_ITEMS.find((n) => n.href !== '/' && pathname.startsWith(n.href));
+  return item ? item.title : 'SotkaCRM';
+}
+
 /** Право на открытие маршрута (для оболочки и middleware-подобных проверок на клиенте) */
 export function routePermission(pathname: string): string | null {
   if (pathname === '/') return 'dashboard.menu';

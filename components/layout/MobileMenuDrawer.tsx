@@ -112,7 +112,7 @@ export function MobileMenuDrawer({ isOpen, onClose }: MobileMenuDrawerProps) {
             <button
               type="button"
               onClick={onClose}
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
               aria-label="Закрыть меню"
             >
               <X className="w-5 h-5" strokeWidth={1.75} />
@@ -122,12 +122,12 @@ export function MobileMenuDrawer({ isOpen, onClose }: MobileMenuDrawerProps) {
 
         {/* Остальные модули — сеткой плиток */}
         <div className="flex-1 overflow-y-auto px-4 py-4">
-          <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-3">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400 mb-3">
             <LayoutGrid className="w-3.5 h-3.5" strokeWidth={2} />
             Остальные разделы
           </div>
           {navItems.length === 0 && !showProfile ? (
-            <p className="text-xs text-zinc-400 py-6 text-center">Все доступные разделы уже в нижней панели</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 py-6 text-center">Все доступные разделы уже в нижней панели</p>
           ) : (
             <nav className="grid grid-cols-3 gap-2.5">
               {navItems.map((item) => {

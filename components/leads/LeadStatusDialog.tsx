@@ -309,7 +309,7 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
                   <span className="hidden sm:inline">Заполнено </span>
                   {filledCount} из {LEAD_PROFILE_FIELDS.length}
                 </span>
-                <ChevronDown className={cn('w-4 h-4 text-zinc-400 transition-transform', profileOpen && 'rotate-180')} strokeWidth={2} />
+                <ChevronDown className={cn('w-4 h-4 text-zinc-500 dark:text-zinc-400 transition-transform', profileOpen && 'rotate-180')} strokeWidth={2} />
               </span>
             </button>
             {profileOpen && (
@@ -365,7 +365,7 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
                     ))}
                   </Select>
                 </FormField>
-                <p className="sm:col-span-2 text-[11px] text-zinc-400">
+                <p className="sm:col-span-2 text-[11px] text-zinc-500 dark:text-zinc-400">
                   Все поля необязательные. Сохранится в карточке лида; что изменилось — запишется в историю комментариев. Номер телефона меняет только администратор.
                 </p>
               </div>

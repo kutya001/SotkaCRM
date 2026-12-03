@@ -552,7 +552,7 @@ export default function PayoutsPage() {
           row.recipient_login ? (
             <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono truncate">@{row.recipient_login}</span>
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -670,7 +670,7 @@ export default function PayoutsPage() {
         filterable: true,
         renderCell: (row) => {
           if (!row.payment_method && row.operation_type !== 'payout') {
-            return <span className="text-[11px] text-zinc-400">—</span>;
+            return <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>;
           }
           const method = (row.payment_method || '').toLowerCase();
           let badgeColor = 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border-zinc-200/50 dark:border-zinc-700/50';
@@ -732,14 +732,14 @@ export default function PayoutsPage() {
             <Link
               href={`/connections?search=${encodeURIComponent(row.connection_id)}`}
               onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 min-w-0 max-w-full px-1.5 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-[10px] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 min-w-0 max-w-full px-1.5 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-[11px] transition-colors cursor-pointer"
               title="Перейти к сделке (Подключение)"
             >
               <ExternalLink className="w-2.5 h-2.5 flex-shrink-0" />
               <span className="truncate">{row.source_label}</span>
             </Link>
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -754,13 +754,13 @@ export default function PayoutsPage() {
             <Link
               href={`/sellers?search=${encodeURIComponent(row.seller_phone)}`}
               onClick={(e) => e.stopPropagation()}
-              className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-blue-500 transition-colors"
+              className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 hover:text-blue-500 dark:hover:text-blue-500 transition-colors"
               title="Перейти к продавцу"
             >
               {formatPhoneDisplay(row.seller_phone)}
             </Link>
           ) : (
-            <span className="text-[11px] text-zinc-400">—</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
     ],
@@ -912,72 +912,72 @@ export default function PayoutsPage() {
     <div className="space-y-2">
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
         <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1">
-          <span className="text-[10px] sm:text-[11px] text-zinc-400 font-medium flex items-center gap-1 truncate">
+          <span className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 font-medium flex items-center gap-1 truncate">
             <Layers className="w-3.5 h-3.5 text-zinc-500 flex-shrink-0" strokeWidth={1.75} />
             <span className="truncate">Остаток на начало</span>
           </span>
           <p className={`text-sm sm:text-xl font-bold font-mono truncate ${stats.openingBalance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
             {formatSom(stats.openingBalance)}
           </p>
-          <p className="text-[10px] text-zinc-400 truncate">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
             {selectedMonth !== 'all' ? `на 01.${selectedMonth.slice(5, 7)}.${selectedMonth.slice(0, 4)}` : 'период не выбран'}
           </p>
         </div>
 
         <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/20 shadow-sm space-y-1">
-          <span className="text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 truncate">
+          <span className="text-[11px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 truncate">
             <TrendingUp className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
             <span className="truncate">Начислено (+)</span>
           </span>
           <p className="text-sm sm:text-xl font-bold text-emerald-700 dark:text-emerald-300 font-mono truncate">
             +{formatSom(stats.totalAccrued)}
           </p>
-          <p className="text-[10px] text-emerald-600/70 dark:text-emerald-400/70 truncate">
+          <p className="text-[11px] text-emerald-600/70 dark:text-emerald-400/70 truncate">
             операций: {stats.accrualsCount}
           </p>
         </div>
 
         <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 shadow-sm space-y-1">
-          <span className="text-[10px] sm:text-[11px] text-amber-700 dark:text-amber-400 font-semibold flex items-center gap-1 truncate">
+          <span className="text-[11px] sm:text-[11px] text-amber-700 dark:text-amber-400 font-semibold flex items-center gap-1 truncate">
             <TrendingDown className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
             <span className="truncate">Удержано (−)</span>
           </span>
           <p className="text-sm sm:text-xl font-bold text-amber-700 dark:text-amber-300 font-mono truncate">
             −{formatSom(stats.totalDeductions)}
           </p>
-          <p className="text-[10px] text-amber-700/70 dark:text-amber-400/70 truncate">
+          <p className="text-[11px] text-amber-700/70 dark:text-amber-400/70 truncate">
             операций: {stats.deductionsCount}
           </p>
         </div>
 
         <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-blue-500/10 dark:bg-blue-500/5 border border-blue-500/20 shadow-sm space-y-1">
-          <span className="text-[10px] sm:text-[11px] text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1 truncate">
+          <span className="text-[11px] sm:text-[11px] text-blue-600 dark:text-blue-400 font-semibold flex items-center gap-1 truncate">
             <Wallet className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
             <span className="truncate">Выплачено (−)</span>
           </span>
           <p className="text-sm sm:text-xl font-bold text-blue-700 dark:text-blue-300 font-mono truncate">
             −{formatSom(stats.totalPaid)}
           </p>
-          <p className="text-[10px] text-blue-600/70 dark:text-blue-400/70 truncate">
+          <p className="text-[11px] text-blue-600/70 dark:text-blue-400/70 truncate">
             в т.ч. аванс: {formatSom(stats.totalAdvances)}
           </p>
         </div>
 
         <div className={`col-span-2 lg:col-span-1 p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl shadow-sm space-y-1 border ${stats.closingBalance < 0 ? 'bg-rose-500/10 border-rose-500/30' : 'bg-white/75 dark:bg-zinc-900/75 border-emerald-500/30'}`}>
-          <span className="text-[10px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 font-semibold flex items-center gap-1 truncate">
+          <span className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 font-semibold flex items-center gap-1 truncate">
             <Receipt className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.75} />
             <span className="truncate">Остаток на конец</span>
           </span>
           <p className={`text-sm sm:text-xl font-bold font-mono truncate ${stats.closingBalance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
             {formatSom(stats.closingBalance)}
           </p>
-          <p className={`text-[10px] truncate ${stats.closingBalance < 0 ? 'text-rose-500' : 'text-zinc-400'}`}>
+          <p className={`text-[11px] truncate ${stats.closingBalance < 0 ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400'}`}>
             {stats.closingBalance < 0 ? 'переплата сотрудникам' : 'к выплате сотрудникам'}
           </p>
         </div>
       </div>
 
-      <p className="text-[11px] text-zinc-400 px-1">
+      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-1">
         Остаток на конец = остаток на начало + начислено − удержано − выплачено
         {selectedEmployee !== 'all'
           ? ` • ${employees.find((e) => e.user_id === selectedEmployee)?.full_name || 'сотрудник'}`
@@ -1090,13 +1090,13 @@ export default function PayoutsPage() {
           >
             <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-2.5 text-xs">
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Вид операции:</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">Вид операции:</span>
                   <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                     {SALARY_OPERATION_TYPE_LABELS[selectedPayout.operation_type] || selectedPayout.operation_type}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Сумма:</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">Сумма:</span>
                   <span
                     className={`font-mono font-bold text-sm ${
                       selectedPayout.operation_sign === '+'
@@ -1110,27 +1110,27 @@ export default function PayoutsPage() {
                 </div>
                 {selectedPayout.payment_method && (
                   <div className="flex justify-between items-center">
-                    <span className="text-zinc-400">Кошелек:</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">Кошелек:</span>
                     <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                       {PAYMENT_METHOD_LABELS[selectedPayout.payment_method as PaymentMethod] || selectedPayout.payment_method}
                     </span>
                   </div>
                 )}
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Расчетный месяц:</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">Расчетный месяц:</span>
                   <span className="font-mono text-zinc-700 dark:text-zinc-300">
                     {formatMonth(selectedPayout.settlement_month)}
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-zinc-400">Дата операции:</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">Дата операции:</span>
                   <span className="font-mono text-zinc-700 dark:text-zinc-300">
                     <FormattedDate date={selectedPayout.actual_date} type="dateOnly" />
                   </span>
                 </div>
                 {selectedPayout.connection_id && (
                   <div className="flex justify-between items-center">
-                    <span className="text-zinc-400">Сделка (Подключение):</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">Сделка (Подключение):</span>
                     <Link
                       href={`/connections?search=${encodeURIComponent(selectedPayout.connection_id)}`}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-xs transition-colors cursor-pointer"
@@ -1143,7 +1143,7 @@ export default function PayoutsPage() {
                 )}
                 {selectedPayout.seller_phone && (
                   <div className="flex justify-between items-center">
-                    <span className="text-zinc-400">Продавец:</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">Продавец:</span>
                     <Link
                       href={`/sellers?search=${encodeURIComponent(selectedPayout.seller_phone)}`}
                       className="font-mono text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
@@ -1156,7 +1156,7 @@ export default function PayoutsPage() {
                 )}
                 {selectedPayout.note && (
                   <div className="pt-2 border-t border-zinc-200/50 dark:border-zinc-700/50">
-                    <span className="text-zinc-400 block mb-1">Примечание:</span>
+                    <span className="text-zinc-500 dark:text-zinc-400 block mb-1">Примечание:</span>
                     <p className="text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-800 p-2.5 rounded-xl border border-zinc-200/60 dark:border-zinc-700/60">
                       {selectedPayout.note}
                     </p>
@@ -1216,37 +1216,37 @@ export default function PayoutsPage() {
                         <span>Текущий расчетный лист ({formatMonth(formData.settlement_month)})</span>
                       </div>
                       {isLoadingPreview && (
-                        <span className="text-[11px] text-zinc-400 font-normal">Загрузка сальдо...</span>
+                        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-normal">Загрузка сальдо...</span>
                       )}
                     </div>
                     {payrollPreview ? (
                       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
                         <div className="p-2 rounded-xl bg-white/70 dark:bg-zinc-900/60 border border-zinc-200/50 dark:border-zinc-700/50">
-                          <span className="text-zinc-500 dark:text-zinc-400 block text-[10px]">На начало</span>
+                          <span className="text-zinc-500 dark:text-zinc-400 block text-[11px]">На начало</span>
                           <span className="font-mono font-bold text-zinc-800 dark:text-zinc-200">
                             {payrollPreview.opening_balance.toLocaleString('ru-RU')} с
                           </span>
                         </div>
                         <div className="p-2 rounded-xl bg-white/70 dark:bg-zinc-900/60 border border-zinc-200/50 dark:border-zinc-700/50">
-                          <span className="text-zinc-500 dark:text-zinc-400 block text-[10px]">Начислено</span>
+                          <span className="text-zinc-500 dark:text-zinc-400 block text-[11px]">Начислено</span>
                           <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                             +{payrollPreview.total_accrued.toLocaleString('ru-RU')} с
                           </span>
                         </div>
                         <div className="p-2 rounded-xl bg-white/70 dark:bg-zinc-900/60 border border-zinc-200/50 dark:border-zinc-700/50">
-                          <span className="text-zinc-500 dark:text-zinc-400 block text-[10px]">Удержано</span>
+                          <span className="text-zinc-500 dark:text-zinc-400 block text-[11px]">Удержано</span>
                           <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                             −{payrollPreview.total_deductions.toLocaleString('ru-RU')} с
                           </span>
                         </div>
                         <div className="p-2 rounded-xl bg-white/70 dark:bg-zinc-900/60 border border-zinc-200/50 dark:border-zinc-700/50" title={`В т.ч. аванс: ${payrollPreview.total_advances.toLocaleString('ru-RU')} с`}>
-                          <span className="text-zinc-500 dark:text-zinc-400 block text-[10px]">Выплачено</span>
+                          <span className="text-zinc-500 dark:text-zinc-400 block text-[11px]">Выплачено</span>
                           <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
                             −{payrollPreview.total_paid.toLocaleString('ru-RU')} с
                           </span>
                         </div>
                         <div className={`col-span-2 sm:col-span-1 p-2 rounded-xl border ${payrollPreview.closing_balance < 0 ? 'bg-rose-500/10 border-rose-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
-                          <span className={`block text-[10px] font-semibold ${payrollPreview.closing_balance < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
+                          <span className={`block text-[11px] font-semibold ${payrollPreview.closing_balance < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
                             {payrollPreview.closing_balance < 0 ? 'Переплата' : 'К выплате'}
                           </span>
                           <span className={`font-mono font-bold ${payrollPreview.closing_balance < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>

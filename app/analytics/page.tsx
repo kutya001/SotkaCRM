@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { getUserProfileAndKpi, type UserProfileData } from '@/app/profile/actions';
+import { useToast } from '@/components/ui/Toast';
+import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { formatMoney } from '@/lib/utils/money';
 import type { UserRole } from '@/types/database.types';
 import { EMPTY_LEAD_STATUS_COUNTS, type CancelReasonCount, type LeadStatusCounts } from '@/lib/leads/stats';
@@ -60,7 +62,9 @@ const TILE_TONE: Record<string, { box: string; head: string; value: string; bar:
 };
 
 export default function AnalyticsPage() {
-  const [isLoading, setIsLoading] = React.useState(true);
+  const { showToast } = useToast();
+  // Первая загрузка сводки: пока данных нет — заглушки вместо нулей, при ошибке — прочерк
+  const [status, setStatus] = React.useState<LoadStatus>('loading');
   const [userRole, setUserRole] = React.useState<UserRole>('consultant');
   const [userName, setUserName] = React.useState('Сотрудник');
   const [userLogin, setUserLogin] = React.useState('user');
@@ -85,7 +89,6 @@ export default function AnalyticsPage() {
 
   React.useEffect(() => {
     async function loadData() {
-      setIsLoading(true);
       try {
         const [profileRes, summaryData] = await Promise.all([
           getUserProfileAndKpi(),
@@ -98,21 +101,21 @@ export default function AnalyticsPage() {
           setUserLogin(profileRes.profile.login);
         }
 
-        if (summaryData) {
-          if (summaryData.leads) setLeadsStats({ ...EMPTY_LEAD_STATUS_COUNTS, ...summaryData.leads });
-          if (Array.isArray(summaryData.cancelReasons)) setCancelReasons(summaryData.cancelReasons);
-          if (summaryData.payouts) setPayoutsStats(summaryData.payouts);
-          if (summaryData.sellers) setSellersStats(summaryData.sellers);
-        }
-      } catch (err) {
+        if (!summaryData) throw new Error('Сервер не вернул сводку');
+        if (summaryData.leads) setLeadsStats({ ...EMPTY_LEAD_STATUS_COUNTS, ...summaryData.leads });
+        if (Array.isArray(summaryData.cancelReasons)) setCancelReasons(summaryData.cancelReasons);
+        if (summaryData.payouts) setPayoutsStats(summaryData.payouts);
+        if (summaryData.sellers) setSellersStats(summaryData.sellers);
+        setStatus('ready');
+      } catch (err: any) {
         console.error('Ошибка загрузки аналитики:', err);
-      } finally {
-        setIsLoading(false);
+        setStatus('error');
+        showToast(`Не удалось загрузить аналитику${err?.message ? `: ${err.message}` : ''}`, 'error');
       }
     }
 
     loadData();
-  }, []);
+  }, [showToast]);
 
   // Расчет конверсии воронки
   const conversionRate =
@@ -126,7 +129,7 @@ export default function AnalyticsPage() {
       userName={userName}
       userLogin={userLogin}
     >
-      <div className="space-y-6 pb-20 lg:pb-6">
+      <div className="space-y-6" aria-busy={status === 'loading'}>
         {/* 1. Главные метрики воронки */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Конверсия воронки */}
@@ -137,9 +140,12 @@ export default function AnalyticsPage() {
                 <Percent className="w-4 h-4" strokeWidth={2} />
               </div>
             </div>
-            <p className="text-2xl font-black text-zinc-900 dark:text-zinc-100">{conversionRate}%</p>
-            <p className="text-[11px] text-zinc-400">
-              {leadsStats.signed} подписано из {leadsStats.total} заявок
+            <p className="text-2xl font-black text-zinc-900 dark:text-zinc-100">
+              <StatValue status={status} skeletonClassName="w-16">{conversionRate}%</StatValue>
+            </p>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              <StatValue status={status} skeletonClassName="w-5">{leadsStats.signed}</StatValue> подписано из{' '}
+              <StatValue status={status} skeletonClassName="w-5">{leadsStats.total}</StatValue> заявок
             </p>
           </div>
 
@@ -151,8 +157,10 @@ export default function AnalyticsPage() {
                 <Store className="w-4 h-4" strokeWidth={2} />
               </div>
             </div>
-            <p className="text-2xl font-black text-zinc-900 dark:text-zinc-100">{sellersStats.total}</p>
-            <p className="text-[11px] text-zinc-400">
+            <p className="text-2xl font-black text-zinc-900 dark:text-zinc-100">
+              <StatValue status={status}>{sellersStats.total}</StatValue>
+            </p>
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
               Синхронизировано из платформы Сотка
             </p>
           </div>
@@ -166,10 +174,11 @@ export default function AnalyticsPage() {
               </div>
             </div>
             <p className="text-2xl font-black text-zinc-900 dark:text-zinc-100">
-              {formatMoney(payoutsStats.totalPaid)}
+              <StatValue status={status} skeletonClassName="w-28">{formatMoney(payoutsStats.totalPaid)}</StatValue>
             </p>
-            <p className="text-[11px] text-zinc-400">
-              ЗП и авансы • в т.ч. аванс: {formatMoney(payoutsStats.totalAdvances)}
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              ЗП и авансы • в т.ч. аванс:{' '}
+              <StatValue status={status} skeletonClassName="w-14">{formatMoney(payoutsStats.totalAdvances)}</StatValue>
             </p>
           </div>
 
@@ -182,10 +191,13 @@ export default function AnalyticsPage() {
               </div>
             </div>
             <p className="text-2xl font-black text-zinc-900 dark:text-zinc-100">
-              {formatMoney(payoutsStats.totalDeductions)}
+              <StatValue status={status} skeletonClassName="w-28">{formatMoney(payoutsStats.totalDeductions)}</StatValue>
             </p>
-            <p className="text-[11px] text-zinc-400">
-              Начислено: {formatMoney(payoutsStats.totalAccrued)} • операций: {payoutsStats.transactionsCount}
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              Начислено:{' '}
+              <StatValue status={status} skeletonClassName="w-14">{formatMoney(payoutsStats.totalAccrued)}</StatValue>
+              {' '}• операций:{' '}
+              <StatValue status={status} skeletonClassName="w-5">{payoutsStats.transactionsCount}</StatValue>
             </p>
           </div>
         </div>
@@ -197,13 +209,15 @@ export default function AnalyticsPage() {
               <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">
                 Этапы воронки продаж
               </h2>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Текущее распределение клиентских заявок по жизненному циклу
               </p>
             </div>
             <div className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-semibold bg-blue-500/10 px-3 py-1 rounded-xl">
               <TrendingUp className="w-3.5 h-3.5" strokeWidth={2} />
-              <span>Конверсия {conversionRate}%</span>
+              <span>
+                Конверсия <StatValue status={status} skeletonClassName="w-8">{conversionRate}%</StatValue>
+              </span>
             </div>
           </div>
 
@@ -216,8 +230,10 @@ export default function AnalyticsPage() {
                     <Icon className="w-3.5 h-3.5" strokeWidth={2} />
                     <span>{label}</span>
                   </div>
-                  <p className={`text-xl font-black ${t.value}`}>{leadsStats[key]}</p>
-                  <p className="text-[10px] text-zinc-400">{hint}</p>
+                  <p className={`text-xl font-black ${t.value}`}>
+                    <StatValue status={status} skeletonClassName="w-8">{leadsStats[key]}</StatValue>
+                  </p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{hint}</p>
                 </div>
               );
             })}
@@ -228,12 +244,23 @@ export default function AnalyticsPage() {
         <div className="p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-4">
           <div>
             <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">Причины отмены</h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Отменено лидов: {leadsStats.cancelled}. «Не целевой» и «Не отвечает» — о качестве заявок, «Дорого» и «Уже есть программа» — о продаже.
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Отменено лидов: <StatValue status={status} skeletonClassName="w-5">{leadsStats.cancelled}</StatValue>. «Не целевой» и «Не отвечает» — о качестве заявок, «Дорого» и «Уже есть программа» — о продаже.
             </p>
           </div>
-          {cancelReasons.length === 0 ? (
-            <p className="text-xs text-zinc-400">Отмен за период нет</p>
+          {status === 'loading' ? (
+            <div className="space-y-3">
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="space-y-1.5">
+                  <Skeleton className="block h-3 w-40 max-w-full" />
+                  <Skeleton className="block h-2 w-full rounded-full" />
+                </div>
+              ))}
+            </div>
+          ) : status === 'error' ? (
+            <p className="text-xs text-rose-600 dark:text-rose-400">Не удалось загрузить причины отмены</p>
+          ) : cancelReasons.length === 0 ? (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Отмен за период нет</p>
           ) : (
             <div className="space-y-2.5">
               {cancelReasons.map((r) => {

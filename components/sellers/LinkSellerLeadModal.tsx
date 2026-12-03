@@ -173,11 +173,11 @@ export function LinkSellerLeadModal({
           <div className="p-3.5 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/60 flex items-center justify-between text-xs">
             <div className="space-y-0.5 min-w-0">
               <div className="flex items-center gap-1.5 font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                <Store className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+                <Store className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 flex-shrink-0" />
                 <span className="truncate">{seller.store || seller.seller_name}</span>
               </div>
               <div className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400 font-mono">
-                <Phone className="w-3.5 h-3.5 text-zinc-400 flex-shrink-0" />
+                <Phone className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 flex-shrink-0" />
                 <span>{formatPhoneDisplay(seller.seller_phone)}</span>
               </div>
             </div>
@@ -187,7 +187,7 @@ export function LinkSellerLeadModal({
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400" />
             <input
               type="text"
               value={search}
@@ -199,12 +199,12 @@ export function LinkSellerLeadModal({
 
           <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
             {isLoadingLeads ? (
-              <div className="py-8 flex flex-col items-center justify-center gap-2 text-zinc-400 text-xs">
+              <div className="py-8 flex flex-col items-center justify-center gap-2 text-zinc-500 dark:text-zinc-400 text-xs">
                 <Loader2 className="w-5 h-5 animate-spin text-blue-500" />
                 <span>Загрузка доступных лидов...</span>
               </div>
             ) : filteredLeads.length === 0 ? (
-              <div className="py-8 text-center text-xs text-zinc-400">
+              <div className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
                 {search.trim() ? 'Лиды по вашему запросу не найдены' : 'Нет свободных лидов для привязки'}
               </div>
             ) : (
@@ -223,7 +223,7 @@ export function LinkSellerLeadModal({
                     <div className="space-y-1.5 min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate">{lead.client_name}</span>
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-200/60 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-zinc-200/60 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300">
                           {lead.status}
                         </span>
                       </div>
@@ -233,7 +233,7 @@ export function LinkSellerLeadModal({
                         {lead.assigned_user ? (
                           <EmployeeBadge name={lead.assigned_user.full_name} color={lead.assigned_user.color} size="sm" />
                         ) : (
-                          <span className="text-[10px] text-zinc-400 italic">Не назначен</span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">Не назначен</span>
                         )}
                       </div>
                     </div>

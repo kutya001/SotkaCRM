@@ -162,7 +162,7 @@ export function OperatorPrefixesModal({ open, onClose }: { open: boolean; onClos
                 htmlFor={`operator-${id}`}
                 label={
                   <span className="inline-flex items-center gap-2">
-                    <span className={cn('px-1.5 py-px rounded-md border text-[10px] font-semibold leading-4', OPERATOR_TONE[id])}>{op.name}</span>
+                    <span className={cn('px-1.5 py-px rounded-md border text-[11px] font-semibold leading-4', OPERATOR_TONE[id])}>{op.name}</span>
                     <span>{op.company}</span>
                   </span>
                 }
@@ -194,7 +194,7 @@ export function OperatorPrefixesModal({ open, onClose }: { open: boolean; onClos
                 <span className="text-xs text-zinc-600 dark:text-zinc-300">
                   Код {testResult.code} —{' '}
                   {testResult.operator ? (
-                    <span className={cn('px-1.5 py-px rounded-md border text-[10px] font-semibold', OPERATOR_TONE[testResult.operator.id])}>
+                    <span className={cn('px-1.5 py-px rounded-md border text-[11px] font-semibold', OPERATOR_TONE[testResult.operator.id])}>
                       {testResult.operator.name}
                     </span>
                   ) : (

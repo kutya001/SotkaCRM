@@ -124,7 +124,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="h-9 px-3 pl-8 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs font-mono font-medium text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-purple-500"
             />
-            <Calendar className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
+            <Calendar className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 absolute left-2.5 top-2.5 pointer-events-none" />
           </div>
 
           <button
@@ -156,12 +156,12 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
       </div>
 
       {isLoading ? (
-        <div className="py-20 flex flex-col items-center justify-center gap-3 text-zinc-400">
+        <div className="py-20 flex flex-col items-center justify-center gap-3 text-zinc-500 dark:text-zinc-400">
           <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
           <span className="text-xs">Формирование расчетного листка...</span>
         </div>
       ) : !data ? (
-        <div className="p-8 text-center text-xs text-zinc-400 bg-white/50 dark:bg-zinc-900/50 rounded-3xl border border-zinc-200 dark:border-zinc-800">
+        <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-white/50 dark:bg-zinc-900/50 rounded-3xl border border-zinc-200 dark:border-zinc-800">
           Данные за выбранный период не найдены
         </div>
       ) : (
@@ -178,9 +178,9 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                 <span className="text-lg font-mono font-bold text-zinc-900 dark:text-zinc-100">
                   {Number(data.opening_balance).toLocaleString('ru-RU')}
                 </span>
-                <span className="text-xs text-zinc-400 font-mono ml-1">сом</span>
+                <span className="text-xs text-zinc-500 dark:text-zinc-400 font-mono ml-1">сом</span>
               </div>
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 block">
                 Долга компании на 1-е число
               </span>
             </div>
@@ -197,7 +197,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                 </span>
                 <span className="text-xs text-emerald-600/70 font-mono ml-1">сом</span>
               </div>
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 block">
                 {data.accruals.length} операций комиссий
               </span>
             </div>
@@ -214,7 +214,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                 </span>
                 <span className="text-xs text-rose-600/70 font-mono ml-1">сом</span>
               </div>
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 block">
                 {data.deductions.length} штрафов / удержаний
               </span>
             </div>
@@ -231,7 +231,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                 </span>
                 <span className="text-xs text-purple-600/70 font-mono ml-1">сом</span>
               </div>
-              <span className="text-[10px] text-zinc-400 mt-1 block">
+              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1 block">
                 {data.payouts.length} фактов перечислений
               </span>
             </div>
@@ -246,15 +246,15 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                 <span className={data.closing_balance > 0 ? 'text-amber-800 dark:text-amber-300' : 'text-zinc-700 dark:text-zinc-300'}>
                   = Сальдо на конец:
                 </span>
-                <CheckCircle2 className={`w-4 h-4 ${data.closing_balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400'}`} />
+                <CheckCircle2 className={`w-4 h-4 ${data.closing_balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500'}`} />
               </div>
               <div>
                 <span className={`text-lg font-mono font-bold ${data.closing_balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
                   {Number(data.closing_balance).toLocaleString('ru-RU')}
                 </span>
-                <span className="text-xs font-mono ml-1 text-zinc-400">сом</span>
+                <span className="text-xs font-mono ml-1 text-zinc-500 dark:text-zinc-400">сом</span>
               </div>
-              <span className="text-[10px] text-zinc-500 mt-1 block">
+              <span className="text-[11px] text-zinc-500 mt-1 block">
                 {data.closing_balance > 0 ? 'К выплате консультанту' : 'Расчеты закрыты'}
               </span>
             </div>
@@ -273,7 +273,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                     <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                       1. Начисления комиссий консультанта
                     </h4>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                       Подключения и ежемесячное сопровождение за {formatMonth(data.month)}
                     </p>
                   </div>
@@ -284,14 +284,14 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
               </div>
 
               {data.accruals.length === 0 ? (
-                <div className="p-6 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
+                <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
                   В этом месяце начислений не зафиксировано
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-zinc-200/60 dark:border-zinc-800 text-zinc-400 font-medium">
+                      <tr className="border-b border-zinc-200/60 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium">
                         <th className="py-2.5 px-3">Магазин / Клиент</th>
                         <th className="py-2.5 px-3">Телефон</th>
                         <th className="py-2.5 px-3">Тип</th>
@@ -305,13 +305,13 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                         <tr key={a.id} className="hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 transition-colors">
                           <td className="py-2.5 px-3 font-medium text-zinc-900 dark:text-zinc-100">
                             <div>{a.seller_name}</div>
-                            <div className="text-[10px] text-zinc-400">{a.store}</div>
+                            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">{a.store}</div>
                           </td>
                           <td className="py-2.5 px-3 font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
                             {formatPhoneDisplay(a.seller_phone)}
                           </td>
                           <td className="py-2.5 px-3">
-                            <span className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
+                            <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider ${
                               a.accrual_type === 'connection'
                                 ? 'bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20'
                                 : 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20'
@@ -321,18 +321,18 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                           </td>
                           <td className="py-2.5 px-3">
                             {a.is_paid ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                 <CheckCircle2 className="w-3 h-3" />
                                 Оплачено
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                                 <Clock className="w-3 h-3" />
                                 Не оплачено
                               </span>
                             )}
                           </td>
-                          <td className="py-2.5 px-3 text-zinc-400 text-[11px] italic">
+                          <td className="py-2.5 px-3 text-zinc-500 dark:text-zinc-400 text-[11px] italic">
                             {a.notes || '—'}
                           </td>
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
@@ -357,7 +357,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                     <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                       2. Удержания и штрафы
                     </h4>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                       Вычеты из баланса консультанта за {formatMonth(data.month)}
                     </p>
                   </div>
@@ -368,14 +368,14 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
               </div>
 
               {data.deductions.length === 0 ? (
-                <div className="p-6 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
+                <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
                   Удержаний в расчетном месяце нет
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-zinc-200/60 dark:border-zinc-800 text-zinc-400 font-medium">
+                      <tr className="border-b border-zinc-200/60 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium">
                         <th className="py-2.5 px-3">Дата проводки</th>
                         <th className="py-2.5 px-3">Основание / Примечание</th>
                         <th className="py-2.5 px-3">Инструмент</th>
@@ -416,7 +416,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                     <h4 className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
                       3. Выплаты (ЗП и авансы)
                     </h4>
-                    <p className="text-[11px] text-zinc-400">
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                       Перечисления средств на счета консультанта за {formatMonth(data.month)}
                     </p>
                   </div>
@@ -427,14 +427,14 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
               </div>
 
               {data.payouts.length === 0 ? (
-                <div className="p-6 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
+                <div className="p-6 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
                   Выплат в расчетном месяце пока не проводилось
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-zinc-200/60 dark:border-zinc-800 text-zinc-400 font-medium">
+                      <tr className="border-b border-zinc-200/60 dark:border-zinc-800 text-zinc-500 dark:text-zinc-400 font-medium">
                         <th className="py-2.5 px-3">Дата выплаты</th>
                         <th className="py-2.5 px-3">Платежный инструмент</th>
                         <th className="py-2.5 px-3">Назначение платежа</th>

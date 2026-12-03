@@ -67,7 +67,7 @@ interface PhoneDuplicateNoticeProps {
 export function PhoneDuplicateNotice({ result, loading, onOpenLead }: PhoneDuplicateNoticeProps) {
   if (loading && !result) {
     return (
-      <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-zinc-400">
+      <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
         <Loader2 className="w-3 h-3 animate-spin" strokeWidth={2} />
         Проверяем номер на дубликаты...
       </p>
@@ -106,12 +106,12 @@ export function PhoneDuplicateNotice({ result, loading, onOpenLead }: PhoneDupli
                       {lead.visible ? lead.client_name || 'Без имени' : 'Лид другого сотрудника'}
                     </span>
                     {statusOpt && (
-                      <span className={`px-1.5 py-0.5 rounded-full border text-[10px] font-semibold ${statusOpt.colorClass}`}>
+                      <span className={`px-1.5 py-0.5 rounded-full border text-[11px] font-semibold ${statusOpt.colorClass}`}>
                         {statusOpt.label}
                       </span>
                     )}
                     <span className="text-zinc-500">{lead.assigned_name || 'не назначен'}</span>
-                    <span className="font-mono text-zinc-400">{formatDateOnly(lead.created_at)}</span>
+                    <span className="font-mono text-zinc-500 dark:text-zinc-400">{formatDateOnly(lead.created_at)}</span>
                   </button>
                 </li>
               );

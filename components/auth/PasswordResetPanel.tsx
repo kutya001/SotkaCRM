@@ -96,7 +96,7 @@ export function PasswordResetPanel({ initialLogin, onBack }: { initialLogin?: st
               Логин
             </label>
             <div className="relative flex items-center">
-              <User className="w-4 h-4 absolute left-3.5 text-zinc-400 pointer-events-none" strokeWidth={1.75} />
+              <User className="w-4 h-4 absolute left-3.5 text-zinc-500 dark:text-zinc-400 pointer-events-none" strokeWidth={1.75} />
               <input
                 id="reset-login"
                 type="text"
@@ -118,7 +118,7 @@ export function PasswordResetPanel({ initialLogin, onBack }: { initialLogin?: st
             {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" strokeWidth={1.75} />}
             <span>Получить код в Telegram</span>
           </button>
-          <p className="text-[11px] text-zinc-400 leading-relaxed">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             Код можно также запросить командой <code className="font-mono">/password</code> в чате с ботом. Если Telegram не подключен, обратитесь к
             администратору — он сбросит пароль.
           </p>
@@ -135,7 +135,7 @@ export function PasswordResetPanel({ initialLogin, onBack }: { initialLogin?: st
               Код из Telegram
             </label>
             <div className="relative flex items-center">
-              <KeyRound className="w-4 h-4 absolute left-3.5 text-zinc-400 pointer-events-none" strokeWidth={1.75} />
+              <KeyRound className="w-4 h-4 absolute left-3.5 text-zinc-500 dark:text-zinc-400 pointer-events-none" strokeWidth={1.75} />
               <input
                 id="reset-code"
                 type="text"
@@ -156,7 +156,7 @@ export function PasswordResetPanel({ initialLogin, onBack }: { initialLogin?: st
               Новый пароль
             </label>
             <div className="relative flex items-center">
-              <Lock className="w-4 h-4 absolute left-3.5 text-zinc-400 pointer-events-none" strokeWidth={1.75} />
+              <Lock className="w-4 h-4 absolute left-3.5 text-zinc-500 dark:text-zinc-400 pointer-events-none" strokeWidth={1.75} />
               <input
                 id="reset-password"
                 type="password"
@@ -175,7 +175,7 @@ export function PasswordResetPanel({ initialLogin, onBack }: { initialLogin?: st
               Повторите пароль
             </label>
             <div className="relative flex items-center">
-              <Lock className="w-4 h-4 absolute left-3.5 text-zinc-400 pointer-events-none" strokeWidth={1.75} />
+              <Lock className="w-4 h-4 absolute left-3.5 text-zinc-500 dark:text-zinc-400 pointer-events-none" strokeWidth={1.75} />
               <input
                 id="reset-confirm"
                 type="password"

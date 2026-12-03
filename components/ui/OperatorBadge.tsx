@@ -32,7 +32,7 @@ export function OperatorBadge({ phone, countryCode, className }: OperatorBadgePr
     <span
       title={`Оператор: ${operator.name} (${operator.company})`}
       className={cn(
-        'inline-flex items-center flex-shrink-0 px-1.5 py-px rounded-md border text-[10px] font-semibold font-sans leading-4',
+        'inline-flex items-center flex-shrink-0 px-1.5 py-px rounded-md border text-[11px] font-semibold font-sans leading-4',
         OPERATOR_TONE[operator.id],
         className
       )}

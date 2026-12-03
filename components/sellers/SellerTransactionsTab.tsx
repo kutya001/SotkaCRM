@@ -147,7 +147,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
       {/* 2. Таблица транзакций */}
       {tx.items.length === 0 ? (
         <div className="py-10 text-center rounded-2xl bg-zinc-50/50 dark:bg-zinc-800/30 border border-zinc-200/60 dark:border-zinc-700/60 space-y-2">
-          <Receipt className="w-8 h-8 text-zinc-400 mx-auto" strokeWidth={1.75} />
+          <Receipt className="w-8 h-8 text-zinc-500 dark:text-zinc-400 mx-auto" strokeWidth={1.75} />
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
             Транзакции в системе Sotka HQ не найдены
           </p>
@@ -188,7 +188,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
                         <FormattedDate date={item.date} type="dateTime" fallback="—" />
                       </td>
                       <td className="py-2 px-3 whitespace-nowrap">
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/50 dark:border-zinc-700/50">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/50 dark:border-zinc-700/50">
                           {item.type || 'Операция'}
                         </span>
                       </td>
@@ -203,10 +203,10 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
                         }`}
                       >
                         {isPositive ? `+${amt.toLocaleString('ru-RU')}` : amt.toLocaleString('ru-RU')}{' '}
-                        <span className="text-[10px] font-normal text-zinc-400">сом</span>
+                        <span className="text-[11px] font-normal text-zinc-500 dark:text-zinc-400">сом</span>
                       </td>
                       <td className="py-2 px-3 text-center whitespace-nowrap">
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                           {item.status || 'Успешно'}
                         </span>
                       </td>

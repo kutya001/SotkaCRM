@@ -82,7 +82,7 @@ export function ColorPicker({
           <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 block">
             {label}
           </label>
-          <span className="text-[10px] font-mono text-zinc-400 uppercase">
+          <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 uppercase">
             {currentValidHex}
           </span>
         </div>
@@ -160,7 +160,7 @@ export function ColorPicker({
         </button>
 
         <div className="flex-1 relative flex items-center">
-          <div className="absolute left-2.5 text-zinc-400 pointer-events-none flex items-center">
+          <div className="absolute left-2.5 text-zinc-500 dark:text-zinc-400 pointer-events-none flex items-center">
             <Hash className="w-3.5 h-3.5" strokeWidth={2} />
           </div>
           <input
@@ -179,7 +179,7 @@ export function ColorPicker({
           />
         </div>
 
-        <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 flex-shrink-0">
+        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/80 flex-shrink-0">
           {isCustomColor ? 'Кастомный' : 'Пресет'}
         </span>
       </div>

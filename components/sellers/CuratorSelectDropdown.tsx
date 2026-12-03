@@ -183,7 +183,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
           </span>
         </div>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform duration-200 ${
+          className={`w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0 transition-transform duration-200 ${
             isOpen ? 'rotate-180' : ''
           }`}
         />
@@ -234,7 +234,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
               }`}
             >
               <div className="flex items-center gap-2 truncate">
-                <UserMinus className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                <UserMinus className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
                 <span className="truncate italic">Не назначен</span>
               </div>
               {isUnassigned && <Check className="w-3.5 h-3.5 text-zinc-500 shrink-0 ml-1" />}
@@ -277,7 +277,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
             })}
 
             {filteredManagers.length === 0 && (
-              <div className="px-3 py-2 text-center text-[11px] text-zinc-400">
+              <div className="px-3 py-2 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
                 Консультант не найден
               </div>
             )}

@@ -504,7 +504,7 @@ function LeadsContent() {
           <span
             className={cn(
               'block font-semibold truncate',
-              isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-900 dark:text-zinc-100'
+              isUnnamedClient(row.client_name) ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-900 dark:text-zinc-100'
             )}
             title={row.client_name || UNNAMED_CLIENT}
           >
@@ -529,7 +529,7 @@ function LeadsContent() {
                     <span className="truncate">{row.point_name}</span>
                   </span>
                 ) : (
-                  <span className="text-zinc-400">—</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">—</span>
                 ),
             },
           ] as ColumnDef<LeadItem>[])
@@ -548,7 +548,7 @@ function LeadsContent() {
               <span className="truncate">{row.instagram}</span>
             </span>
           ) : (
-            <span className="text-zinc-400">—</span>
+            <span className="text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -567,7 +567,7 @@ function LeadsContent() {
               <span className="tabular-nums text-zinc-800 dark:text-zinc-200 truncate">{formatPhoneDisplay(row.phone, row.country_code)}</span>
               {others > 0 && (
                 <span
-                  className="flex-shrink-0 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+                  className="flex-shrink-0 px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
                   title={`Этот номер есть еще у ${others} ${others === 1 ? 'лида' : 'лидов'}`}
                 >
                   Дубль
@@ -593,7 +593,7 @@ function LeadsContent() {
         ],
         textValue: (row) => (row.operator ? KG_OPERATORS[row.operator as MobileOperatorId]?.name || '' : ''),
         renderCell: (row) =>
-          row.operator ? <OperatorBadge phone={row.phone} countryCode={row.country_code} /> : <span className="text-zinc-400">—</span>,
+          row.operator ? <OperatorBadge phone={row.phone} countryCode={row.country_code} /> : <span className="text-zinc-500 dark:text-zinc-400">—</span>,
       },
       {
         key: 'status',
@@ -677,7 +677,7 @@ function LeadsContent() {
           }
           if (!row.assigned_user) {
             return (
-              <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 px-2 py-0.5 rounded-md">
+              <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 px-2 py-0.5 rounded-md">
                 — Не назначен —
               </span>
             );
@@ -708,7 +708,7 @@ function LeadsContent() {
               ],
               renderCell: (row) => {
                 const plan = row.preferred_plan_id ? planById.get(row.preferred_plan_id) : null;
-                if (!row.preferred_plan_id) return <span className="text-zinc-400">—</span>;
+                if (!row.preferred_plan_id) return <span className="text-zinc-500 dark:text-zinc-400">—</span>;
                 // Одна строка: тариф и его цена
                 return (
                   <span className="block truncate" title={plan ? `${plan.plan_name} · ${planPriceLabel(plan)}` : row.preferred_plan_id}>
@@ -736,11 +736,11 @@ function LeadsContent() {
               renderCell: (row) =>
                 row.address ? (
                   <span className="inline-flex items-center gap-1 min-w-0" title={row.address}>
-                    <MapPin className="w-3 h-3 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+                    <MapPin className="w-3 h-3 text-zinc-500 dark:text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
                     <span className="truncate">{row.address}</span>
                   </span>
                 ) : (
-                  <span className="text-zinc-400">—</span>
+                  <span className="text-zinc-500 dark:text-zinc-400">—</span>
                 ),
             },
           ] as ColumnDef<LeadItem>[])
@@ -824,7 +824,7 @@ function LeadsContent() {
           lead.assigned_user ? (
             <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
           ) : (
-            <span className="text-zinc-400">— Не назначен —</span>
+            <span className="text-zinc-500 dark:text-zinc-400">— Не назначен —</span>
           ),
       },
       {
@@ -916,7 +916,7 @@ function LeadsContent() {
           return lead.preferred_plan_id ? (
             <span>{plan ? planOptionLabel(plan) : lead.preferred_plan_id}</span>
           ) : (
-            <span className="text-zinc-400">— Не выбран —</span>
+            <span className="text-zinc-500 dark:text-zinc-400">— Не выбран —</span>
           );
         },
       },
@@ -1567,18 +1567,18 @@ function LeadsContent() {
                   row.assigned_user ? (
                     <EmployeeBadge name={row.assigned_user.full_name} userId={row.assigned_user.user_id} color={row.assigned_user.color} size="xs" />
                   ) : (
-                    <span className="text-[10px] text-amber-600 dark:text-amber-400">Не назначен</span>
+                    <span className="text-[11px] text-amber-600 dark:text-amber-400">Не назначен</span>
                   )
                 ) : (
                   statusOpt && (
-                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusOpt.colorClass}`}>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${statusOpt.colorClass}`}>
                       {StatusIcon && <StatusIcon className="w-3 h-3" strokeWidth={2} />}
                       {statusOpt.label}
                     </span>
                   )
                 )}
               </div>
-              <span className="text-[10px] font-mono text-zinc-400 flex-shrink-0">
+              <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex-shrink-0">
                 <FormattedDate date={row.created_at} type="date" />
               </span>
             </div>
@@ -1592,12 +1592,12 @@ function LeadsContent() {
           />
             )}
             {duplicateCount(row) > 0 && (
-              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+              <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                 Дубль номера
               </span>
             )}
             {row.seller_phone && (
-              <div className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
                 <Store className="w-3 h-3" strokeWidth={2} />
                 Продавец {formatPhoneDisplay(row.seller_phone)}
               </div>
@@ -1733,7 +1733,7 @@ function LeadsContent() {
             <OperatorBadge phone={row.phone} countryCode={row.country_code} className="mr-1 py-0 px-1 text-[9px] leading-[14px] align-[1px]" />
             {when && <span className="tabular-nums">{when}</span>}
             {when && ' · '}
-            <span className={isUnnamedClient(row.client_name) ? 'text-zinc-400 dark:text-zinc-500' : 'text-zinc-700 dark:text-zinc-300'}>
+            <span className={isUnnamedClient(row.client_name) ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-700 dark:text-zinc-300'}>
               {row.client_name || UNNAMED_CLIENT}
             </span>
           </>

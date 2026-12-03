@@ -109,10 +109,10 @@ function PeoplePicker({
             </button>
           );
         })}
-        {visible.length === 0 && <span className="text-xs text-zinc-400">{emptyHint || 'Нет сотрудников'}</span>}
+        {visible.length === 0 && <span className="text-xs text-zinc-500 dark:text-zinc-400">{emptyHint || 'Нет сотрудников'}</span>}
       </div>
       {value.length > 1 && (
-        <p className="text-[10px] text-zinc-400">
+        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
           Участников: {value.length} — бонус делится поровну{value.length === 1 ? '' : ` (по 1/${value.length})`}.{' '}
           {value.map((id) => byId.get(id)?.full_name).filter(Boolean).join(', ')}
         </p>
@@ -296,7 +296,7 @@ export function ConnectionStaffModal({
         {/* Участники подключения */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Участники подключения</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Участники подключения</span>
             {!single && !participantMode && (
               <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 cursor-pointer">
                 <input
@@ -320,12 +320,12 @@ export function ConnectionStaffModal({
               emptyHint="Сотрудников нет"
             />
           ) : (
-            <p className="text-xs text-zinc-400">Состав участников не меняется.</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Состав участников не меняется.</p>
           )}
           {participantsMode === 'set' && participants.length === 0 && (
             <p className="text-[11px] text-rose-500">В подключении должен остаться хотя бы один участник.</p>
           )}
-          <p className="text-[10px] text-zinc-400 leading-relaxed">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             {isCreate
               ? 'Вы — обязательный участник подключения (консультант продавца). Можно добавить до двух коллег: бонус за подключение делится поровну.'
               : 'Первый участник — основной (подключивший, консультант продавца). Бонус за подключение делится поровну между участниками; при изменении состава неоплаченные доли пересчитываются.'}
@@ -353,8 +353,8 @@ export function ConnectionStaffModal({
         {/* Сопровождение по месяцам */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">Сопровождение по месяцам</span>
-            <span className="text-[10px] text-zinc-400">подтверждается при начислении</span>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Сопровождение по месяцам</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">подтверждается при начислении</span>
           </div>
           <div className="space-y-2">
             {Array.from({ length: monthsCount }, (_, i) => i + 1).map((index) => {
@@ -372,10 +372,10 @@ export function ConnectionStaffModal({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">{index}-й месяц</span>
-                      {monthLabel && <span className="text-[10px] text-zinc-400 font-mono ml-2">{monthLabel}</span>}
+                      {monthLabel && <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono ml-2">{monthLabel}</span>}
                     </div>
                     {accrued.length > 0 ? (
-                      <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                      <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                         начислено {accrued[0].accrued_month ? formatMonth(accrued[0].accrued_month) : ''}
                       </span>
                     ) : !single ? (
@@ -406,22 +406,22 @@ export function ConnectionStaffModal({
                         emptyHint="Сотрудников нет"
                       />
                       {!participantMode && value.length === 0 && (
-                        <p className="text-[10px] text-zinc-400">
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                           Как у подключения{effectiveParticipantsNames ? `: ${effectiveParticipantsNames}` : ''} — все участники сопровождают этот месяц.
                         </p>
                       )}
                       {participantMode && effectiveValue.length === 1 && (
-                        <p className="text-[10px] text-zinc-400">Последнего сопровождающего исключить нельзя.</p>
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Последнего сопровождающего исключить нельзя.</p>
                       )}
                     </>
                   ) : (
-                    <p className="text-[11px] text-zinc-400">Не меняется.</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Не меняется.</p>
                   )}
                 </div>
               );
             })}
           </div>
-          <p className="text-[10px] text-zinc-400 leading-relaxed">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
             По умолчанию месяц сопровождают все участники подключения. Бонус за сопровождение делится поровну между
             сопровождающими месяца и начисляется им в момент начисления за этот месяц; до этого состав можно изменить.
           </p>

@@ -212,7 +212,7 @@ export function ScriptEditorModal({ script, defaultCategory, managerName, onClos
           required
           htmlFor="script-body"
           hint="{имя} — имя клиента, {менеджер} — имя сотрудника. Поля в [квадратных скобках] заполняются перед отправкой: дата, время, интервал, дата и время, выбор из вариантов или свой текст."
-          labelRight={<span className="text-[11px] tabular-nums text-zinc-400">{form.body.length} / {SCRIPT_LIMITS.body}</span>}
+          labelRight={<span className="text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">{form.body.length} / {SCRIPT_LIMITS.body}</span>}
         >
           <div className="space-y-2">
             <div className="flex flex-wrap gap-1.5">

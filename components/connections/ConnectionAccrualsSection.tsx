@@ -164,26 +164,26 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
       case 'accrual_connection':
       case 'connection':
         return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20">
             Подключение
           </span>
         );
       case 'accrual_maintenance':
       case 'maintenance':
         return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
             Сопровождение
           </span>
         );
       case 'advance':
         return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
             Аванс
           </span>
         );
       default:
         return (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border border-zinc-500/20">
+          <span className="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border border-zinc-500/20">
             {opType}
           </span>
         );
@@ -192,7 +192,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
 
   if (isLoading) {
     return (
-      <div className="p-4 flex items-center justify-center gap-2 text-zinc-400 text-xs">
+      <div className="p-4 flex items-center justify-center gap-2 text-zinc-500 dark:text-zinc-400 text-xs">
         <Loader2 className="w-4 h-4 animate-spin text-purple-500" />
         <span>Загрузка реальных проводок...</span>
       </div>
@@ -213,7 +213,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
             <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
               Реальные проводки начислений
             </h4>
-            <p className="text-[10px] text-zinc-400">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
               Фактические записи из регистра операций по ЗП
             </p>
           </div>
@@ -224,7 +224,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
       </div>
 
       {postings.length === 0 ? (
-        <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/60 dark:border-zinc-700/60 text-center text-xs text-zinc-400">
+        <div className="p-4 rounded-xl bg-zinc-50 dark:bg-zinc-800/40 border border-zinc-200/60 dark:border-zinc-700/60 text-center text-xs text-zinc-500 dark:text-zinc-400">
           Фактические проводки по данному подключению пока отсутствуют
         </div>
       ) : (
@@ -240,7 +240,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
                 <span className="font-mono text-xs font-semibold text-zinc-700 dark:text-zinc-200">
                   {item.settlement_month ? formatMonth(item.settlement_month) : '—'}
                 </span>
-                <span className="text-[11px] text-zinc-400 font-mono">
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
                   {item.actual_date ? (
                     <FormattedDate date={item.actual_date} type="dateOnly" />
                   ) : (
@@ -254,7 +254,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
                 )}
                 {item.note && (
                   <span
-                    className="text-[11px] text-zinc-400 dark:text-zinc-500 italic truncate max-w-[150px]"
+                    className="text-[11px] text-zinc-500 dark:text-zinc-400 italic truncate max-w-[150px]"
                     title={item.note}
                   >
                     ({item.note})
@@ -269,7 +269,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
                 </span>
 
                 <span
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
                     item.is_paid || item.status === 'completed'
                       ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                       : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
@@ -285,7 +285,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
                       type="button"
                       onClick={() => openEditModal(item)}
                       title="Редактировать проводку"
-                      className="p-1 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60 transition-colors"
+                      className="p-1 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60 transition-colors"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>

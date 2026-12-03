@@ -169,7 +169,7 @@ export function ScriptFieldInputs({ fields, values, onChange }: ScriptFieldInput
   if (fields.length === 0) return null;
   return (
     <div className="space-y-3 p-3.5 rounded-2xl border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/80 dark:bg-zinc-900/50">
-      <p className="text-[10px] uppercase tracking-wider font-semibold text-zinc-400">Заполните для сообщения</p>
+      <p className="text-[11px] uppercase tracking-wider font-semibold text-zinc-500 dark:text-zinc-400">Заполните для сообщения</p>
       {fields.map((field) => {
         const Icon = TYPE_ICON[field.type];
         const value = values[field.key] || '';
@@ -180,7 +180,7 @@ export function ScriptFieldInputs({ fields, values, onChange }: ScriptFieldInput
               htmlFor={`script-field-${field.key.replace(/[^a-zа-я0-9]+/gi, '-')}`}
               className="flex items-center gap-1.5 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
             >
-              <Icon className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />
+              <Icon className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
               {field.label}
             </label>
             <FieldControl field={field} value={value} onChange={(raw) => onChange(field.key, raw)} />

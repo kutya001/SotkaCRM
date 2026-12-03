@@ -423,6 +423,9 @@ interface ColumnFilterPopoverProps<T extends Record<string, any>> {
   onClose: () => void;
   options: { value: string; label: string; count?: number }[];
   isRightAligned?: boolean;
+  /** Положение кнопки воронки: окно открывается поверх страницы и не обрезается рамкой таблицы */
+  anchor: { top: number; bottom: number; left: number; right: number };
+  panelRef: React.RefObject<HTMLDivElement | null>;
 }
 
 function ColumnFilterPopover<T extends Record<string, any>>({
@@ -433,8 +436,28 @@ function ColumnFilterPopover<T extends Record<string, any>>({
   onClose,
   options,
   isRightAligned,
+  anchor,
+  panelRef,
 }: ColumnFilterPopoverProps<T>) {
   const [optionSearch, setOptionSearch] = React.useState('');
+  // Под кнопкой, если помещается, иначе над ней; по горизонтали — в пределах экрана
+  const [place, setPlace] = React.useState<React.CSSProperties | null>(null);
+  React.useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = el.offsetWidth;
+    const height = el.offsetHeight;
+    const left = Math.max(8, Math.min(isRightAligned ? anchor.right - width : anchor.left, vw - width - 8));
+    const below = vh - anchor.bottom - 16;
+    const above = anchor.top - 16;
+    setPlace(
+      height <= below || below >= above
+        ? { top: anchor.bottom + 8, left, maxHeight: below }
+        : { bottom: vh - anchor.top + 8, left, maxHeight: above }
+    );
+  }, [anchor, isRightAligned, panelRef]);
   const isActive = isColumnFilterActive(filterState);
 
   const filteredOptions = React.useMemo(() => {
@@ -447,12 +470,15 @@ function ColumnFilterPopover<T extends Record<string, any>>({
     column.type === 'number' || column.type === 'currency' || column.filterType === 'range';
   const isDate = column.type === 'date' || column.filterType === 'dateRange';
 
-  return (
+  if (typeof document === 'undefined') return null;
+  return createPortal(
     <div
+      ref={panelRef}
+      role="dialog"
+      aria-label={`Фильтр: ${column.label}`}
       onClick={(e) => e.stopPropagation()}
-      className={`absolute top-full mt-2 z-50 w-72 sm:w-80 max-w-[calc(100vw-32px)] p-3.5 rounded-2xl backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-3 animate-in fade-in zoom-in-95 duration-100 ${
-        isRightAligned ? 'right-0' : 'left-0 sm:left-auto sm:right-0 md:left-0'
-      }`}
+      style={{ position: 'fixed', ...(place || { top: anchor.bottom + 8, left: anchor.left }), visibility: place ? 'visible' : 'hidden' }}
+      className="z-50 w-72 sm:w-80 max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain p-3.5 rounded-2xl backdrop-blur-2xl bg-white/95 dark:bg-zinc-900/95 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl space-y-3 animate-in fade-in zoom-in-95 duration-100"
     >
       {/* Шапка поповера */}
       <div className="flex items-center justify-between pb-2 border-b border-zinc-200/60 dark:border-zinc-800/60">
@@ -465,7 +491,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
         <button
           type="button"
           onClick={onClose}
-          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
           title="Закрыть"
         >
           <X className="w-3.5 h-3.5" strokeWidth={2} />
@@ -480,7 +506,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
           </span>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] text-zinc-400 block mb-0.5">От</label>
+              <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">От</label>
               <input
                 type="number"
                 placeholder="Мин."
@@ -490,7 +516,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
               />
             </div>
             <div>
-              <label className="text-[10px] text-zinc-400 block mb-0.5">До</label>
+              <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">До</label>
               <input
                 type="number"
                 placeholder="Макс."
@@ -511,7 +537,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
           </span>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] text-zinc-400 block mb-0.5">С даты</label>
+              <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">С даты</label>
               <input
                 type="date"
                 value={filterState.rangeMin ?? ''}
@@ -520,7 +546,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
               />
             </div>
             <div>
-              <label className="text-[10px] text-zinc-400 block mb-0.5">По дату</label>
+              <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">По дату</label>
               <input
                 type="date"
                 value={filterState.rangeMax ?? ''}
@@ -536,7 +562,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
       {!isNumeric && !isDate && (
         <div className="space-y-1.5">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               placeholder="Поиск по подстроке..."
@@ -548,7 +574,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
               <button
                 type="button"
                 onClick={() => onUpdate({ search: '' })}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -570,7 +596,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
                     selectedValues: options.map((o) => o.value),
                   })
                 }
-                className="text-[10px] text-blue-600 dark:text-blue-400 hover:underline font-medium"
+                className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline font-medium"
               >
                 Все
               </button>
@@ -578,7 +604,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
               <button
                 type="button"
                 onClick={() => onUpdate({ selectedValues: [] })}
-                className="text-[10px] text-zinc-500 hover:underline font-medium"
+                className="text-[11px] text-zinc-500 hover:underline font-medium"
               >
                 Снять
               </button>
@@ -623,7 +649,7 @@ function ColumnFilterPopover<T extends Record<string, any>>({
                     </span>
                   </div>
                   {opt.count !== undefined && (
-                    <span className="text-[10px] font-mono text-zinc-400 flex-shrink-0">
+                    <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex-shrink-0">
                       {opt.count}
                     </span>
                   )}
@@ -653,7 +679,8 @@ function ColumnFilterPopover<T extends Record<string, any>>({
           Готово
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -929,7 +956,7 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
                   <Check className="w-3 h-3 text-emerald-500" strokeWidth={2} />
                 ) : (
                   <Copy
-                    className="w-3 h-3 text-zinc-400 group-hover:opacity-100 opacity-0 transition-opacity"
+                    className="w-3 h-3 text-zinc-500 dark:text-zinc-400 group-hover:opacity-100 opacity-0 transition-opacity"
                     strokeWidth={1.75}
                   />
                 )}
@@ -974,7 +1001,7 @@ const DataJournalTableRowInner = <T extends Record<string, any>>({
               e.stopPropagation();
               onRowContextMenu(e, row);
             }}
-            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60 transition-colors opacity-60 group-hover:opacity-100"
+            className="inline-flex items-center justify-center w-7 h-7 rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60 transition-colors opacity-60 group-hover:opacity-100"
           >
             <MoreHorizontal className="w-4 h-4" strokeWidth={2} />
           </button>
@@ -1192,7 +1219,7 @@ const DataJournalCardInner = <T extends Record<string, any>>({
           )}
           {!cardSubtitle && phoneText && <OperatorBadge phone={rawPhone} className="mt-1" />}
           {rowTone && (
-            <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+            <span className="mt-1 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
               {rowTone.label}
             </span>
           )}
@@ -1215,7 +1242,7 @@ const DataJournalCardInner = <T extends Record<string, any>>({
             const val = row[col.key];
             return (
               <div key={col.key} className="flex items-center justify-between gap-3 text-xs min-w-0">
-                <span className="text-zinc-400 text-[11px] flex-shrink-0">{col.label}:</span>
+                <span className="text-zinc-500 dark:text-zinc-400 text-[11px] flex-shrink-0">{col.label}:</span>
                 <span className="min-w-0 flex justify-end overflow-hidden text-right font-medium text-zinc-900 dark:text-zinc-100 [&>*]:max-w-full">
                   {col.renderCell ? (
                     col.renderCell(row, val)
@@ -1454,7 +1481,7 @@ const DataJournalListItemInner = <T extends Record<string, any>>({
               onOpenStatus?.(row, statusOptions || []);
             }}
             className={cn(
-              'h-7 max-w-[42%] pl-2 pr-1.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 flex-shrink-0 active:scale-95 transition-transform',
+              'tap-target relative h-7 max-w-[42%] pl-2 pr-1.5 rounded-full border text-[11px] font-semibold flex items-center gap-1 flex-shrink-0 active:scale-95 transition-transform',
               statusOpt.colorClass
             )}
             title="Сменить статус"
@@ -1605,7 +1632,7 @@ function SortRulesEditor<T extends Record<string, any>>({
     <div className="rounded-xl border border-zinc-200/70 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30 p-3 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200">
-          <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" strokeWidth={1.75} />
+          <ArrowUpDown className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
           Сортировка
         </span>
         {rules.length > 0 ? (
@@ -1613,7 +1640,7 @@ function SortRulesEditor<T extends Record<string, any>>({
             Сбросить сортировку
           </button>
         ) : (
-          <span className="text-[11px] text-zinc-400">Порядок по умолчанию</span>
+          <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Порядок по умолчанию</span>
         )}
       </div>
 
@@ -1655,7 +1682,7 @@ function SortRulesEditor<T extends Record<string, any>>({
               <button
                 type="button"
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}
-                className="h-8 w-8 rounded-xl flex items-center justify-center text-zinc-400 hover:text-rose-500 hover:bg-rose-500/10 flex-shrink-0"
+                className="h-8 w-8 rounded-xl flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-rose-500 dark:hover:text-rose-500 hover:bg-rose-500/10 flex-shrink-0"
                 title="Убрать уровень"
                 aria-label={`Убрать уровень ${index + 1}`}
               >
@@ -1858,7 +1885,7 @@ function DataJournalContextMenuInner<T extends Record<string, any>>({
           }}
           className="w-full text-left px-3 py-2 rounded-xl text-xs font-semibold text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center gap-2.5 transition-colors"
         >
-          <Eye className="w-4 h-4 text-zinc-400" strokeWidth={1.75} />
+          <Eye className="w-4 h-4 text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
           <span>Просмотр / Изменить</span>
         </button>
       )}
@@ -2405,6 +2432,9 @@ export function DataJournal<T extends Record<string, any>>({
 
   const [activeFilterColumnKey, setActiveFilterColumnKey] = React.useState<string | null>(null);
   const filterPopoverRef = React.useRef<HTMLDivElement | null>(null);
+  // Окно фильтра колонки — в портале: его ref и положение кнопки воронки на момент открытия
+  const filterPanelRef = React.useRef<HTMLDivElement | null>(null);
+  const [filterAnchor, setFilterAnchor] = React.useState<{ top: number; bottom: number; left: number; right: number } | null>(null);
 
   // Карточный режим: фильтры и группировка
   const [isCardFiltersOpen, setIsCardFiltersOpen] = React.useState(false);
@@ -2439,6 +2469,24 @@ export function DataJournal<T extends Record<string, any>>({
   // Окно «Колонки» с его кнопкой: клик по другим кнопкам панели тоже закрывает окно
   const columnsMenuRef = React.useRef<HTMLDivElement | null>(null);
 
+  // Окно фильтра колонки стоит у кнопки воронки: прокрутка страницы или таблицы и смена размера окна его закрывают
+  React.useEffect(() => {
+    if (!activeFilterColumnKey) return;
+    const close = (e: Event) => {
+      const panel = filterPanelRef.current;
+      if (e.type === 'scroll' && panel?.contains(e.target as Node)) return;
+      // Клавиатура телефона при вводе в поле фильтра меняет размер и прокрутку окна — это не повод закрывать
+      if (panel?.contains(document.activeElement)) return;
+      setActiveFilterColumnKey(null);
+    };
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [activeFilterColumnKey]);
+
   // Click outside обработчик для всех поповеров и выпадающих меню
   React.useEffect(() => {
     function handleClickOutside(event: PointerEvent) {
@@ -2446,7 +2494,11 @@ export function DataJournal<T extends Record<string, any>>({
       if (columnsMenuRef.current && !columnsMenuRef.current.contains(target)) {
         setActiveDropdown(null);
       }
-      if (filterPopoverRef.current && !filterPopoverRef.current.contains(target)) {
+      if (
+        filterPopoverRef.current &&
+        !filterPopoverRef.current.contains(target) &&
+        !filterPanelRef.current?.contains(target)
+      ) {
         setActiveFilterColumnKey(null);
       }
       if (mobileGroupByRef.current && !mobileGroupByRef.current.contains(target)) {
@@ -3120,7 +3172,7 @@ export function DataJournal<T extends Record<string, any>>({
                 (на экранах < md поиск всегда в MobileHeader) */}
             {!hasHeaderSearch && (
               <div className="relative hidden md:flex w-48 lg:w-64 flex-shrink-0">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 dark:text-zinc-400" />
                 <input
                   type="text"
                   placeholder={searchPlaceholder}
@@ -3132,7 +3184,7 @@ export function DataJournal<T extends Record<string, any>>({
                   <button
                     type="button"
                     onClick={clearSearch}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                     title="Очистить поиск"
                   >
                     <X className="w-3.5 h-3.5" strokeWidth={2} />
@@ -3174,7 +3226,7 @@ export function DataJournal<T extends Record<string, any>>({
             {/* [ Поиск ]: только если поиск не вынесен в шапку приложения (на экранах < md — MobileHeader) */}
             {!hasHeaderSearch && (
               <div className="relative hidden md:flex w-44 lg:w-56 flex-shrink-0">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-500 dark:text-zinc-400" />
                 <input
                   type="text"
                   placeholder={searchPlaceholder}
@@ -3186,7 +3238,7 @@ export function DataJournal<T extends Record<string, any>>({
                   <button
                     type="button"
                     onClick={clearSearch}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                   >
                     <X className="w-3.5 h-3.5" strokeWidth={2} />
                   </button>
@@ -3252,7 +3304,7 @@ export function DataJournal<T extends Record<string, any>>({
                     <button
                       type="button"
                       onClick={() => setIsMobileGroupByOpen(false)}
-                      className="text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                      className="text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                       aria-label="Закрыть"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -3300,7 +3352,7 @@ export function DataJournal<T extends Record<string, any>>({
 
             {/* [ Группировка: десктопный селектор ] */}
             <div className="hidden md:flex items-center gap-1.5 bg-white/60 dark:bg-zinc-900/60 border border-zinc-200/80 dark:border-zinc-800 rounded-xl px-2.5 h-11 flex-shrink-0">
-              <Layers className="w-4 h-4 text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
+              <Layers className="w-4 h-4 text-zinc-500 dark:text-zinc-400 flex-shrink-0" strokeWidth={1.75} />
               <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
                 Группировка:
               </span>
@@ -3343,7 +3395,7 @@ export function DataJournal<T extends Record<string, any>>({
                     {filterBadgeCount}
                   </span>
                 )}
-                <ChevronDown className="w-3.5 h-3.5 text-zinc-400 hidden md:inline" strokeWidth={1.75} />
+                <ChevronDown className="w-3.5 h-3.5 opacity-60 hidden md:inline" strokeWidth={1.75} />
               </button>
 
               {/* Окно фильтров карточного режима: любое поле записи */}
@@ -3388,7 +3440,7 @@ export function DataJournal<T extends Record<string, any>>({
                     {/* Активные фильтры: снять — крестиком, все сразу — «Сбросить все» внизу */}
                     {filterBadgeCount > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 pb-1">
-                        <span className="text-[11px] font-medium text-zinc-400">Активные фильтры:</span>
+                        <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Активные фильтры:</span>
                         {activeFilterChips}
                       </div>
                     )}
@@ -3436,12 +3488,12 @@ export function DataJournal<T extends Record<string, any>>({
                               </span>
                               <div className="flex items-center gap-1.5">
                                 {isColFiltered && (
-                                  <span className="text-[10px] text-blue-600 dark:text-blue-400 font-bold">
+                                  <span className="text-[11px] text-blue-600 dark:text-blue-400 font-bold">
                                     Активен
                                   </span>
                                 )}
                                 <ChevronDown
-                                  className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
+                                  className={`w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 transition-transform ${
                                     isExpanded ? 'rotate-180' : ''
                                   }`}
                                 />
@@ -3455,7 +3507,7 @@ export function DataJournal<T extends Record<string, any>>({
                                 col.filterType === 'range' ? (
                                   <div className="grid grid-cols-2 gap-2 pt-2">
                                     <div>
-                                      <label className="text-[10px] text-zinc-400 block mb-0.5">
+                                      <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">
                                         От
                                       </label>
                                       <input
@@ -3471,7 +3523,7 @@ export function DataJournal<T extends Record<string, any>>({
                                       />
                                     </div>
                                     <div>
-                                      <label className="text-[10px] text-zinc-400 block mb-0.5">
+                                      <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">
                                         До
                                       </label>
                                       <input
@@ -3490,7 +3542,7 @@ export function DataJournal<T extends Record<string, any>>({
                                 ) : col.type === 'date' || col.filterType === 'dateRange' ? (
                                   <div className="grid grid-cols-2 gap-2 pt-2">
                                     <div>
-                                      <label className="text-[10px] text-zinc-400 block mb-0.5">
+                                      <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">
                                         С даты
                                       </label>
                                       <input
@@ -3505,7 +3557,7 @@ export function DataJournal<T extends Record<string, any>>({
                                       />
                                     </div>
                                     <div>
-                                      <label className="text-[10px] text-zinc-400 block mb-0.5">
+                                      <label className="text-[11px] text-zinc-500 dark:text-zinc-400 block mb-0.5">
                                         По дату
                                       </label>
                                       <input
@@ -3562,7 +3614,7 @@ export function DataJournal<T extends Record<string, any>>({
                                                 <span className="truncate">{opt.label}</span>
                                               </span>
                                               {opt.count !== undefined && (
-                                                <span className="text-[10px] text-zinc-400 font-mono">
+                                                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
                                                   {opt.count}
                                                 </span>
                                               )}
@@ -3612,7 +3664,7 @@ export function DataJournal<T extends Record<string, any>>({
             >
               <SlidersHorizontal className="w-4 h-4" strokeWidth={1.75} />
               <span className="hidden md:inline">Колонки</span>
-              <ChevronDown className="w-3.5 h-3.5 text-zinc-400 hidden md:inline" strokeWidth={1.75} />
+              <ChevronDown className="w-3.5 h-3.5 opacity-60 hidden md:inline" strokeWidth={1.75} />
             </button>
 
             {activeDropdown === 'columns' && (
@@ -3622,12 +3674,12 @@ export function DataJournal<T extends Record<string, any>>({
                     <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">
                       Колонки
                     </span>
-                    <span className="text-[10px] text-zinc-400">Видимость и порядок</span>
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Видимость и порядок</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveDropdown(null)}
-                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
                   >
                     <X className="w-3.5 h-3.5" strokeWidth={1.75} />
                   </button>
@@ -3655,13 +3707,13 @@ export function DataJournal<T extends Record<string, any>>({
                             onChange={() => toggleColumnVisibility(col.key)}
                             className="rounded border-zinc-300 dark:border-zinc-700 text-zinc-900 focus:ring-0"
                           />
-                          <span className={`truncate ${col.technical ? 'text-zinc-400' : ''}`}>{col.label}</span>
+                          <span className={`truncate ${col.technical ? 'text-zinc-500 dark:text-zinc-400' : ''}`}>{col.label}</span>
                         </label>
                         <button
                           type="button"
                           disabled={index === 0}
                           onClick={() => moveColumn(col.key, -1)}
-                          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 disabled:opacity-25 disabled:cursor-not-allowed"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 disabled:opacity-25 disabled:cursor-not-allowed"
                           title="Переместить выше"
                           aria-label="Переместить выше"
                         >
@@ -3671,7 +3723,7 @@ export function DataJournal<T extends Record<string, any>>({
                           type="button"
                           disabled={index === columnsOrder.length - 1}
                           onClick={() => moveColumn(col.key, 1)}
-                          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 disabled:opacity-25 disabled:cursor-not-allowed"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/70 dark:hover:bg-zinc-700/70 disabled:opacity-25 disabled:cursor-not-allowed"
                           title="Переместить ниже"
                           aria-label="Переместить ниже"
                         >
@@ -3681,7 +3733,7 @@ export function DataJournal<T extends Record<string, any>>({
                     );
                   })}
                 </div>
-                <p className="text-[10px] text-zinc-400 leading-snug pt-1 border-t border-zinc-200/60 dark:border-zinc-800/60">
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-snug pt-1 border-t border-zinc-200/60 dark:border-zinc-800/60">
                   Порядок меняется стрелками или перетаскиванием; служебные поля (ID) по умолчанию скрыты.
                 </p>
               </div>
@@ -3738,7 +3790,7 @@ export function DataJournal<T extends Record<string, any>>({
                   className={`w-9 h-9 p-2 rounded-lg transition-all flex items-center justify-center ${
                     viewMode === mode
                       ? 'bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-sm'
-                      : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-300'
                   }`}
                   title={VIEW_MODE_META[mode].label}
                   aria-label={VIEW_MODE_META[mode].label}
@@ -3754,7 +3806,7 @@ export function DataJournal<T extends Record<string, any>>({
       {/* Активные фильтры чипами: на компьютере — над таблицей, на телефоне — только в окне «Фильтры и сортировка» */}
       {filterBadgeCount > 0 && (
         <div className="hidden md:flex flex-wrap items-center gap-2 px-1">
-          <span className="text-[11px] font-medium text-zinc-400">Активные фильтры:</span>
+          <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">Активные фильтры:</span>
           {activeFilterChips}
           <button
             type="button"
@@ -3834,10 +3886,12 @@ export function DataJournal<T extends Record<string, any>>({
                     const options = getColumnFilterOptions(col, data);
                     const isRightAligned = colIndex >= orderedColumns.length - 2;
 
+                    const canSort = col.sortable !== false;
                     return (
                       <th
                         key={col.key}
                         style={{ width: `${width}px`, minWidth: `${col.minWidth || 80}px` }}
+                        aria-sort={canSort ? (isSorted ? (sortOrder === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
                         draggable
                         onDragStart={(e) => handleDragStart(e, col.key)}
                         onDragOver={handleDragOver}
@@ -3849,22 +3903,35 @@ export function DataJournal<T extends Record<string, any>>({
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1.5">
-                          {/* Сортировка и заголовок */}
+                          {/* Сортировка и заголовок: доступна и с клавиатуры (Tab, Enter или пробел) */}
                           <div
-                            onClick={() => col.sortable !== false && handleSort(col.key)}
-                            className={`flex items-center gap-1.5 flex-1 min-w-0 ${
-                              col.sortable !== false
+                            onClick={() => canSort && handleSort(col.key)}
+                            role={canSort ? 'button' : undefined}
+                            tabIndex={canSort ? 0 : undefined}
+                            title={canSort ? `Сортировать: ${col.label}` : undefined}
+                            onKeyDown={
+                              canSort
+                                ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleSort(col.key);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            className={`flex items-center gap-1.5 flex-1 min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40 ${
+                              canSort
                                 ? 'cursor-pointer hover:text-zinc-900 dark:hover:text-white'
                                 : ''
                             }`}
                           >
                             <GripVertical
-                              className="w-3 h-3 text-zinc-400 opacity-0 group-hover:opacity-100 cursor-grab transition-opacity flex-shrink-0"
+                              className="w-3 h-3 text-zinc-500 dark:text-zinc-400 opacity-0 group-hover:opacity-100 cursor-grab transition-opacity flex-shrink-0"
                               strokeWidth={1.75}
                             />
                             <span className="truncate">{col.label}</span>
                             {col.sortable !== false && (
-                              <span className="text-zinc-400 flex-shrink-0">
+                              <span className="text-zinc-500 dark:text-zinc-400 flex-shrink-0">
                                 {isSorted && sortRules.length > 1 && (
                                   <span className="mr-0.5 text-[9px] font-bold text-zinc-900 dark:text-zinc-100">{sortIndex + 1}</span>
                                 )}
@@ -3882,7 +3949,7 @@ export function DataJournal<T extends Record<string, any>>({
                                   )
                                 ) : (
                                   <ArrowUpDown
-                                    className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity"
+                                    className="w-3 h-3 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"
                                     strokeWidth={1.75}
                                   />
                                 )}
@@ -3900,6 +3967,8 @@ export function DataJournal<T extends Record<string, any>>({
                                 aria-expanded={isFilterOpen}
                                 onClick={(e) => {
                                   e.stopPropagation();
+                                  const r = e.currentTarget.getBoundingClientRect();
+                                  setFilterAnchor({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
                                   setActiveFilterColumnKey(
                                     isFilterOpen ? null : col.key
                                   );
@@ -3907,14 +3976,14 @@ export function DataJournal<T extends Record<string, any>>({
                                 className={`p-1.5 rounded-lg transition-all flex items-center gap-1 ${
                                   isColFiltered
                                     ? 'bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-500/40 shadow-sm'
-                                    : 'text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800'
+                                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 hover:bg-zinc-200/60 dark:hover:bg-zinc-800'
                                 }`}
                                 title={`Фильтр: ${col.label}`}
                                 aria-label={`Фильтр по колонке ${col.label}`}
                               >
                                 <Filter
                                   className="w-3.5 h-3.5"
-                                  strokeWidth={isColFiltered ? 2.25 : 1.75}
+                                  strokeWidth={isColFiltered ? 2 : 1.75}
                                 />
                                 {filterBadge > 0 && (
                                   <span className="min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[9px] font-bold flex items-center justify-center">
@@ -3924,20 +3993,20 @@ export function DataJournal<T extends Record<string, any>>({
                               </button>
 
                               {/* Контекстный поповер фильтра колонки */}
-                              {isFilterOpen && (
-                                <div>
-                                  <ColumnFilterPopover
-                                    column={col}
-                                    filterState={colFilter}
-                                    onUpdate={(updates) =>
-                                      updateColumnFilter(col.key, updates)
-                                    }
-                                    onReset={() => resetColumnFilter(col.key)}
-                                    onClose={() => setActiveFilterColumnKey(null)}
-                                    options={options}
-                                    isRightAligned={isRightAligned}
-                                  />
-                                </div>
+                              {isFilterOpen && filterAnchor && (
+                                <ColumnFilterPopover
+                                  column={col}
+                                  filterState={colFilter}
+                                  onUpdate={(updates) =>
+                                    updateColumnFilter(col.key, updates)
+                                  }
+                                  onReset={() => resetColumnFilter(col.key)}
+                                  onClose={() => setActiveFilterColumnKey(null)}
+                                  options={options}
+                                  isRightAligned={isRightAligned}
+                                  anchor={filterAnchor}
+                                  panelRef={filterPanelRef}
+                                />
                               )}
                             </div>
                           )}
@@ -3962,7 +4031,7 @@ export function DataJournal<T extends Record<string, any>>({
                   <tr>
                     <td
                       colSpan={orderedColumns.length + (enableSelection ? 1 : 0) + 1}
-                      className="px-4 py-16 text-center text-zinc-400"
+                      className="px-4 py-16 text-center text-zinc-500 dark:text-zinc-400"
                     >
                       {emptyMessage}
                     </td>
@@ -4058,7 +4127,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="tap-target relative p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Предыдущая страница"
               >
                 <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
@@ -4072,7 +4141,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage >= totalPages}
-                className="p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="tap-target relative p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Следующая страница"
               >
                 <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
@@ -4102,7 +4171,7 @@ export function DataJournal<T extends Record<string, any>>({
                         {group.groupLabel}
                       </span>
                     )}
-                    <span className="px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[10px] font-mono font-bold">
+                    <span className="px-2 py-0.5 rounded-full bg-zinc-200/80 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-[11px] font-mono font-bold">
                       {group.items.length}
                     </span>
                   </div>
@@ -4181,7 +4250,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="tap-target relative p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Предыдущая страница"
               >
                 <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
@@ -4195,7 +4264,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage >= totalPages}
-                className="p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="tap-target relative p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Следующая страница"
               >
                 <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
@@ -4211,7 +4280,7 @@ export function DataJournal<T extends Record<string, any>>({
           ) : (
           <div className={`relative z-10 ${CARD_GRID_CLASS}`}>
             {paginatedData.length === 0 ? (
-              <div className="col-span-full p-8 text-center rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-xs text-zinc-400">
+              <div className="col-span-full p-8 text-center rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-xs text-zinc-500 dark:text-zinc-400">
                 {emptyMessage}
               </div>
             ) : renderCard ? (
@@ -4281,7 +4350,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="tap-target relative p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Предыдущая страница"
               >
                 <ChevronLeft className="w-4 h-4" strokeWidth={1.75} />
@@ -4295,7 +4364,7 @@ export function DataJournal<T extends Record<string, any>>({
                 type="button"
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage >= totalPages}
-                className="p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                className="tap-target relative p-1.5 rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 text-zinc-700 dark:text-zinc-300 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
                 title="Следующая страница"
               >
                 <ChevronRight className="w-4 h-4" strokeWidth={1.75} />
@@ -4363,7 +4432,7 @@ export function DataJournal<T extends Record<string, any>>({
             <button
               type="button"
               onClick={() => onSelectionChange?.([])}
-              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors ml-1"
+              className="tap-target relative p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors ml-1"
               title="Снять выделение"
               aria-label="Снять выделение"
             >

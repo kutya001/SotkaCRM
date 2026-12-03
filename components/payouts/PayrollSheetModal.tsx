@@ -176,7 +176,7 @@ export function PayrollSheetModal({
   const renderOperationsTable = (rows: PayrollOperationRow[], forcedSign?: '+' | '-') => {
     if (rows.length === 0) {
       return (
-        <div className="py-8 text-center text-xs text-zinc-400">
+        <div className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
           За выбранный месяц операции этого типа отсутствуют
         </div>
       );
@@ -227,7 +227,7 @@ export function PayrollSheetModal({
                         <Link
                           href={`/connections?search=${encodeURIComponent(row.connection_id)}`}
                           onClick={onClose}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-[10px] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-[11px] transition-colors cursor-pointer"
                           title="Открыть сделку (Подключение)"
                         >
                           <ExternalLink className="w-2.5 h-2.5" />
@@ -236,12 +236,12 @@ export function PayrollSheetModal({
                       )}
                     </div>
                     {(row.note || row.comment || row.description) && (
-                      <span className="block text-[10px] text-zinc-400 truncate max-w-[240px]">
+                      <span className="block text-[11px] text-zinc-500 dark:text-zinc-400 truncate max-w-[240px]">
                         {row.note || row.comment || row.description}
                       </span>
                     )}
                     {row.seller_phone && !row.connection_id && (
-                      <span className="font-mono text-[10px] text-zinc-400 block">
+                      <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 block">
                         {formatPhoneDisplay(row.seller_phone)}
                       </span>
                     )}
@@ -328,7 +328,7 @@ export function PayrollSheetModal({
                   <option value={currentMonthStr}>{formatMonth(currentMonthStr)}</option>
                 )}
               </select>
-              <Calendar className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+              <Calendar className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 pointer-events-none" />
             </div>
           </div>
         </div>
@@ -336,8 +336,8 @@ export function PayrollSheetModal({
         {/* Тело расчетного листка */}
         {isLoading ? (
           <div className="py-12 text-center space-y-2">
-            <RotateCcw className="w-5 h-5 animate-spin mx-auto text-zinc-400" />
-            <p className="text-xs text-zinc-400">Формирование расчетного листа...</p>
+            <RotateCcw className="w-5 h-5 animate-spin mx-auto text-zinc-500 dark:text-zinc-400" />
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">Формирование расчетного листа...</p>
           </div>
         ) : error ? (
           <div className="p-4 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 text-xs">
@@ -356,7 +356,7 @@ export function PayrollSheetModal({
                 <p className="font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
                   +{sheet.total_accrued.toLocaleString('ru-RU')} сом
                 </p>
-                <span className="text-[10px] text-zinc-400 block">
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
                   Все оклады и бонусы
                 </span>
               </div>
@@ -370,7 +370,7 @@ export function PayrollSheetModal({
                 <p className="font-mono text-lg font-bold text-rose-600 dark:text-rose-400">
                   -{sheet.total_deductions.toLocaleString('ru-RU')} сом
                 </p>
-                <span className="text-[10px] text-zinc-400 block">
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
                   Удержания и штрафы
                 </span>
               </div>
@@ -384,7 +384,7 @@ export function PayrollSheetModal({
                 <p className="font-mono text-lg font-bold text-sky-600 dark:text-sky-400">
                   -{sheet.total_paid.toLocaleString('ru-RU')} сом
                 </p>
-                <span className="text-[10px] text-zinc-400 block">
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
                   Выплата ЗП и авансы
                 </span>
               </div>

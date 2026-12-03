@@ -263,7 +263,7 @@ export default function GoalsPage() {
           ) : row.user ? (
             <EmployeeBadge name={row.user.full_name} color={row.user.color} size="sm" />
           ) : (
-            <span className="text-xs text-zinc-400">—</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -361,7 +361,7 @@ export default function GoalsPage() {
         {summary.teamMonthly ? (
           <ProgressBar item={summary.teamMonthly} />
         ) : (
-          <p className="text-xs text-zinc-400">{isAdmin ? 'Общий план на текущий период не поставлен' : 'Не поставлен'}</p>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">{isAdmin ? 'Общий план на текущий период не поставлен' : 'Не поставлен'}</p>
         )}
       </div>
       <div className="p-4 rounded-2xl backdrop-blur-xl bg-blue-500/10 dark:bg-blue-500/5 border border-blue-500/20 shadow-sm space-y-1">
@@ -397,7 +397,7 @@ export default function GoalsPage() {
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по сотрудникам и периодам..."
     >
-      <div className="space-y-6 pb-16">
+      <div className="space-y-6">
         <DataJournal<PlanItem>
           data={visible}
           columns={columns}

@@ -140,7 +140,7 @@ export function LeadProfileDialog({ target, onClose, planOptions, onSaved }: Lea
               ))}
             </Select>
           </FormField>
-          <p className="sm:col-span-2 text-[11px] text-zinc-400">
+          <p className="sm:col-span-2 text-[11px] text-zinc-500 dark:text-zinc-400">
             Все поля необязательные. Изменения видны в истории лида. Номер телефона меняет только администратор.
           </p>
         </div>

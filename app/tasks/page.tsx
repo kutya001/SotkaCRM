@@ -325,7 +325,7 @@ export default function TasksPage() {
         cardTitle: true,
         renderCell: (row) => (
           <div
-            className={`text-xs font-semibold truncate ${row.status === 'Выполнен' || row.status === 'Отмена' ? 'text-zinc-400 line-through' : 'text-zinc-900 dark:text-zinc-100'}`}
+            className={`text-xs font-semibold truncate ${row.status === 'Выполнен' || row.status === 'Отмена' ? 'text-zinc-500 line-through' : 'text-zinc-900 dark:text-zinc-100'}`}
             title={row.title}
           >
             {row.title}
@@ -346,7 +346,7 @@ export default function TasksPage() {
               {row.description.replace(/\s+/g, ' ').trim()}
             </div>
           ) : (
-            <span className="text-xs text-zinc-400">—</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -372,7 +372,7 @@ export default function TasksPage() {
           row.assigned_user ? (
             <EmployeeBadge name={row.assigned_user.full_name} color={row.assigned_user.color} size="sm" />
           ) : (
-            <span className="text-xs text-zinc-400 italic">Не назначен</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 italic">Не назначен</span>
           ),
       },
       {
@@ -395,7 +395,7 @@ export default function TasksPage() {
               {formatDateOnly(row.due_date)}
             </span>
           ) : (
-            <span className="text-xs text-zinc-400">—</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
           ),
       },
       {
@@ -458,7 +458,7 @@ export default function TasksPage() {
   const statsBlock = (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
       <div className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1">
-        <span className="text-[11px] text-zinc-400 font-medium">В работе</span>
+        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">В работе</span>
         <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 font-mono">{counts.active}</p>
       </div>
       <div className="p-4 rounded-2xl backdrop-blur-xl bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 shadow-sm space-y-1">
@@ -482,7 +482,7 @@ export default function TasksPage() {
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по задачам, ответственным..."
     >
-      <div className="space-y-6 pb-16">
+      <div className="space-y-6">
         <DataJournal<TaskItem>
           data={visible}
           columns={columns}

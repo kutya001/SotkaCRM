@@ -4,7 +4,13 @@ import { notifyEmployeeNamesChanged } from '@/components/employees/EmployeeNames
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { AppLayout } from '@/components/layout/AppLayout';
-import { DataJournal, JournalMenuItem, type ColumnDef, type DataJournalTab } from '@/components/ui/DataJournal';
+import {
+  DataJournal,
+  JournalMenuItem,
+  type ColumnDef,
+  type DataJournalTab,
+  type JournalExternalFilter,
+} from '@/components/ui/DataJournal';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useToast } from '@/components/ui/Toast';
 import { PhoneInput, usePhoneParts } from '@/components/ui/PhoneInput';
@@ -44,8 +50,6 @@ import {
   Send,
   ShieldHalf,
   GraduationCap,
-  EyeOff,
-  Eye,
   AtSign,
   UserCog,
 } from 'lucide-react';
@@ -105,7 +109,7 @@ export default function EmployeesPage() {
   // Фильтры и поиск
   const [searchQuery, setSearchQuery] = React.useState('');
   const [roleFilter, setRoleFilter] = React.useState<string>('all');
-  // Отключённые аккаунты скрыты из общего списка и показываются по кнопке
+  // Отключённые аккаунты скрыты из общего списка; показываются полем «Аккаунты» в окне «Фильтры и сортировка»
   const [showInactive, setShowInactive] = React.useState(false);
 
   // Общая карта сотрудников (администратор)
@@ -441,7 +445,7 @@ export default function EmployeesPage() {
       subtitle: `${emp.full_name} (@${emp.login})`,
       description: newStatus
         ? 'Сотрудник снова сможет входить в CRM и появится в общем списке.'
-        : 'Сотрудник потеряет доступ в CRM и будет скрыт из общего списка (виден по кнопке «Показать отключённые»). Данные и история сохраняются.',
+        : 'Сотрудник потеряет доступ в CRM и будет скрыт из общего списка (виден в окне «Фильтры и сортировка»: «Аккаунты» — «Активные и отключенные»). Данные и история сохраняются.',
       tone: newStatus ? 'info' : 'danger',
       icon: newStatus ? Unlock : Lock,
       confirmLabel: newStatus ? 'Включить' : 'Отключить',
@@ -476,7 +480,7 @@ export default function EmployeesPage() {
       title: isActive ? `Включить ${targetIds.length} аккаунтов?` : `Отключить ${targetIds.length} аккаунтов?`,
       description: isActive
         ? 'Сотрудники снова смогут входить в CRM и появятся в общем списке.'
-        : 'Сотрудники потеряют доступ в CRM и будут скрыты из общего списка (видны по кнопке «Показать отключённые»). Данные и история сохраняются.',
+        : 'Сотрудники потеряют доступ в CRM и будут скрыты из общего списка (видны в окне «Фильтры и сортировка»: «Аккаунты» — «Активные и отключенные»). Данные и история сохраняются.',
       tone: isActive ? 'info' : 'danger',
       icon: isActive ? Unlock : Lock,
       confirmLabel: isActive ? 'Включить' : 'Отключить',
@@ -545,7 +549,7 @@ export default function EmployeesPage() {
       filterable: true,
       renderCell: (item: EmployeeItem) => (
         <span className="inline-flex items-center gap-1 font-mono text-xs text-zinc-700 dark:text-zinc-300">
-          <AtSign className="w-3 h-3 text-zinc-400" strokeWidth={2} />
+          <AtSign className="w-3 h-3 text-zinc-500 dark:text-zinc-400" strokeWidth={2} />
           {item.login}
         </span>
       ),
@@ -597,7 +601,7 @@ export default function EmployeesPage() {
             {formatPhoneDisplay(item.phone)}
           </span>
         ) : (
-          <span className="text-zinc-400 text-xs">—</span>
+          <span className="text-zinc-500 dark:text-zinc-400 text-xs">—</span>
         ),
     },
     {
@@ -644,7 +648,7 @@ export default function EmployeesPage() {
             <FormattedDate date={item.last_active_at} type="dateTime" />
           </span>
         ) : (
-          <span className="text-xs text-zinc-400">—</span>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
         ),
     },
     {
@@ -658,7 +662,7 @@ export default function EmployeesPage() {
             {item.telegram_username ? `@${item.telegram_username}` : 'подключен'}
           </span>
         ) : (
-          <span className="text-xs text-zinc-400">—</span>
+          <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>
         ),
     },
     {
@@ -666,12 +670,12 @@ export default function EmployeesPage() {
       label: 'Дата рождения',
       sortable: true,
       renderCell: (item: EmployeeItem) => {
-        if (!item.birth_date) return <span className="text-xs text-zinc-400">—</span>;
+        if (!item.birth_date) return <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>;
         const age = ageFromBirthDate(item.birth_date);
         return (
           <span className="text-xs text-zinc-600 dark:text-zinc-300">
             <FormattedDate date={item.birth_date} type="dateOnly" />
-            {age !== null && <span className="text-zinc-400"> • {age} лет</span>}
+            {age !== null && <span className="text-zinc-500 dark:text-zinc-400"> • {age} лет</span>}
           </span>
         );
       },
@@ -698,7 +702,7 @@ export default function EmployeesPage() {
       label: 'Адрес проживания',
       renderCell: (item: EmployeeItem) => {
         const hasPoint = item.latitude !== null && item.longitude !== null;
-        if (!item.address && !hasPoint) return <span className="text-xs text-zinc-400">—</span>;
+        if (!item.address && !hasPoint) return <span className="text-xs text-zinc-500 dark:text-zinc-400">—</span>;
         return (
           <div className="flex items-center gap-1.5 min-w-0">
             {hasPoint && (
@@ -783,28 +787,52 @@ export default function EmployeesPage() {
     [employees, roles, countByRole, showInactive]
   );
 
-  // Контекстные действия тулбара реестра
+  // Поля фильтров страницы — верх окна «Фильтры и сортировка» реестра
+  const filterFields = (
+    <div className="space-y-3.5">
+      <div>
+        <label
+          htmlFor="employees-filter-accounts"
+          className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5"
+        >
+          Аккаунты
+        </label>
+        <select
+          id="employees-filter-accounts"
+          value={showInactive ? 'all' : 'active'}
+          onChange={(e) => setShowInactive(e.target.value === 'all')}
+          className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
+        >
+          <option value="active">Только активные ({employees.length - blockedCount})</option>
+          <option value="all">Активные и отключенные ({employees.length})</option>
+        </select>
+        <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+          Отключено аккаунтов: {blockedCount}. Отключенный сотрудник не может войти в CRM
+        </p>
+      </div>
+    </div>
+  );
+
+  // Показ отключенных аккаунтов — чипом в строке «Активные фильтры» (крестик снова скрывает их)
+  const externalFilters: JournalExternalFilter[] = React.useMemo(
+    () =>
+      showInactive
+        ? [
+            {
+              key: 'inactive',
+              label: 'Аккаунты',
+              value: 'Включая отключенных',
+              dotClassName: 'bg-rose-500',
+              onRemove: () => setShowInactive(false),
+            },
+          ]
+        : [],
+    [showInactive]
+  );
+
+  // Контекстные действия тулбара реестра; показ отключенных — поле «Аккаунты» в окне «Фильтры и сортировка»
   const employeeActions = (
     <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-      <button
-        type="button"
-        onClick={() => setShowInactive((v) => !v)}
-        aria-pressed={showInactive}
-        className={`h-9 md:h-11 px-3 md:px-3.5 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-all active:scale-95 island-interactive ${
-          showInactive
-            ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
-            : 'bg-white/60 dark:bg-zinc-900/60 border-zinc-200/80 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
-        }`}
-        title={showInactive ? 'Скрыть отключённые аккаунты' : 'Показать отключённые аккаунты'}
-      >
-        {showInactive ? <Eye className="w-4 h-4" strokeWidth={2} /> : <EyeOff className="w-4 h-4" strokeWidth={2} />}
-        <span className="hidden lg:inline">{showInactive ? 'Скрыть отключённые' : 'Показать отключённые'}</span>
-        {blockedCount > 0 && (
-          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-bold flex items-center justify-center">
-            {blockedCount}
-          </span>
-        )}
-      </button>
       <button
         type="button"
         onClick={() => setIsMapOpen(true)}
@@ -821,7 +849,7 @@ export default function EmployeesPage() {
   const statsBlock = (
     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
       <div className="p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1">
-        <span className="text-[11px] text-zinc-400 font-medium">Всего в штате</span>
+        <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">Всего в штате</span>
         <p className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 font-mono">{employees.length}</p>
       </div>
       {roles.map((r) => (
@@ -854,7 +882,7 @@ export default function EmployeesPage() {
       onSearchChange={setSearchQuery}
       searchPlaceholder="Поиск по ФИО, логину или номеру..."
     >
-      <div className="space-y-4 pb-16">
+      <div className="space-y-4">
         {/* Разделы модуля: реестр сотрудников / роли и доступы */}
         <div className="flex items-center min-w-0">
           <div data-tour="employees-sections" className="inline-flex items-center max-w-full overflow-x-auto no-scrollbar bg-zinc-200/60 dark:bg-zinc-800/60 p-1 rounded-2xl border border-zinc-200/40 dark:border-zinc-700/40 h-10">
@@ -930,6 +958,9 @@ export default function EmployeesPage() {
           onRefresh={fetchEmployeesData}
           refreshing={isLoading}
           customActions={employeeActions}
+          externalFilters={externalFilters}
+          externalFiltersPanel={filterFields}
+          onResetAllFilters={() => setShowInactive(false)}
           customRowActions={renderCustomRowActions}
           onRowClick={(item) => (canEdit ? handleOpenEdit(item) : undefined)}
           enableSelection={canEdit || canDeactivate}
@@ -1213,7 +1244,7 @@ export default function EmployeesPage() {
             <label className="flex items-center justify-between p-3 rounded-2xl bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 cursor-pointer text-xs">
               <div>
                 <span className="font-semibold text-zinc-900 dark:text-zinc-100 block">Аккаунт включён</span>
-                <span className="text-[11px] text-zinc-400">Отключённый сотрудник не может войти в CRM и скрыт из общего списка</span>
+                <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Отключённый сотрудник не может войти в CRM и скрыт из общего списка</span>
               </div>
               <input
                 type="checkbox"
@@ -1235,7 +1266,7 @@ export default function EmployeesPage() {
                   <h4 className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
                     Процентные ставки сотрудника (История мотивации)
                   </h4>
-                  <p className="text-[10px] text-zinc-400">
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
                     Индивидуальные ставки бонуса за подключение и сопровождение по расчетным месяцам
                   </p>
                 </div>
@@ -1294,9 +1325,9 @@ export default function EmployeesPage() {
               {/* Список периодов ставок */}
               <div className="max-h-48 overflow-y-auto space-y-1.5 pr-0.5">
                 {isRatesLoading ? (
-                  <div className="p-4 text-center text-xs text-zinc-400">Загрузка истории ставок...</div>
+                  <div className="p-4 text-center text-xs text-zinc-500 dark:text-zinc-400">Загрузка истории ставок...</div>
                 ) : employeeRates.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl border border-zinc-200/50 dark:border-zinc-800">
+                  <div className="p-4 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-zinc-50 dark:bg-zinc-800/40 rounded-xl border border-zinc-200/50 dark:border-zinc-800">
                     Индивидуальные ставки не заданы. Применяются базовые ставки системы (30% / 10%).
                   </div>
                 ) : (
@@ -1313,7 +1344,7 @@ export default function EmployeesPage() {
                           <span className="text-zinc-800 dark:text-zinc-200">
                             Подкл: <b>{item.connection_percent}%</b>
                           </span>
-                          <span className="text-zinc-400">•</span>
+                          <span className="text-zinc-500 dark:text-zinc-400">•</span>
                           <span className="text-zinc-800 dark:text-zinc-200">
                             Сопров: <b>{item.maintenance_percent}%</b>
                           </span>

@@ -33,14 +33,14 @@ function EntryBlock({ entry, defaultOpen }: { entry: ChangelogEntry; defaultOpen
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Версия {entry.version}</span>
             {isCurrent && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
                 текущая
               </span>
             )}
           </div>
           <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">{entry.title}</p>
         </div>
-        <span className="text-[11px] font-mono text-zinc-400 flex-shrink-0 mt-0.5">{formatDateOnly(entry.date)}</span>
+        <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex-shrink-0 mt-0.5">{formatDateOnly(entry.date)}</span>
       </summary>
       <div className="px-4 pb-4 space-y-3">
         {SECTIONS.map(({ key, label, icon: Icon, tone }) => {

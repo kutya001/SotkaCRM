@@ -71,6 +71,15 @@ export function bishkekDayBounds(now: Date = new Date()): { start: number; end: 
   return { start, end: start + 86_400_000 };
 }
 
+/** Начала «сегодня», недели (с понедельника) и месяца по Бишкеку в UTC-миллисекундах */
+export function bishkekPeriodStarts(now: Date = new Date()): { day: number; week: number; month: number } {
+  const { start: day } = bishkekDayBounds(now);
+  const local = new Date(day + BISHKEK_OFFSET_MS);
+  const week = day - ((local.getUTCDay() + 6) % 7) * 86_400_000;
+  const month = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - BISHKEK_OFFSET_MS;
+  return { day, week, month };
+}
+
 export interface LeadStatsRow {
   status: string;
   meeting_at?: string | null;

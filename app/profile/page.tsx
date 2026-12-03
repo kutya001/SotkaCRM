@@ -101,6 +101,8 @@ export default function ProfilePage() {
   const [smmStats, setSmmStats] = React.useState<SmmKpiStats | null>(null);
   const [consultantStats, setConsultantStats] = React.useState<ConsultantKpiStats | null>(null);
   const [adminStats, setAdminStats] = React.useState<AdminKpiStats | null>(null);
+  // Профиль загружен, показатели — нет (ошибка базы): сообщение с «Повторить» вместо плиток
+  const [kpiError, setKpiError] = React.useState<string | null>(null);
 
   // Тема оформления
   const [currentTheme, setCurrentTheme] = React.useState<'light' | 'dark' | 'system'>('system');
@@ -168,6 +170,7 @@ export default function ProfilePage() {
           setSmmStats(res.smmStats || null);
           setConsultantStats(res.consultantStats || null);
           setAdminStats(res.adminStats || null);
+          setKpiError(res.kpiError || null);
           setProfileStatus('ready');
 
           // Если администратор, подгружаем список пользователей
@@ -334,12 +337,8 @@ export default function ProfilePage() {
   const profileReady = profileStatus === 'ready';
   // Пока профиль не загружен, KPI не показываются (в том числе данные ранее открытого сотрудника)
   const displayedRole = profileReady ? profile?.role || 'consultant' : null;
-  const roleLabel =
-    displayedRole === 'admin'
-      ? 'Администратор'
-      : displayedRole === 'consultant'
-      ? 'Консультант'
-      : 'SMM-специалист';
+  // Назначенная роль (roles.name), иначе — название базового профиля
+  const roleLabel = profile?.role_name || (displayedRole ? ROLE_LABELS[displayedRole] : '') || 'Сотрудник';
 
   return (
     <AppLayout
@@ -695,6 +694,22 @@ export default function ProfilePage() {
           </div>
         )}
 
+        {profileReady && kpiError && (
+          <div
+            role="alert"
+            className="p-4 rounded-2xl border border-rose-500/20 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between gap-3"
+          >
+            <span>{kpiError}</span>
+            <button
+              type="button"
+              onClick={() => fetchProfile(activeViewingUserId)}
+              className="flex-shrink-0 font-semibold text-rose-700 dark:text-rose-300 hover:underline"
+            >
+              Повторить
+            </button>
+          </div>
+        )}
+
         {/* ДАШБОРД ДЛЯ SMM-СПЕЦИАЛИСТА */}
         {displayedRole === 'smm' && smmStats && (
           <div className="space-y-4">
@@ -811,9 +826,15 @@ export default function ProfilePage() {
               </div>
               <div className="p-4 rounded-2xl backdrop-blur-xl bg-blue-500/10 dark:bg-blue-500/5 border border-blue-500/20 shadow-sm space-y-1">
                 <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">Выплачено за месяц</span>
-                <p className="text-2xl font-bold text-blue-700 dark:text-blue-300 font-mono">
-                  {consultantStats.monthTotalPayouts.toLocaleString('ru-RU')} сом
-                </p>
+                {consultantStats.monthTotalPayouts === null ? (
+                  <p className="text-sm font-semibold text-blue-700/70 dark:text-blue-300/70 pt-1.5" title="Нет права видеть операции по ЗП других сотрудников">
+                    Скрыто
+                  </p>
+                ) : (
+                  <p className="text-2xl font-bold text-blue-700 dark:text-blue-300 font-mono">
+                    {consultantStats.monthTotalPayouts.toLocaleString('ru-RU')} сом
+                  </p>
+                )}
               </div>
             </div>
 
@@ -852,24 +873,30 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {/* ДАШБОРД ДЛЯ АДМИНИСТРАТОРА СИСТЕМЫ */}
-        {displayedRole === 'admin' && adminStats && (
+        {/* Показатели компании — администратор и учредитель (сервер присылает adminStats для обоих) */}
+        {(displayedRole === 'admin' || displayedRole === 'supervisor') && adminStats && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-blue-500" strokeWidth={2} />
-                <span>Глобальные показатели CRM (Консоль Администратора)</span>
+                <span>Показатели компании</span>
               </h2>
-              <span className="text-xs text-zinc-500 dark:text-zinc-400">Сквозной аудит системы</span>
+              <span className="text-xs text-zinc-500 dark:text-zinc-400">Вся CRM, текущий месяц</span>
             </div>
 
             {/* Финансы и продавцы */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
               <div className="p-4 rounded-2xl backdrop-blur-xl bg-emerald-500/10 dark:bg-emerald-500/5 border border-emerald-500/20 shadow-sm space-y-1">
                 <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold">Фонд выплат (месяц)</span>
-                <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 font-mono">
-                  {adminStats.totalPayoutFundMonth.toLocaleString('ru-RU')} сом
-                </p>
+                {adminStats.totalPayoutFundMonth === null ? (
+                  <p className="text-sm font-semibold text-emerald-700/70 dark:text-emerald-300/70 pt-1.5" title="Нет права видеть операции по ЗП других сотрудников">
+                    Скрыто
+                  </p>
+                ) : (
+                  <p className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                    {adminStats.totalPayoutFundMonth.toLocaleString('ru-RU')} сом
+                  </p>
+                )}
               </div>
               <div className="p-4 rounded-2xl backdrop-blur-xl bg-blue-500/10 dark:bg-blue-500/5 border border-blue-500/20 shadow-sm space-y-1">
                 <span className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold">Активных продавцов</span>
@@ -886,7 +913,7 @@ export default function ProfilePage() {
               <div className="p-4 rounded-2xl backdrop-blur-xl bg-zinc-100 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700 shadow-sm space-y-1">
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-medium">Синхронизация API</span>
                 <p className="text-xs font-bold text-zinc-800 dark:text-zinc-200 pt-1.5 truncate font-mono" suppressHydrationWarning>
-                  {adminStats.lastSyncedAt ? formatDateTime(adminStats.lastSyncedAt) : 'Синхронизировано'}
+                  {adminStats.lastSyncedAt ? formatDateTime(adminStats.lastSyncedAt) : 'Еще не было'}
                 </p>
               </div>
             </div>

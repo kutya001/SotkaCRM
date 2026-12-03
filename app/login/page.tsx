@@ -71,7 +71,7 @@ export default function LoginPage() {
                 type="text"
                 required
                 autoComplete="username"
-                placeholder="admin, consultant1, smm_operator"
+                placeholder="Ваш логин"
                 onChange={(e) => setTypedLogin(e.target.value)}
                 className="w-full h-11 pl-10 pr-4 text-sm bg-white/60 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-700/60 rounded-xl text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 transition-all"
               />

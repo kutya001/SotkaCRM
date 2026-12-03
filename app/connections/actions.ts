@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth, requirePermission } from '@/lib/auth/check-role';
-import { isConnectionInScope } from '@/lib/services/connections';
+import { connectionsWithPayouts, isConnectionInScope } from '@/lib/services/connections';
 import type { UserRole, ClientLifecycleStatus, ConnectionConfirmationStatus } from '@/types/database.types';
 import { currentMonthISO } from '@/lib/utils/format';
 
@@ -518,17 +518,26 @@ export async function updateConnectionTariffAndPrice(
       .from('connections')
       .select('*')
       .eq('connection_id', connectionId)
-      .single();
+      .maybeSingle();
 
-    if (connErr || !conn) {
-      return { success: false, error: 'Подключение не найдено' };
-    }
+    if (connErr) return { success: false, error: connErr.message };
+    if (!conn) return { success: false, error: 'Подключение не найдено' };
     if (!isConnectionInScope(ctx, conn)) {
       return { success: false, error: 'Подключение вне вашей области видимости' };
     }
 
+    // Выплаченный бонус не пересчитывается (061)
+    const paid = await connectionsWithPayouts([connectionId]);
+    if (!paid.success) return { success: false, error: paid.error };
+    if (paid.ids.size > 0) {
+      return {
+        success: false,
+        error: 'По подключению уже есть выплаты сотрудникам — сменить тариф и сумму бонуса нельзя. Сначала отмените выплату в «Операциях по ЗП».',
+      };
+    }
+
     const roundedPrice = Math.round(Number(params.plan_price) * 100) / 100;
-    const feePercent = Number(conn.connection_fee_percent) || 0;
+    const feePercent = Number(conn.connection_fee_percent) || DEFAULT_CONNECTION_PERCENT;
     const recalculatedBonus = Math.round(((roundedPrice * feePercent) / 100) * 100) / 100;
 
     const { error: updateError } = await supabase
@@ -536,7 +545,9 @@ export async function updateConnectionTariffAndPrice(
       .update({
         plan_id: params.plan_id || null,
         plan_price: roundedPrice,
+        connection_fee_percent: feePercent,
         connection_fee_amount: recalculatedBonus,
+        connection_fee: recalculatedBonus,
       })
       .eq('connection_id', connectionId);
 
@@ -544,17 +555,11 @@ export async function updateConnectionTariffAndPrice(
       return { success: false, error: updateError.message };
     }
 
-    // Обновляем начисление в сопровождении, если есть запись за расчетный месяц
-    if (conn.accrual_month) {
-      await supabase
-        .from('client_maintenance')
-        .update({
-          plan_price: roundedPrice,
-          maintenance_amount: Math.round(((roundedPrice * feePercent) / 100) * 100) / 100,
-        })
-        .eq('connection_id', connectionId)
-        .eq('accrual_month', conn.accrual_month);
-    }
+    // Доли участников по новой сумме бонуса (обе таблицы начислений)
+    const { error: resyncErr } = await (supabase.rpc as any)('connection_resync_connection_accruals', {
+      p_connection_id: connectionId,
+    });
+    if (resyncErr) return { success: false, error: `Тариф сохранен, но доли бонуса не пересчитаны: ${resyncErr.message}` };
 
     revalidatePath('/connections');
     revalidatePath('/payouts');
@@ -628,17 +633,14 @@ export async function getPlanPriceAndRateOnDate(params: {
     }
   }
 
-  let connectionFeePercent = 50;
-  let maintenancePercent = 10;
+  let connectionFeePercent = DEFAULT_CONNECTION_PERCENT;
+  let maintenancePercent = DEFAULT_MAINTENANCE_PERCENT;
   if (params.manager_id) {
     const { data: rpcRate } = await supabase.rpc('get_employee_rate_on_month', {
       p_user_id: params.manager_id,
       p_month: pMonth,
     });
-    if (rpcRate && typeof rpcRate === 'object' && 'connection_percent' in (rpcRate as any)) {
-      connectionFeePercent = Number((rpcRate as any).connection_percent) || 50;
-      maintenancePercent = Number((rpcRate as any).maintenance_percent) || 10;
-    }
+    ({ connectionPercent: connectionFeePercent, maintenancePercent } = rateFromRpc(rpcRate));
   }
 
   const connectionFeeAmount = Math.round(((price * connectionFeePercent) / 100) * 100) / 100;
@@ -653,10 +655,33 @@ export async function getPlanPriceAndRateOnDate(params: {
   };
 }
 
+/** Ставка сотрудника по умолчанию, если в «Ставках» нет записи на месяц */
+const DEFAULT_CONNECTION_PERCENT = 30;
+const DEFAULT_MAINTENANCE_PERCENT = 10;
+
+/** Ставка из get_employee_rate_on_month: функция возвращает набор строк (массив), берется первая */
+function rateFromRpc(rpcRate: unknown): { connectionPercent: number; maintenancePercent: number } {
+  const row = (Array.isArray(rpcRate) ? rpcRate[0] : rpcRate) as
+    | { connection_percent?: number | null; maintenance_percent?: number | null }
+    | null
+    | undefined;
+  return {
+    connectionPercent: Number(row?.connection_percent) || DEFAULT_CONNECTION_PERCENT,
+    maintenancePercent: Number(row?.maintenance_percent) || DEFAULT_MAINTENANCE_PERCENT,
+  };
+}
+
+/** Следующий месяц после «ГГГГ-ММ» */
+function monthAfter(month: string): string {
+  const [y, m] = month.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}
+
 /**
- * Обновление подключения задним числом с автоматическим пересчетом (право «connections.edit»)
- * Пересчитывает: цену тарифа на дату подключения, ставку консультанта на месяц подключения,
- * начисленный бонус connection_fee_amount и запись сопровождения client_maintenance
+ * Обновление подключения задним числом с пересчетом (право «connections.edit»): цена тарифа на дату
+ * подключения, ставка консультанта на месяц подключения, сумма бонуса и сопровождения в подключении.
+ * Начисление за подключение переносится в новый месяц, доли участников пересчитывает БД
+ * (connection_resync_connection_accruals). С выплатами по подключению — отказ (061).
  */
 export async function updateConnectionRetroactive(params: {
   connection_id: string;
@@ -679,13 +704,26 @@ export async function updateConnectionRetroactive(params: {
       .from('connections')
       .select('*')
       .eq('connection_id', params.connection_id)
-      .single();
+      .maybeSingle();
 
-    if (connErr || !conn) {
-      return { success: false, error: 'Подключение не найдено' };
-    }
+    if (connErr) return { success: false, error: connErr.message };
+    if (!conn) return { success: false, error: 'Подключение не найдено' };
     if (!isConnectionInScope(ctx, conn)) {
       return { success: false, error: 'Подключение вне вашей области видимости' };
+    }
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(params.assigned_at.substring(0, 10))) {
+      return { success: false, error: 'Укажите дату подключения в формате ГГГГ-ММ-ДД' };
+    }
+
+    // Выплаченный бонус не пересчитывается: сумма и месяц уже ушли в выплату
+    const paid = await connectionsWithPayouts([params.connection_id]);
+    if (!paid.success) return { success: false, error: paid.error };
+    if (paid.ids.size > 0) {
+      return {
+        success: false,
+        error: 'По подключению уже есть выплаты сотрудникам — пересчитать его задним числом нельзя. Сначала отмените выплату в «Операциях по ЗП».',
+      };
     }
 
     const pDate = params.assigned_at.substring(0, 10);
@@ -693,7 +731,7 @@ export async function updateConnectionRetroactive(params: {
     const newAssignedAt = `${pDate}T12:00:00.000Z`;
     const targetPlanId = params.plan_id !== undefined ? params.plan_id : conn.plan_id;
 
-    // Определяем стоимость тарифа на эту дату
+    // Стоимость тарифа на дату подключения
     let targetPrice = Number(params.plan_price) || 0;
     if (!targetPrice && targetPlanId) {
       const { data: rpcPrice } = await supabase.rpc('get_plan_price_on_date', {
@@ -712,134 +750,53 @@ export async function updateConnectionRetroactive(params: {
       }
     }
 
-    // Определяем ставку сотрудника на новый месяц
-    let feePercent = Number(conn.connection_fee_percent) || 50;
-    let maintPercent = 10;
+    // Ставка консультанта на месяц подключения
+    let feePercent = DEFAULT_CONNECTION_PERCENT;
+    let maintPercent = DEFAULT_MAINTENANCE_PERCENT;
     if (conn.manager_id) {
-      const { data: rpcRate } = await supabase.rpc('get_employee_rate_on_month', {
+      const { data: rpcRate, error: rateErr } = await supabase.rpc('get_employee_rate_on_month', {
         p_user_id: conn.manager_id,
         p_month: newAccrualMonth,
       });
-      if (rpcRate && typeof rpcRate === 'object' && 'connection_percent' in (rpcRate as any)) {
-        feePercent = Number((rpcRate as any).connection_percent) || 50;
-        maintPercent = Number((rpcRate as any).maintenance_percent) || 10;
-      }
+      if (rateErr) return { success: false, error: `Не удалось получить ставку сотрудника: ${rateErr.message}` };
+      ({ connectionPercent: feePercent, maintenancePercent: maintPercent } = rateFromRpc(rpcRate));
     }
 
     const recalculatedBonus = Math.round(((targetPrice * feePercent) / 100) * 100) / 100;
     const recalculatedMaint = Math.round(((targetPrice * maintPercent) / 100) * 100) / 100;
 
+    // 1. Начисление за подключение — в новый месяц. Порядок «подключение раньше сопровождения» проверяет
+    //    триггер БД: при нарушении ничего не меняется. Реестр подключений обновит синхронизация (061).
+    const { error: moveErr } = await supabase
+      .from('employee_payouts')
+      .update({ settlement_month: newAccrualMonth, accrual_month: newAccrualMonth } as any)
+      .eq('connection_id', params.connection_id)
+      .eq('operation_type', 'accrual_connection')
+      .eq('operation_sign', '+');
+    if (moveErr) return { success: false, error: moveErr.message };
+
+    // 2. Подключение: дата, тариф, ставка и суммы (бонус — connection_fee, по нему считаются доли)
     const { error: updateError } = await supabase
       .from('connections')
       .update({
         assigned_at: newAssignedAt,
         accrual_month: newAccrualMonth,
+        maintenance_month_start: monthAfter(newAccrualMonth),
         plan_id: targetPlanId,
         plan_price: targetPrice,
         connection_fee_percent: feePercent,
         connection_fee_amount: recalculatedBonus,
+        connection_fee: recalculatedBonus,
+        maintenance_fee_monthly: recalculatedMaint,
       })
       .eq('connection_id', params.connection_id);
+    if (updateError) return { success: false, error: updateError.message };
 
-    if (updateError) {
-      return { success: false, error: updateError.message };
-    }
-
-    // Обновляем начисление сопровождения
-    const { data: existingMaint } = await supabase
-      .from('client_maintenance')
-      .select('maintenance_id')
-      .eq('connection_id', params.connection_id)
-      .eq('accrual_month', conn.accrual_month);
-
-    if (existingMaint && existingMaint.length > 0) {
-      await supabase
-        .from('client_maintenance')
-        .update({
-          accrual_month: newAccrualMonth,
-          plan_price: targetPrice,
-          maintenance_percent: maintPercent,
-          maintenance_amount: recalculatedMaint,
-        })
-        .eq('connection_id', params.connection_id)
-        .eq('accrual_month', conn.accrual_month);
-    }
-
-    // Синхронизация начисления за подключение в connection_accruals
-    const { data: existingConnAccrual } = await supabase
-      .from('connection_accruals')
-      .select('id')
-      .eq('connection_id', params.connection_id)
-      .eq('accrual_type', 'connection')
-      .maybeSingle();
-
-    if (existingConnAccrual) {
-      await supabase
-        .from('connection_accruals')
-        .update({
-          settlement_month: newAccrualMonth,
-          amount: recalculatedBonus,
-          notes: `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone} (пересчет: ${targetPrice} сом)`,
-        })
-        .eq('id', existingConnAccrual.id);
-    } else if (conn.manager_id && recalculatedBonus > 0) {
-      await supabase
-        .from('connection_accruals')
-        .insert({
-          connection_id: params.connection_id,
-          seller_phone: conn.seller_phone,
-          employee_id: conn.manager_id,
-          accrual_type: 'connection',
-          settlement_month: newAccrualMonth,
-          amount: recalculatedBonus,
-          is_paid: false,
-          notes: `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone}`,
-        });
-    }
-
-    // Синхронизация начисления за подключение в едином реестре employee_payouts
-    const { data: existingPayout } = await supabase
-      .from('employee_payouts')
-      .select('payout_id')
-      .eq('connection_id', params.connection_id)
-      .eq('operation_type', 'accrual_connection')
-      .maybeSingle();
-
-    if (existingPayout) {
-      await supabase
-        .from('employee_payouts')
-        .update({
-          amount: recalculatedBonus,
-          settlement_month: newAccrualMonth,
-          accrual_month: newAccrualMonth,
-          actual_date: pDate,
-          payout_date: pDate,
-          note: `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone} (пересчет: ${targetPrice} сом)`,
-          comment: `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone}`,
-        })
-        .eq('payout_id', existingPayout.payout_id);
-    } else if (conn.manager_id && recalculatedBonus > 0) {
-      await supabase
-        .from('employee_payouts')
-        .insert({
-          user_id: conn.manager_id,
-          employee_id: conn.manager_id,
-          connection_id: params.connection_id,
-          seller_phone: conn.seller_phone,
-          operation_sign: '+',
-          operation_type: 'accrual_connection',
-          payout_category: 'бонус',
-          amount: recalculatedBonus,
-          settlement_month: newAccrualMonth,
-          accrual_month: newAccrualMonth,
-          actual_date: pDate,
-          payout_date: pDate,
-          status: 'completed',
-          note: `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone}`,
-          comment: `Бонус за подключение: ${conn.seller_name || conn.store || conn.seller_phone}`,
-          created_by: conn.manager_id,
-        } as any);
-    }
+    // 3. Доли участников по новой сумме (обе таблицы начислений)
+    const { error: resyncErr } = await (supabase.rpc as any)('connection_resync_connection_accruals', {
+      p_connection_id: params.connection_id,
+    });
+    if (resyncErr) return { success: false, error: `Подключение обновлено, но доли бонуса не пересчитаны: ${resyncErr.message}` };
 
     revalidatePath('/connections');
     revalidatePath('/payouts');

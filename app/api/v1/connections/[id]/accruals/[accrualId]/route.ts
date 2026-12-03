@@ -67,9 +67,11 @@ export async function PATCH(
       .eq('id', accrualId)
       .eq('connection_id', id)
       .select('*')
-      .single();
+      .maybeSingle();
 
-    if (error || !updated) {
+    // Отказ защиты выплаченных начислений (061) показывается как есть, а не как «не найдено»
+    if (error) return handleApiError(error);
+    if (!updated) {
       return apiError('Начисление не найдено или не удалось обновить', 'NOT_FOUND', 404);
     }
 
@@ -100,16 +102,20 @@ export async function DELETE(
       return apiError('Подключение вне вашей области видимости', 'FORBIDDEN', 403);
     }
 
-    // Запрещено удалять уже оплаченные начисления
+    // Отмеченное выплаченным не удаляется; покрытое выплатами по журналу ЗП отклонит триггер БД (061)
     const { data: existing } = await supabase
       .from('connection_accruals')
-      .select('is_paid')
+      .select('is_paid, payout_id')
       .eq('id', accrualId)
       .eq('connection_id', id)
-      .single();
+      .maybeSingle();
 
-    if (existing?.is_paid) {
-      return apiError('Нельзя удалить уже оплаченное начисление', 'CONFLICT', 409);
+    if (existing?.is_paid || existing?.payout_id) {
+      return apiError(
+        'Начисление уже выплачено сотруднику — удалить его нельзя. Сначала отмените выплату в «Операциях по ЗП».',
+        'PAID_ACCRUAL_LOCKED',
+        409
+      );
     }
 
     const { error } = await supabase

@@ -645,11 +645,11 @@ export const api = {
       action: 'change_manager' | 'delete';
       manager_id?: string | null;
     }) => {
-      const res = await request<any>('/api/v1/sellers/batch', {
+      const res = await request<{ affected_count: number; errors?: string[] }>('/api/v1/sellers/batch', {
         method: 'POST',
         body: JSON.stringify(data),
       });
-      invalidateNamespaces('sellers', 'connections', 'dashboard', 'analytics');
+      invalidateNamespaces('sellers', 'connections', 'leads', 'payouts', 'dashboard', 'analytics');
       return res;
     },
     /** Консультант берет свободного одобренного продавца себе (подключение ждет подтверждения) */

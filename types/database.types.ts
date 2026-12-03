@@ -1456,6 +1456,18 @@ export type Database = {
         Args: never
         Returns: Database["public"]["Enums"]["user_role"]
       }
+      connections_with_paid_accruals: {
+        Args: { p_connection_ids: string[] }
+        Returns: string[]
+      }
+      connection_paid_accrual_ids: {
+        Args: { p_connection_id: string }
+        Returns: string[]
+      }
+      payroll_paid_accrual_ids: {
+        Args: { p_employee: string }
+        Returns: string[]
+      }
       get_employee_rate_on_month: {
         Args: { p_month?: string; p_user_id: string }
         Returns: {

@@ -4,6 +4,7 @@ import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { connectionOwnScopeFilter, loadMaintenanceAssignments, loadParticipants } from '@/lib/services/connections';
+import { currentMonthISO, nextMonthISO } from '@/lib/utils/format';
 
 export async function GET(req: NextRequest) {
   try {
@@ -180,7 +181,9 @@ export async function POST(req: NextRequest) {
     }
 
     const nowIso = new Date().toISOString();
-    const currentMonth = body.accrual_month || nowIso.substring(0, 7);
+    // Подключение создается подтвержденным: месяц бонуса — месяц подтверждения (по Бишкеку),
+    // сопровождение — со следующего; то же ставит триггер БД (061)
+    const currentMonth = currentMonthISO();
     const planPrice = Number(body.plan_price) || 2500;
     const feePercent = Number(body.connection_fee_percent) || 30;
     const feeAmount = Math.round(((planPrice * feePercent) / 100) * 100) / 100;
@@ -198,6 +201,7 @@ export async function POST(req: NextRequest) {
       connection_fee_percent: feePercent,
       connection_fee_amount: feeAmount,
       accrual_month: currentMonth,
+      maintenance_month_start: nextMonthISO(),
       client_status: body.client_status || 'новый',
       maintenance_months_limit: Number(body.maintenance_months_limit) || 3,
       maintenance_months_accrued: 0,

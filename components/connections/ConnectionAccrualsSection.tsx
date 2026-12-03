@@ -6,7 +6,7 @@ import { api } from '@/lib/api/client';
 import { useToast } from '@/components/ui/Toast';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
-import { Modal } from '@/components/ui/Modal';
+import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input } from '@/components/ui/Field';
 import { formatMonth, todayISODate, currentMonthISO } from '@/lib/utils/format';
@@ -113,10 +113,10 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
 
     setIsSaving(true);
     try {
+      // Выплаченное начисление: сумма и месяц не меняются (061), правятся только дата и примечание
       await api.payouts.update(editingPosting.id, {
         actual_date: editActualDate,
-        settlement_month: editSettlementMonth,
-        amount: numAmount,
+        ...(editingPosting.is_paid ? {} : { settlement_month: editSettlementMonth, amount: numAmount }),
         note: editNote,
         comment: editNote,
       });
@@ -147,15 +147,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
       await fetchPostings();
       if (onUpdated) onUpdated();
     } catch (err: any) {
-      // Fallback try deleting via connections endpoint
-      try {
-        await api.connections.deleteAccrual(connectionId, id);
-        showToast('Проводка удалена', 'success');
-        await fetchPostings();
-        if (onUpdated) onUpdated();
-      } catch (err2: any) {
-        showToast(err.message || err2.message || 'Не удалось удалить проводку', 'error');
-      }
+      showToast(err.message || 'Не удалось удалить проводку', 'error');
     }
   };
 
@@ -270,13 +262,14 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
 
                 <span
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-                    item.is_paid || item.status === 'completed'
+                    item.is_paid
                       ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                       : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
                   }`}
+                  title={item.is_paid ? 'Покрыто выплатами сотруднику: сумму и месяц не изменить, проводку не удалить' : undefined}
                 >
                   <CheckCircle2 className="w-3 h-3" />
-                  {item.is_paid || item.status === 'completed' ? 'Выплачено' : 'К выплате'}
+                  {item.is_paid ? 'Выплачено' : 'К выплате'}
                 </span>
 
                 {isAdmin && (
@@ -289,14 +282,16 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
                     >
                       <Edit2 className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeletePosting(item.id)}
-                      title="Удалить проводку"
-                      className="p-1 rounded-lg text-rose-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!item.is_paid && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePosting(item.id)}
+                        title="Удалить проводку"
+                        className="p-1 rounded-lg text-rose-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -336,11 +331,23 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
         }
       >
         <div className="space-y-3">
+          {editingPosting?.is_paid && (
+            <ModalCallout tone="warning">
+              Начисление уже выплачено: сумму и расчетный месяц не изменить. Чтобы их поменять, сначала отмените выплату в «Операциях по ЗП».
+            </ModalCallout>
+          )}
           <FormField label="Дата проводки" required>
             <Input type="date" value={editActualDate} onChange={(e) => setEditActualDate(e.target.value)} required mono />
           </FormField>
           <FormField label="Расчетный месяц" required>
-            <Input type="month" value={editSettlementMonth} onChange={(e) => setEditSettlementMonth(e.target.value)} required mono />
+            <Input
+              type="month"
+              value={editSettlementMonth}
+              onChange={(e) => setEditSettlementMonth(e.target.value)}
+              required
+              mono
+              disabled={!!editingPosting?.is_paid}
+            />
           </FormField>
           <FormField label="Сумма начисления (сом)" required>
             <Input
@@ -351,6 +358,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
               onChange={(e) => setEditAmount(e.target.value)}
               required
               mono
+              disabled={!!editingPosting?.is_paid}
             />
           </FormField>
           <FormField label="Примечание / Комментарий">

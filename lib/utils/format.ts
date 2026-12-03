@@ -88,3 +88,9 @@ export function todayISODate(): string {
 export function currentMonthISO(): string {
   return todayISODate().slice(0, 7);
 }
+
+/** Следующий месяц в поясе Бишкека как «ГГГГ-ММ» (начало сопровождения после подтверждения) */
+export function nextMonthISO(): string {
+  const [y, m] = currentMonthISO().split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+}

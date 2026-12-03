@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import type { AuthContext } from '@/lib/auth/check-role';
 import type { ConnectionConfirmationStatus } from '@/types/database.types';
-import { todayISODate } from '@/lib/utils/format';
+import { currentMonthISO, nextMonthISO, todayISODate } from '@/lib/utils/format';
 
 /**
  * Подключения продавцов к консультантам: назначение консультанта и подтверждение администратором.
@@ -214,6 +214,18 @@ export async function assignConnectionStaff(params: StaffParams): Promise<Servic
     if (added.length > 0) return fail('Участник может только исключать из подключения, добавляет администратор', 'FORBIDDEN', 403);
   }
 
+  // Состав с выплаченной долей не меняется (061): доли пересчитались бы, а выплата уже прошла.
+  // Проверка до первой записи — иначе часть изменений (консультант продавца) осталась бы без остального.
+  const compositionChanges =
+    !!requested &&
+    (requested[0] !== conn.manager_id ||
+      requested.length !== currentParticipants.length ||
+      requested.some((id) => !currentParticipants.includes(id)));
+  if (compositionChanges) {
+    const blocked = await paidPayoutsBlock([connectionId], 'изменить состав участников');
+    if (blocked) return blocked;
+  }
+
   const userIds = uniq([...(requested || []), ...maintenance.flatMap((m) => m.user_ids || [])]);
   if (userIds.length > 0) {
     const { data: users } = await admin.from('users').select('user_id, is_active').in('user_id', userIds);
@@ -277,9 +289,8 @@ export async function assignConnectionStaff(params: StaffParams): Promise<Servic
 
     // 1c. Подтверждение — после состава участников
     if (needsConfirm) {
+      // Месяц бонуса — месяц подтверждения, сопровождение — со следующего (по Бишкеку; то же ставит триггер 061)
       const restart = conn.confirmation_status === 'rejected';
-      const now = new Date();
-      const nextMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().substring(0, 7);
       const { error } = await admin
         .from('connections')
         .update({
@@ -288,7 +299,7 @@ export async function assignConnectionStaff(params: StaffParams): Promise<Servic
           confirmed_at: nowIso,
           rejection_reason: null,
           ...(restart
-            ? { status: 'подключен', client_status: 'новый', accrual_month: nowIso.substring(0, 7), maintenance_month_start: nextMonth }
+            ? { status: 'подключен', client_status: 'новый', accrual_month: currentMonthISO(), maintenance_month_start: nextMonthISO() }
             : {}),
         })
         .eq('connection_id', connectionId);
@@ -451,33 +462,30 @@ export async function deleteConnection(connectionId: string): Promise<ServiceRes
   return { success: true, deletedId: connectionId, sellerPhone: conn.seller_phone ?? null };
 }
 
-/** Отказ, если по подключениям уже есть выплаты сотрудникам (выплаченные начисления или операции «−») */
-async function paidPayoutsBlock(connectionIds: string[]): Promise<ServiceError | null> {
-  if (connectionIds.length === 0) return null;
+/**
+ * Подключения из списка, по которым есть выплаты сотрудникам (061): начисление считается выплаченным,
+ * если отмечено явно или покрыто выплатами и авансами сотрудника по порядку начислений.
+ */
+export async function connectionsWithPayouts(connectionIds: string[]): Promise<ServiceResult<{ ids: Set<string> }>> {
+  if (connectionIds.length === 0) return { success: true, ids: new Set() };
   const admin = createAdminClient();
-  const [{ count: paidAccruals, error: paidErr }, { count: payoutsOut, error: payoutsErr }] = await Promise.all([
-    admin
-      .from('connection_accruals')
-      .select('id', { count: 'exact', head: true })
-      .in('connection_id', connectionIds)
-      .or('is_paid.eq.true,payout_id.not.is.null'),
-    admin
-      .from('employee_payouts')
-      .select('payout_id', { count: 'exact', head: true })
-      .in('connection_id', connectionIds)
-      .eq('operation_sign', '-'),
-  ]);
-  if (paidErr || payoutsErr) return fail((paidErr || payoutsErr)!.message, 'DB_ERROR', 500);
-  if ((paidAccruals || 0) > 0 || (payoutsOut || 0) > 0) {
-    return fail(
-      connectionIds.length === 1
-        ? 'По подключению уже есть выплаты сотрудникам — удалить его нельзя. Сначала отмените выплаты в «Операциях по ЗП».'
-        : 'По подключениям продавца уже есть выплаты сотрудникам — удалить нельзя. Сначала отмените выплаты в «Операциях по ЗП».',
-      'HAS_PAYOUTS',
-      409
-    );
-  }
-  return null;
+  const { data, error } = await admin.rpc('connections_with_paid_accruals', { p_connection_ids: connectionIds });
+  if (error) return fail(`Не удалось проверить выплаты по подключению: ${error.message}`, 'DB_ERROR', 500);
+  return { success: true, ids: new Set((data || []) as string[]) };
+}
+
+/** Отказ, если по подключениям уже есть выплаты сотрудникам: «что нельзя сделать» — в начале фразы */
+async function paidPayoutsBlock(connectionIds: string[], action = 'удалить'): Promise<ServiceError | null> {
+  const paid = await connectionsWithPayouts(connectionIds);
+  if (!paid.success) return paid;
+  if (paid.ids.size === 0) return null;
+  return fail(
+    connectionIds.length === 1
+      ? `По подключению уже есть выплаты сотрудникам — ${action} нельзя. Сначала отмените выплату в «Операциях по ЗП».`
+      : `По подключениям продавца уже есть выплаты сотрудникам — ${action} нельзя. Сначала отмените выплату в «Операциях по ЗП».`,
+    'HAS_PAYOUTS',
+    409
+  );
 }
 
 /**
@@ -485,12 +493,15 @@ async function paidPayoutsBlock(connectionIds: string[]): Promise<ServiceError |
  * (участники, сопровождение, начисления в обоих регистрах, привязанный лид). Если хоть по одному подключению
  * есть выплаты — не удаляется ничего.
  */
-export async function deleteSellerConnections(sellerPhone: string): Promise<ServiceResult<{ deleted: number }>> {
+export async function deleteSellerConnections(
+  sellerPhone: string,
+  action = 'удалить'
+): Promise<ServiceResult<{ deleted: number }>> {
   const admin = createAdminClient();
   const { data: conns, error } = await admin.from('connections').select('connection_id').eq('seller_phone', sellerPhone);
   if (error) return fail(error.message, 'DB_ERROR', 500);
   const ids = (conns || []).map((c) => c.connection_id);
-  const blocked = await paidPayoutsBlock(ids);
+  const blocked = await paidPayoutsBlock(ids, action);
   if (blocked) return blocked;
   for (const id of ids) {
     const res = await deleteConnection(id);
@@ -636,7 +647,8 @@ async function resolvePlanPriceAndRate(
 
 /**
  * Назначение / снятие консультанта продавца с синхронизацией подключения.
- * При managerId = null подключение удаляется (как и прежде — вместе с начислениями по триггеру).
+ * При managerId = null подключения продавца удаляются (deleteSellerConnections); если по ним уже есть
+ * выплаты, снятие и смена консультанта отклоняются до первой записи (061).
  */
 export async function assignSellerToManager(
   params: AssignParams
@@ -658,6 +670,38 @@ export async function assignSellerToManager(
     return fail('Взять можно только продавца, одобренного модерацией Sotka', 'SELLER_NOT_APPROVED', 409);
   }
 
+  // Снятие консультанта: подключения удаляются тем же путем, что и вручную (участники, сопровождение,
+  // начисления в обоих регистрах, привязанный лид — в «Назначен»); с выплатами — отказ, ничего не меняется
+  if (!managerId) {
+    const removed = await deleteSellerConnections(sellerPhone, 'снять консультанта');
+    if (!removed.success) return removed;
+    const { error: clearErr } = await admin.from('sellers').update({ manager_id: null }).eq('seller_phone', sellerPhone);
+    if (clearErr) return fail(clearErr.message, 'DB_ERROR', 500);
+    scheduleTelegramDispatch();
+    return { success: true };
+  }
+
+  // Самоназначение на занятого продавца: понятная причина раньше проверки выплат (гонку закрывает запись ниже)
+  if (expectUnassigned && seller.manager_id) {
+    return fail('У продавца уже есть консультант', 'SELLER_ALREADY_TAKEN', 409);
+  }
+
+  // Подключение продавца одно: существующее обновляется, иначе создается
+  const { data: existing, error: existingErr } = await admin
+    .from('connections')
+    .select('connection_id, manager_id, confirmation_status')
+    .eq('seller_phone', sellerPhone)
+    .order('assigned_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existingErr) return fail(existingErr.message, 'DB_ERROR', 500);
+
+  // Смена консультанта пересчитывает бонус: с выплаченной долей — отказ до первой записи (061)
+  if (existing && existing.manager_id !== managerId) {
+    const blocked = await paidPayoutsBlock([existing.connection_id], 'сменить консультанта');
+    if (blocked) return blocked;
+  }
+
   // 1. Консультант в карточке продавца (при expectUnassigned — только если он еще свободен)
   let updateSeller = admin.from('sellers').update({ manager_id: managerId }).eq('seller_phone', sellerPhone);
   if (expectUnassigned) updateSeller = updateSeller.is('manager_id', null);
@@ -665,15 +709,6 @@ export async function assignSellerToManager(
   if (updateErr) return fail(updateErr.message, 'DB_ERROR', 500);
   if (!updatedRows || updatedRows.length === 0) {
     return fail('У продавца уже есть консультант', 'SELLER_ALREADY_TAKEN', 409);
-  }
-
-  // 2. Снятие консультанта: подключение удаляется (начисления чистит триггер), привязанный лид — в «Назначен»
-  if (!managerId) {
-    const { error: delErr } = await admin.from('connections').delete().eq('seller_phone', sellerPhone);
-    if (delErr) return fail(delErr.message, 'DB_ERROR', 500);
-    await unlinkLeadsOfSeller(sellerPhone);
-    scheduleTelegramDispatch();
-    return { success: true };
   }
 
   // 3. Тариф и ставка на дату назначения
@@ -684,11 +719,10 @@ export async function assignSellerToManager(
   );
   const connectionFeeAmount = Math.round(((planPrice * connectionPercent) / 100) * 100) / 100;
   const maintenanceFeeMonthly = Math.round(((planPrice * maintenancePercent) / 100) * 100) / 100;
-  const now = new Date();
-  const nowIso = now.toISOString();
-  const currentMonth = nowIso.substring(0, 7);
-  const nextMonthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-  const maintenanceMonthStart = nextMonthDate.toISOString().substring(0, 7);
+  const nowIso = new Date().toISOString();
+  // Месяц бонуса и начало сопровождения — по Бишкеку; при подтверждении их ставит триггер 061
+  const currentMonth = currentMonthISO();
+  const maintenanceMonthStart = nextMonthISO();
 
   const confirmationFields = {
     confirmation_status: confirmation,
@@ -697,15 +731,7 @@ export async function assignSellerToManager(
     rejection_reason: null,
   };
 
-  // 4. Подключение продавца одно: существующее обновляется, иначе создается
-  const { data: existing } = await admin
-    .from('connections')
-    .select('connection_id, manager_id, confirmation_status')
-    .eq('seller_phone', sellerPhone)
-    .order('assigned_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
+  // 4. Подключение продавца: существующее обновляется, иначе создается
   if (existing) {
     const managerChanged = existing.manager_id !== managerId;
     const restart = existing.confirmation_status === 'rejected' || managerChanged;

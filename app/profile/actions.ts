@@ -8,6 +8,7 @@ import { passwordResetTargetError, roleAssignmentError } from '@/lib/auth/admin-
 import { fullPhoneSchema, employeeProfileFieldsSchema } from '@/lib/validations';
 import type { Database, UserRole } from '@/types/database.types';
 import { currentMonthISO } from '@/lib/utils/format';
+import { bishkekPeriodStarts } from '@/lib/leads/stats';
 
 export interface UserProfileData {
   user_id: string;
@@ -54,7 +55,8 @@ export interface ConsultantKpiStats {
   monthConnectionBonus: number;
   monthMaintenanceBonus: number;
   monthTotalEarnings: number;
-  monthTotalPayouts: number;
+  /** null — скрыто: чужой профиль без права видеть операции по ЗП всех сотрудников */
+  monthTotalPayouts: number | null;
   totalActiveClients: number;
 }
 
@@ -67,7 +69,8 @@ export interface AdminKpiStats {
     signed: number;
     cancelled: number;
   };
-  totalPayoutFundMonth: number;
+  /** null — скрыто: чужой профиль без права видеть операции по ЗП всех сотрудников */
+  totalPayoutFundMonth: number | null;
   totalActiveSellers: number;
   totalSellersBalance: number;
   lastSyncedAt: string | null;
@@ -81,6 +84,8 @@ export interface UserKpiResponse {
   consultantStats?: ConsultantKpiStats;
   adminStats?: AdminKpiStats;
   error?: string;
+  /** Профиль загружен, а показатели — нет (ошибка базы): показывается сообщение, а не нули */
+  kpiError?: string;
 }
 
 const PROFILE_COLUMNS =
@@ -151,22 +156,27 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
   const admin = createAdminClient();
   // Денежные показатели чужого профиля — только при праве видеть операции всех сотрудников
   const canSeePayouts = !isOther || ctx.canViewAll('payouts');
+  // Ошибка любой выборки — сообщение вместо показателей: нули выглядели бы как настоящие данные
+  const kpiFailed = (where: string, error: { message?: string } | null): UserKpiResponse => {
+    console.error(`[profile] показатели (${where}):`, error?.message || error);
+    return {
+      profile: targetProfile,
+      role,
+      currentUserRole: callerRole,
+      kpiError: 'Не удалось загрузить показатели. Попробуйте еще раз.',
+    };
+  };
 
   // 1. KPI для SMM-специалиста
   if (role === 'smm') {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
+    // Сегодня, неделя (с понедельника) и месяц — по Бишкеку, а не по часовому поясу сервера
+    const starts = bishkekPeriodStarts();
 
-    const startOfWeek = new Date();
-    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay() + 1);
-    startOfWeek.setHours(0, 0, 0, 0);
-
-    const startOfMonth = new Date(startOfDay.getFullYear(), startOfDay.getMonth(), 1);
-
-    const { data: userLeads } = await admin
+    const { data: userLeads, error: leadsError } = await admin
       .from('leads')
       .select('lead_id, status, created_at')
       .eq('created_by', userId);
+    if (leadsError) return kpiFailed('лиды SMM', leadsError);
 
     const leads = userLeads || [];
     const totalLeads = leads.length;
@@ -178,10 +188,10 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     let signedLeads = 0;
 
     for (const l of leads) {
-      const d = new Date(l.created_at);
-      if (d >= startOfDay) todayLeads++;
-      if (d >= startOfWeek) weekLeads++;
-      if (d >= startOfMonth) monthLeads++;
+      const t = Date.parse(l.created_at);
+      if (t >= starts.day) todayLeads++;
+      if (t >= starts.week) weekLeads++;
+      if (t >= starts.month) monthLeads++;
       if (l.status === 'Отмена') cancelledLeads++;
       if (l.status === 'Подписан') signedLeads++;
     }
@@ -209,10 +219,11 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
   // 2. KPI для Продавца-консультанта
   if (role === 'consultant') {
     // Активные лиды в работе
-    const { data: assignedLeads } = await admin
+    const { data: assignedLeads, error: assignedError } = await admin
       .from('leads')
       .select('status')
       .eq('assigned_to', userId);
+    if (assignedError) return kpiFailed('лиды консультанта', assignedError);
 
     let activeAssignedLeads = 0;
     let closedDeals = 0;
@@ -228,10 +239,11 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     }
 
     // Бонусы за подключение в текущем месяце
-    const { data: connections } = await admin
+    const { data: connections, error: connectionsError } = await admin
       .from('connections')
       .select('connection_fee_amount, client_status, accrual_month')
       .eq('manager_id', userId);
+    if (connectionsError) return kpiFailed('подключения', connectionsError);
 
     let monthConnectionBonus = 0;
     let totalActiveClients = 0;
@@ -247,11 +259,12 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     }
 
     // Бонусы за сопровождение в текущем месяце
-    const { data: maintenance } = await admin
+    const { data: maintenance, error: maintenanceError } = await admin
       .from('client_maintenance')
       .select('maintenance_amount')
       .eq('manager_id', userId)
       .eq('accrual_month', currentMonth);
+    if (maintenanceError) return kpiFailed('сопровождение', maintenanceError);
 
     let monthMaintenanceBonus = 0;
     if (maintenance) {
@@ -260,14 +273,16 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
       }
     }
 
-    // Фактические выплаты за текущий месяц
-    let monthTotalPayouts = 0;
+    // Фактические выплаты за текущий месяц (без права на чужие операции — скрыто, а не 0)
+    let monthTotalPayouts: number | null = null;
     if (canSeePayouts) {
-      const { data: payouts } = await admin
+      monthTotalPayouts = 0;
+      const { data: payouts, error: payoutsError } = await admin
         .from('employee_payouts')
         .select('amount, payout_category')
         .eq('user_id', userId)
         .eq('accrual_month', currentMonth);
+      if (payoutsError) return kpiFailed('выплаты', payoutsError);
 
       if (payouts) {
         for (const p of payouts) {
@@ -291,7 +306,7 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
         monthConnectionBonus: Math.round(monthConnectionBonus * 100) / 100,
         monthMaintenanceBonus: Math.round(monthMaintenanceBonus * 100) / 100,
         monthTotalEarnings: Math.round((monthConnectionBonus + monthMaintenanceBonus) * 100) / 100,
-        monthTotalPayouts: Math.round(monthTotalPayouts * 100) / 100,
+        monthTotalPayouts: monthTotalPayouts === null ? null : Math.round(monthTotalPayouts * 100) / 100,
         totalActiveClients,
       },
     };
@@ -304,7 +319,7 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     ctx.supabase.rpc('get_sellers_kpi_stats'),
     canSeePayouts
       ? admin.from('employee_payouts').select('amount, payout_category').eq('accrual_month', currentMonth)
-      : Promise.resolve({ data: [] as { amount: number; payout_category: string | null }[] }),
+      : Promise.resolve({ data: null as { amount: number; payout_category: string | null }[] | null, error: null }),
     admin
       .from('sellers')
       .select('synced_at')
@@ -312,6 +327,11 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
       .limit(1)
       .maybeSingle(),
   ]);
+
+  if (funnelRpcRes.error) return kpiFailed('воронка лидов', funnelRpcRes.error);
+  if (sellersRpcRes.error) return kpiFailed('продавцы', sellersRpcRes.error);
+  if (payoutsRes.error) return kpiFailed('фонд выплат', payoutsRes.error);
+  if (lastSyncRes.error) return kpiFailed('синхронизация', lastSyncRes.error);
 
   const funnelData = (funnelRpcRes.data as any) || {};
   const funnel = {
@@ -323,12 +343,11 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     cancelled: Number(funnelData.cancelled) || 0,
   };
 
-  // Зарплатный фонд текущего месяца
-  const payouts = payoutsRes.data || [];
-  let totalPayoutFundMonth = 0;
-  for (const p of payouts) {
+  // Зарплатный фонд текущего месяца (без права на чужие операции — скрыто, а не 0)
+  let totalPayoutFundMonth: number | null = canSeePayouts ? 0 : null;
+  for (const p of payoutsRes.data || []) {
     const amt = Number(p.amount) || 0;
-    if (p.payout_category !== 'удержание') {
+    if (p.payout_category !== 'удержание' && totalPayoutFundMonth !== null) {
       totalPayoutFundMonth += amt;
     }
   }
@@ -344,7 +363,7 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     currentUserRole: callerRole,
     adminStats: {
       leadsFunnel: funnel,
-      totalPayoutFundMonth: Math.round(totalPayoutFundMonth * 100) / 100,
+      totalPayoutFundMonth: totalPayoutFundMonth === null ? null : Math.round(totalPayoutFundMonth * 100) / 100,
       totalActiveSellers,
       totalSellersBalance: Math.round(totalSellersBalance * 100) / 100,
       lastSyncedAt,

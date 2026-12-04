@@ -157,6 +157,43 @@ export const PayoutsBatchSchema = z.discriminatedUnion('action', [
 
 export type PayoutsBatchInput = z.infer<typeof PayoutsBatchSchema>;
 
+/** Выплата по ведомости за месяц (миграция 065): выбранные сотрудники, суммы и остатки из ведомости */
+export const PayrollRegisterPaySchema = z
+  .object({
+    month: z.string().regex(SETTLEMENT_MONTH_PATTERN, 'Расчетный месяц должен быть в формате ГГГГ-ММ'),
+    payment_method: paymentMethodSchema,
+    actual_date: z.string().regex(ISO_DATE_PATTERN, 'Дата выплаты должна быть в формате ГГГГ-ММ-ДД').nullable().optional(),
+    comment: z.string().max(500, 'Примечание не длиннее 500 символов').nullable().optional(),
+    items: z
+      .array(
+        z.object({
+          user_id: z.string().regex(PG_UUID_REGEX, 'Некорректный сотрудник'),
+          amount: z.number().positive('Сумма выплаты должна быть больше нуля').max(100_000_000),
+          expected_balance: z.number().min(-100_000_000).max(100_000_000),
+        })
+      )
+      .min(1, 'Выберите хотя бы одного сотрудника')
+      .max(500),
+  })
+  .refine((v) => new Set(v.items.map((i) => i.user_id)).size === v.items.length, {
+    message: 'Сотрудник указан в выплате дважды',
+    path: ['items'],
+  });
+
+export type PayrollRegisterPayInput = z.infer<typeof PayrollRegisterPaySchema>;
+
+/** Предпросмотр начисления (065): весь реестр (без connection_ids) или выбранные подключения */
+export const AccrualPreviewSchema = z.object({
+  mode: z.enum(['all', 'connection', 'maintenance', 'connection_only', 'maintenance_only']),
+  settlement_month: z.string().regex(SETTLEMENT_MONTH_PATTERN, 'Расчетный месяц должен быть в формате ГГГГ-ММ'),
+  connection_ids: z.array(z.string().regex(PG_UUID_REGEX)).max(1000).optional(),
+});
+
+/** Предпросмотр подтверждения подключений (065): доли участников */
+export const ConfirmationPreviewSchema = z.object({
+  connection_ids: z.array(z.string().regex(PG_UUID_REGEX)).min(1, 'Выберите подключения').max(500),
+});
+
 export const LeadStatusSchema = z.enum(['Открыт', 'Нет ответа', 'Обработан', 'Назначен', 'Встреча', 'Перезвонить', 'Отложен', 'Пробный период', 'Подписан', 'Отмена'], {
   message: 'Недопустимый статус лида',
 });

@@ -22,6 +22,7 @@ import { formatDateOnly, formatMonth, currentMonthISO } from '@/lib/utils/format
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import type { UserRole } from '@/types/database.types';
 import { ROLE_LABELS } from '@/lib/constants/roles';
+import { balanceLabel } from '@/lib/payroll/register';
 
 interface PayrollSheetModalProps {
   isOpen: boolean;
@@ -87,10 +88,13 @@ export function PayrollSheetModal({
     total_accrued: number;
     total_deductions: number;
     total_paid: number;
+    /** Авансы — часть total_paid */
+    total_advances: number;
     closing_balance: number;
     all_operations: PayrollOperationRow[];
     accruals: PayrollOperationRow[];
-    deductions_and_advances: PayrollOperationRow[];
+    /** Удержания и штрафы (аванс — выплата, он в payouts) */
+    deductions: PayrollOperationRow[];
     payouts: PayrollOperationRow[];
   } | null>(null);
 
@@ -108,51 +112,22 @@ export function PayrollSheetModal({
     setError(null);
     try {
       const data = await api.payouts.getPayrollSheet({ employeeId: empId, month });
-      const rawOps: PayrollOperationRow[] = data.operations || [];
-
-      // Формирование массивов операций
-      const accruals =
-        data.accruals && data.accruals.length > 0
-          ? data.accruals
-          : rawOps.filter(
-              (o) =>
-                o.operation_sign === '+' ||
-                ['salary_base', 'bonus_other', 'accrual_connection', 'accrual_maintenance'].includes(
-                  o.operation_type || ''
-                )
-            );
-
-      const deductionsAndAdvances =
-        data.deductions_and_advances && data.deductions_and_advances.length > 0
-          ? data.deductions_and_advances
-          : rawOps.filter((o) =>
-              ['advance', 'deduction', 'fine'].includes(o.operation_type || '')
-            );
-
-      const payouts =
-        data.payouts && data.payouts.length > 0
-          ? data.payouts
-          : rawOps.filter((o) => o.operation_type === 'payout' || (!o.operation_type && o.operation_sign === '-'));
-
-      // Объединенный список всех операций, отсортированный по дате
-      const allOps: PayrollOperationRow[] =
-        rawOps.length > 0
-          ? rawOps
-          : [...accruals, ...deductionsAndAdvances, ...payouts].sort((a, b) => {
-              const dateA = a.actual_date || a.payout_date || a.created_at || '';
-              const dateB = b.actual_date || b.payout_date || b.created_at || '';
-              return dateB.localeCompare(dateA);
-            });
+      // Разделение по видам делает сервер (lib/payroll/server.ts): аванс — выплата, удержания — только удержания и штрафы
+      const accruals: PayrollOperationRow[] = data.accruals || [];
+      const deductions: PayrollOperationRow[] = data.deductions || data.deductions_and_advances || [];
+      const payouts: PayrollOperationRow[] = data.payouts || [];
+      const allOps: PayrollOperationRow[] = data.operations || [];
 
       setSheet({
         opening_balance: Number(data.opening_balance) || 0,
         total_accrued: Number(data.total_accrued) || 0,
         total_deductions: Number(data.total_deductions) || 0,
         total_paid: Number(data.total_paid) || 0,
+        total_advances: Number(data.total_advances) || 0,
         closing_balance: Number(data.closing_balance) || 0,
         all_operations: allOps,
         accruals,
-        deductions_and_advances: deductionsAndAdvances,
+        deductions,
         payouts,
       });
     } catch (err: any) {
@@ -250,7 +225,7 @@ export function PayrollSheetModal({
                     className={`py-2 px-3 text-right font-mono font-bold ${
                       isPositive
                         ? 'text-emerald-600 dark:text-emerald-400'
-                        : opType === 'payout'
+                        : opType === 'payout' || opType === 'advance'
                         ? 'text-sky-600 dark:text-sky-400'
                         : 'text-rose-600 dark:text-rose-400'
                     }`}
@@ -385,12 +360,14 @@ export function PayrollSheetModal({
                   -{sheet.total_paid.toLocaleString('ru-RU')} сом
                 </p>
                 <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
-                  Выплата ЗП и авансы
+                  {sheet.total_advances > 0
+                    ? `в т.ч. аванс ${sheet.total_advances.toLocaleString('ru-RU')} сом`
+                    : 'Выплата ЗП и авансы'}
                 </span>
               </div>
             </div>
 
-            {/* ИТОГОВАЯ СТРОКА САЛЬДО: «Входящий остаток: X» -> «К выплате: Y» */}
+            {/* ИТОГОВАЯ СТРОКА САЛЬДО: «Входящий остаток: X» -> «К выплате: Y» или «Долг сотрудника: Y» */}
             <div className="px-4 py-3 rounded-2xl bg-gradient-to-r from-zinc-50 via-zinc-100 to-zinc-50 dark:from-zinc-800/80 dark:via-zinc-800/50 dark:to-zinc-800/80 border border-zinc-200/80 dark:border-zinc-700/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
                 <span className="text-zinc-500 dark:text-zinc-400 font-medium">
@@ -403,7 +380,7 @@ export function PayrollSheetModal({
 
               <div className="flex items-center gap-2">
                 <span className="text-zinc-500 dark:text-zinc-400 font-medium">
-                  К выплате (Сальдо кон):
+                  {balanceLabel(sheet.closing_balance)} (Сальдо кон):
                 </span>
                 <span
                   className={`font-mono text-base font-extrabold tracking-tight ${
@@ -412,7 +389,7 @@ export function PayrollSheetModal({
                       : 'text-rose-600 dark:text-rose-400'
                   }`}
                 >
-                  {sheet.closing_balance.toLocaleString('ru-RU')} сом
+                  {Math.abs(sheet.closing_balance).toLocaleString('ru-RU')} сом
                 </span>
               </div>
             </div>
@@ -451,7 +428,7 @@ export function PayrollSheetModal({
                       : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'
                   }`}
                 >
-                  Удержания ({sheet.deductions_and_advances.length})
+                  Удержания ({sheet.deductions.length})
                 </button>
                 <button
                   type="button"
@@ -473,7 +450,7 @@ export function PayrollSheetModal({
                 {activeDetailTab === 'accruals' &&
                   renderOperationsTable(sheet.accruals, '+')}
                 {activeDetailTab === 'deductions' &&
-                  renderOperationsTable(sheet.deductions_and_advances, '-')}
+                  renderOperationsTable(sheet.deductions, '-')}
                 {activeDetailTab === 'payouts' &&
                   renderOperationsTable(sheet.payouts, '-')}
               </div>

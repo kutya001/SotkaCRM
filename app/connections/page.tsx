@@ -15,7 +15,7 @@ import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { useToast } from '@/components/ui/Toast';
 import { ConfirmDialog, useConfirm } from '@/components/ui/ConfirmDialog';
-import { Modal } from '@/components/ui/Modal';
+import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { formatDateTime, formatMonth, currentMonthISO, todayISODate } from '@/lib/utils/format';
@@ -38,6 +38,11 @@ import { EmployeeBadge } from '@/components/ui/EmployeeBadge';
 import { AccrueBonusesModal } from '@/components/connections/AccrueBonusesModal';
 import { ConnectionAccrualsSection } from '@/components/connections/ConnectionAccrualsSection';
 import { ConnectionStaffModal, type StaffSelection } from '@/components/connections/ConnectionStaffModal';
+import { ConfirmationSharesPreview } from '@/components/connections/ConfirmationSharesPreview';
+import { AccrualPreviewPanel, type AccrualPreviewData } from '@/components/connections/AccrualPreviewPanel';
+import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
+import { previewTotal, type ConnectionConfirmationPreview } from '@/lib/payroll/accrual-preview';
+import { formatMoney } from '@/lib/utils/money';
 import {
   Link2,
   Phone,
@@ -58,6 +63,7 @@ import {
   XCircle,
   ShieldCheck,
   Users,
+  Loader2,
 } from 'lucide-react';
 import { useUser } from '@/components/auth/AuthProvider';
 import type { ClientLifecycleStatus, ConnectionConfirmationStatus, UserRole } from '@/types/database.types';
@@ -137,6 +143,21 @@ export default function ConnectionsPage() {
   const { showToast } = useToast();
   const confirm = useConfirm();
   const user = useUser();
+  const { nameOf } = useEmployeeNames();
+
+  /** Доли при подтверждении (065); null — предпросмотр недоступен, окно покажет общие правила */
+  const loadConfirmationPreview = React.useCallback(
+    async (ids: string[]): Promise<ConnectionConfirmationPreview[] | null> => {
+      if (ids.length === 0 || ids.length > 500) return null;
+      try {
+        const res = await api.connections.previewConfirmation(ids);
+        return res.connections || [];
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
   // Права назначенной роли
   const canEdit = user.can('connections.edit');
   const canConfirm = user.can('connections.confirm');
@@ -262,6 +283,46 @@ export default function ConnectionsPage() {
   const closeBulkAccrueModal = () =>
     setBulkAccrueModal({ isOpen: false, mode: 'maintenance_only', month: currentMonthISO() });
 
+  // Предпросмотр начисления выбранным (065): та же функция базы с откатом
+  const [bulkAccruePreview, setBulkAccruePreview] = React.useState<{
+    loading: boolean;
+    data: AccrualPreviewData | null;
+    error: string | null;
+  }>({ loading: false, data: null, error: null });
+  const bulkPreviewSeq = React.useRef(0);
+  React.useEffect(() => {
+    const seq = ++bulkPreviewSeq.current;
+    if (!bulkAccrueModal.isOpen || selectedConnectionIds.length === 0 || !/^\d{4}-\d{2}$/.test(bulkAccrueModal.month)) {
+      setBulkAccruePreview({ loading: false, data: null, error: null });
+      return;
+    }
+    if (selectedConnectionIds.length > 1000) {
+      setBulkAccruePreview({ loading: false, data: null, error: 'выбрано больше 1000 подключений' });
+      return;
+    }
+    setBulkAccruePreview({ loading: true, data: null, error: null });
+    api.connections
+      .previewAccrual({
+        mode: bulkAccrueModal.mode,
+        settlement_month: bulkAccrueModal.month,
+        connection_ids: selectedConnectionIds,
+      })
+      .then((res) => {
+        if (seq !== bulkPreviewSeq.current) return;
+        setBulkAccruePreview({
+          loading: false,
+          data: { rows: res.rows || [], maintenanceSkipped: res.maintenance_skipped_same_month || 0 },
+          error: null,
+        });
+      })
+      .catch((err: any) => {
+        if (seq !== bulkPreviewSeq.current) return;
+        setBulkAccruePreview({ loading: false, data: null, error: err?.message || 'не удалось рассчитать' });
+      });
+  }, [bulkAccrueModal.isOpen, bulkAccrueModal.mode, bulkAccrueModal.month, selectedConnectionIds]);
+  const bulkPreviewTotal = bulkAccruePreview.data ? previewTotal(bulkAccruePreview.data.rows) : 0;
+  const bulkNothingToAccrue = Boolean(bulkAccruePreview.data) && bulkAccruePreview.data!.rows.length === 0;
+
   // Массовое удаление подключений (connections.delete): с подтверждением, начисления удаляются
   const handleBulkDeleteSelected = async (clearSelection: () => void) => {
     if (selectedConnectionIds.length === 0) return;
@@ -292,11 +353,14 @@ export default function ConnectionsPage() {
 
   const handleBulkConfirmSelected = async (clearSelection: () => void) => {
     if (selectedConnectionIds.length === 0) return;
+    // Предпросмотр (065): кому и сколько начислится; сбой — общий текст правил
+    setIsBatchLoading(true);
+    const previews = await loadConfirmationPreview(selectedConnectionIds);
+    setIsBatchLoading(false);
     const ok = await confirm({
       title: 'Подтвердить выбранные подключения?',
       subtitle: `Выбрано подключений: ${selectedConnectionIds.length}`,
-      description:
-        'Подтверждаются только подключения в статусе «Ожидает подтверждения»; остальные будут пропущены. После подтверждения консультанту начисляется бонус за подключение.',
+      description: <ConfirmationSharesPreview previews={previews} nameOf={nameOf} />,
       tone: 'success',
       icon: ShieldCheck,
       confirmLabel: 'Подтвердить',
@@ -444,19 +508,32 @@ export default function ConnectionsPage() {
   );
 
   // Вкладка — чистый клиентский фильтр: данные не перезапрашиваются
+  const tabTouchedRef = React.useRef(false);
   const handleConfirmationTabChange = (tabId: string) => {
+    tabTouchedRef.current = true;
     setConfirmationTab(tabId);
   };
+
+  // Тому, кто подтверждает, после первой загрузки открываем «Ожидают подтверждения», если там есть записи
+  // (один раз и только пока вкладку не выбрали вручную)
+  const autoTabDoneRef = React.useRef(false);
+  React.useEffect(() => {
+    if (autoTabDoneRef.current || isLoading || !canConfirm) return;
+    autoTabDoneRef.current = true;
+    if (pendingCount > 0 && !tabTouchedRef.current) setConfirmationTab('pending');
+  }, [isLoading, canConfirm, pendingCount]);
 
   // Подтверждение подключения администратором (бонус начисляется триггером БД)
   const handleConfirmConnection = React.useCallback(
     async (conn: ConnectionItem) => {
+      // Предпросмотр (065): доли участников, месяц бонуса и начало сопровождения
+      setConfirmingId(conn.connection_id);
+      const previews = await loadConfirmationPreview([conn.connection_id]);
+      setConfirmingId(null);
       const ok = await confirm({
         title: 'Подтвердить подключение?',
-        subtitle: `${conn.seller_name} (${formatPhoneDisplay(conn.seller_phone)}) → ${conn.manager_user?.full_name || 'консультант'}`,
-        description: `Консультанту будет начислен бонус за подключение: +${Number(
-          conn.tariff_connection_fee || conn.connection_fee || conn.connection_fee_amount || 0
-        ).toLocaleString('ru-RU')} сом.`,
+        subtitle: `${conn.seller_name} (${formatPhoneDisplay(conn.seller_phone)}) → ${nameOf(conn.manager_id, conn.manager_user?.full_name || 'консультант')}`,
+        description: <ConfirmationSharesPreview previews={previews} nameOf={nameOf} />,
         tone: 'success',
         icon: ShieldCheck,
         confirmLabel: 'Подтвердить',
@@ -478,7 +555,7 @@ export default function ConnectionsPage() {
         setConfirmingId(null);
       }
     },
-    [confirm, showToast, fetchData]
+    [confirm, showToast, fetchData, loadConfirmationPreview, nameOf]
   );
 
   const handleRejectConnection = async () => {
@@ -1960,7 +2037,7 @@ export default function ConnectionsPage() {
           subtitle={`Выбрано клиентов: ${selectedConnectionIds.length}`}
           icon={Coins}
           tone="success"
-          size="md"
+          size="lg"
           busy={isBatchLoading}
           footer={
             <>
@@ -1970,10 +2047,15 @@ export default function ConnectionsPage() {
               <Button
                 variant="success"
                 loading={isBatchLoading}
+                disabled={bulkAccruePreview.loading || bulkNothingToAccrue}
                 onClick={() => handleBulkAccrueSelected(() => setSelectedConnectionIds([]))}
                 leftIcon={<Coins className="w-3.5 h-3.5" strokeWidth={1.75} />}
               >
-                Запустить начисление
+                {bulkNothingToAccrue
+                  ? 'Начислять нечего'
+                  : bulkAccruePreview.data
+                  ? `Начислить · ${formatMoney(bulkPreviewTotal)}`
+                  : 'Запустить начисление'}
               </Button>
             </>
           }
@@ -2001,6 +2083,20 @@ export default function ConnectionsPage() {
                 onChange={(e) => setBulkAccrueModal((prev) => ({ ...prev, month: e.target.value }))}
               />
             </FormField>
+            {bulkAccruePreview.loading && (
+              <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 py-1">
+                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+                Считаем, кому и сколько будет начислено…
+              </div>
+            )}
+            {!bulkAccruePreview.loading && bulkAccruePreview.data && (
+              <AccrualPreviewPanel preview={bulkAccruePreview.data} month={bulkAccrueModal.month} />
+            )}
+            {!bulkAccruePreview.loading && bulkAccruePreview.error && (
+              <ModalCallout tone="warning">
+                Предпросмотр недоступен: {bulkAccruePreview.error}. Начисление можно запустить — суммы посчитает база по правилам.
+              </ModalCallout>
+            )}
           </div>
         </Modal>
       </div>

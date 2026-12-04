@@ -50,7 +50,8 @@ export function handleApiError(err: any): NextResponse<ApiErrorBody> {
   const msg = err?.message || 'Внутренняя ошибка сервера';
 
   // Отказы защиты начислений в БД (061): выплаченное начисление не меняется, подключение с выплатами не удаляется
-  if (err?.hint === 'PAID_ACCRUAL_LOCKED' || err?.hint === 'HAS_PAYOUTS') {
+  // Ведомость устарела (065): остаток сотрудника изменился после ее открытия — выплата не проведена
+  if (err?.hint === 'PAID_ACCRUAL_LOCKED' || err?.hint === 'HAS_PAYOUTS' || err?.hint === 'PAYROLL_REGISTER_STALE') {
     return apiError(msg, err.hint, 409);
   }
 

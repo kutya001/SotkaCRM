@@ -41,6 +41,8 @@ import {
   Pencil,
   Eye,
   UserRound,
+  ClipboardList,
+  AlertTriangle,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -49,6 +51,8 @@ import { FormField, Input, Select, Textarea } from '@/components/ui/Field';
 import { useUser } from '@/components/auth/AuthProvider';
 import { EmployeeBadge } from '@/components/ui/EmployeeBadge';
 import { PayrollSheetModal } from '@/components/payouts/PayrollSheetModal';
+import { PayrollRegisterModal } from '@/components/payouts/PayrollRegisterModal';
+import { balanceLabel, balanceState, overpayAmount } from '@/lib/payroll/register';
 import { MonthInput, isValidSettlementMonth } from '@/components/ui/MonthInput';
 import {
   classifySalaryOperation,
@@ -182,6 +186,7 @@ export default function PayoutsPage() {
 
   // Состояние модальных окон
   const [isPayrollSheetOpen, setIsPayrollSheetOpen] = React.useState(false);
+  const [isRegisterOpen, setIsRegisterOpen] = React.useState(false);
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [selectedPayout, setSelectedPayout] = React.useState<PayoutItem | null>(null);
@@ -871,6 +876,18 @@ export default function PayoutsPage() {
   // Контекстные действия тулбара реестра
   const payoutActions = (
     <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+      {isPrivileged && (
+        <button
+          type="button"
+          data-tour="payouts-register"
+          onClick={() => setIsRegisterOpen(true)}
+          className="h-9 md:h-11 px-3 md:px-4 rounded-xl bg-white/80 dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-800 dark:text-zinc-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
+          title="Ведомость за месяц: остатки всех сотрудников и выплата нескольким сразу"
+        >
+          <ClipboardList className="w-4 h-4" strokeWidth={1.75} />
+          <span className="hidden sm:inline">Ведомость</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setIsPayrollSheetOpen(true)}
@@ -980,7 +997,7 @@ export default function PayoutsPage() {
             {statsFailed ? '—' : formatSom(stats.closingBalance)}
           </p>
           <p className={`text-[11px] truncate ${stats.closingBalance < 0 ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400'}`}>
-            {stats.closingBalance < 0 ? 'переплата сотрудникам' : 'к выплате сотрудникам'}
+            {stats.closingBalance < 0 ? 'долг сотрудников' : 'к выплате сотрудникам'}
           </p>
         </div>
       </div>
@@ -1252,13 +1269,18 @@ export default function PayoutsPage() {
                           <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
                             −{payrollPreview.total_paid.toLocaleString('ru-RU')} с
                           </span>
+                          {payrollPreview.total_advances > 0 && (
+                            <span className="block text-zinc-500 dark:text-zinc-400 text-[11px]">
+                              в т.ч. аванс {payrollPreview.total_advances.toLocaleString('ru-RU')} с
+                            </span>
+                          )}
                         </div>
                         <div className={`col-span-2 sm:col-span-1 p-2 rounded-xl border ${payrollPreview.closing_balance < 0 ? 'bg-rose-500/10 border-rose-500/30' : 'bg-emerald-500/10 border-emerald-500/30'}`}>
                           <span className={`block text-[11px] font-semibold ${payrollPreview.closing_balance < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
-                            {payrollPreview.closing_balance < 0 ? 'Переплата' : 'К выплате'}
+                            {balanceLabel(payrollPreview.closing_balance)}
                           </span>
                           <span className={`font-mono font-bold ${payrollPreview.closing_balance < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>
-                            {payrollPreview.closing_balance.toLocaleString('ru-RU')} с
+                            {Math.abs(payrollPreview.closing_balance).toLocaleString('ru-RU')} с
                           </span>
                         </div>
                       </div>
@@ -1307,6 +1329,21 @@ export default function PayoutsPage() {
                       placeholder="5000"
                       mono
                     />
+                    {/* Выплата или аванс больше остатка: разрешено, разница станет долгом сотрудника */}
+                    {payrollPreview &&
+                      OPERATION_TYPES_BY_KIND.payout.includes(formData.operation_type) &&
+                      overpayAmount(payrollPreview.closing_balance, formData.amount) > 0 && (
+                        <span className="mt-1 flex items-start gap-1 text-[11px] text-amber-700 dark:text-amber-400">
+                          <AlertTriangle className="w-3 h-3 mt-px flex-shrink-0" strokeWidth={2} />
+                          <span>
+                            {balanceState(payrollPreview.closing_balance) === 'to_pay'
+                              ? `Больше остатка к выплате (${payrollPreview.closing_balance.toLocaleString('ru-RU')} с)`
+                              : 'Остатка к выплате нет'}
+                            : после операции долг сотрудника составит{' '}
+                            {(overpayAmount(payrollPreview.closing_balance, formData.amount) + Math.max(-payrollPreview.closing_balance, 0)).toLocaleString('ru-RU')} с.
+                          </span>
+                        </span>
+                      )}
                   </FormField>
 
                   {/* Расчетный месяц */}
@@ -1495,6 +1532,17 @@ export default function PayoutsPage() {
           level={2}
           description="Записи будут безвозвратно удалены. Начисления подключений, закрытые этими выплатами, снова станут неоплаченными."
         />
+
+        {/* Ведомость за месяц: остатки всех сотрудников и выплата нескольким сразу (065) */}
+        {isPrivileged && (
+          <PayrollRegisterModal
+            open={isRegisterOpen}
+            onClose={() => setIsRegisterOpen(false)}
+            months={accrualMonths}
+            canPay={canCreatePayout && canBulkPayouts}
+            onPaid={() => fetchData()}
+          />
+        )}
 
         {/* Модальное окно «Расчётный лист» */}
         <PayrollSheetModal

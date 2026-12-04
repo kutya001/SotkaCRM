@@ -1482,6 +1482,31 @@ export type Database = {
         Args: { p_plans: Json }
         Returns: Json
       }
+      crm_salary_kind: {
+        Args: { p_operation_type: string; p_category: string; p_sign: string }
+        Returns: string
+      }
+      crm_payroll_register: { Args: { p_month: string }; Returns: Json }
+      crm_salary_balance: { Args: { p_user_id: string; p_month: string }; Returns: number }
+      crm_bulk_payout: {
+        Args: {
+          p_items: Json
+          p_month: string
+          p_date?: string | null
+          p_payment_method?: string | null
+          p_comment?: string | null
+          p_created_by?: string | null
+        }
+        Returns: Json
+      }
+      crm_preview_accruals: {
+        Args: { p_mode: string; p_month: string; p_connection_ids?: string[] | null }
+        Returns: Json
+      }
+      crm_preview_confirmation: {
+        Args: { p_connection_ids: string[]; p_actor?: string | null }
+        Returns: Json
+      }
       connections_with_paid_accruals: {
         Args: { p_connection_ids: string[] }
         Returns: string[]

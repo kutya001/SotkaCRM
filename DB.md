@@ -3280,3 +3280,21 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
   * `trg_telegram_on_participant_added()` — тело прежнее; строка «Телефон: +» — `ltrim(seller_phone, '+')`.
 * **Формат номера продавца (код того же выпуска).** Ключ `sellers.seller_phone` — `+996XXXXXXXXX` (`formatSellerPhone`); его же теперь пишут `POST /api/v1/sellers` и `POST /api/v1/connections` (раньше обрезали до цифр, и запись не связывалась с продавцом). Проверка «номер уже у продавца» при добавлении лида ищет продавца по всем вариантам записи (`sellerPhoneVariants`: `+996…`, `996…`, национальный). Поля продавца из Sotka в CRM только для чтения: `PATCH /api/v1/sellers/{id}` их отклоняет (422 `SOTKA_FIELDS_READ_ONLY`) и меняет только `manager_id`.
 * Без `DROP`/`DELETE`/`TRUNCATE` — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.
+
+## 58. Спецификация Миграции 068 (`068_retire_legacy_functions.sql`)
+
+* **Зачем.** Пакет 9 «Чистка архитектуры»: в CRM оставались вторые пути расчета денег и привязки лида, которые интерфейс давно не вызывает. Код удален, а три функции базы, которые обслуживали только его, выведены из работы.
+* **Функции (не удаляются, отзывается право вызова):**
+  * `link_lead_to_seller_legacy_4args(uuid, character varying, uuid, uuid)` и `link_lead_to_seller_legacy_5args(uuid, character varying, uuid, uuid, uuid)` — прежние сигнатуры привязки лида; замена — `link_lead_to_seller` (067).
+  * `run_maintenance_billing(character varying)` — старый биллинг сопровождения (обертка движка 066); замена — `crm_accrue_connections` через кнопки «Начисления» (`accrue_connection_bonuses_v2`) и «Начислить выбранным» (`accrue_selected_connections`).
+  * Для каждой: `REVOKE ALL ... FROM PUBLIC, anon, authenticated, service_role` — вызвать может только владелец `postgres`; комментарий «Устарела (миграция 068) …» с заменой. Отсутствующая функция пропускается (`to_regprocedure`), повторный запуск ничего не меняет. Другие функции и триггеры их не вызывают (проверено по `pg_proc.prosrc`).
+  * Окончательно удалить можно вручную в SQL Editor: `DROP FUNCTION IF EXISTS` для трех сигнатур выше (через Supabase MCP такие операторы ждут ручного подтверждения).
+* **Код вне базы (тот же выпуск).** Удалены:
+  * маршруты `POST /api/v1/connections/maintenance/billing` (старый биллинг), `POST /api/v1/connections/maintenance/fk` и серверное действие `app/connections/maintenance-actions.ts` (начисление сопровождения в TypeScript в обход движка, таблица `client_maintenance`);
+  * `POST /api/v1/payouts/calculate` (расчет с запасным движком в TypeScript по `client_maintenance`; RPC `calculate_payout_accruals` в базе нет);
+  * `PATCH`/`DELETE /api/v1/connections/{id}/accruals/{accrualId}` (прямая правка и удаление начисления в обход журнала ЗП) и `PATCH /api/v1/payouts/{id}/status` (меняла дату операции по устаревшему «статусу»);
+  * `GET /api/v1/payouts/unpaid-accruals` (не вызывался);
+  * неиспользуемые серверные действия: лиды (`getLeads`, `createLead`, `updateLead`, `updateLeadStatus`, `cancelLead`, `assignLeadConsultant` — лиды меняются только через `/api/v1/leads`), привязка (`linkLeadToSeller`, `getConsultantRate`, `linkSellerToLeadAction`), реестры (`getSellers`, `getConnections`, `checkAvailableLeadsExist`), `updateConnectionClientStatus`, `deleteEmployeeRatePeriod`;
+  * право `payouts.calculate` из каталога (ничего не защищало; строки в `role_permissions` безвредны и уходят при следующем сохранении роли — `lib/services/roles.ts` отбрасывает неизвестные ключи);
+  * компоненты `MaintenanceBillingModal`, `EmployeePayslipTab`, `CuratorSelectDropdown` и методы `api.connections.updateAccrual/deleteAccrual/runMaintenance`, `api.payouts.calculate/getUnpaidAccruals/updateStatus`.
+* Без `DROP`/`DELETE`/`TRUNCATE` — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.

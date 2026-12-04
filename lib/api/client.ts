@@ -868,27 +868,6 @@ export const api = {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
-    updateAccrual: async (connectionId: string, accrualId: string, data: any) => {
-      const res = await request<any>(
-        `/api/v1/connections/${encodeURIComponent(connectionId)}/accruals/${encodeURIComponent(accrualId)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify(data),
-        }
-      );
-      invalidateNamespaces('connections', 'payouts', 'profile');
-      return res;
-    },
-    deleteAccrual: async (connectionId: string, accrualId: string) => {
-      const res = await request<any>(
-        `/api/v1/connections/${encodeURIComponent(connectionId)}/accruals/${encodeURIComponent(accrualId)}`,
-        {
-          method: 'DELETE',
-        }
-      );
-      invalidateNamespaces('connections', 'payouts', 'profile');
-      return res;
-    },
     runBilling: async (billingMonth?: string) => {
       const res = await request<{
         success: boolean;
@@ -900,14 +879,6 @@ export const api = {
         body: JSON.stringify({ billing_month: billingMonth }),
       });
       invalidateNamespaces('connections', 'payouts', 'profile', 'dashboard', 'analytics');
-      return res;
-    },
-    runMaintenance: async (targetMonth?: string) => {
-      const res = await request<any>('/api/v1/connections/maintenance/fk', {
-        method: 'POST',
-        body: JSON.stringify({ target_month: targetMonth }),
-      });
-      invalidateNamespaces('connections', 'payouts', 'dashboard', 'analytics');
       return res;
     },
     accrueAll: async (month?: string, accrualType: 'all' | 'connection' | 'maintenance' = 'all') => {
@@ -1012,26 +983,6 @@ export const api = {
         method: 'GET',
         bypassCache: params?.bypassCache,
       }),
-    getUnpaidAccruals: (params: {
-      employeeId?: string;
-      settlementMonth?: string;
-      bypassCache?: boolean;
-    }) =>
-      request<{
-        employee_id: string;
-        settlement_month: string | null;
-        accruals: any[];
-        total_unpaid_amount: number;
-      }>(
-        `/api/v1/payouts/unpaid-accruals${buildQuery({
-          employeeId: params.employeeId,
-          settlementMonth: params.settlementMonth,
-        })}`,
-        {
-          method: 'GET',
-          bypassCache: params?.bypassCache,
-        }
-      ),
     create: async (data: any) => {
       const res = await request<any>('/api/v1/payouts', {
         method: 'POST',
@@ -1040,11 +991,6 @@ export const api = {
       invalidateNamespaces('payouts', 'connections', 'profile', 'dashboard', 'analytics');
       return res;
     },
-    calculate: (params: { accrual_month?: string; employee_id?: string }) =>
-      request<any>('/api/v1/payouts/calculate', {
-        method: 'POST',
-        body: JSON.stringify(params),
-      }),
     getPayrollSheet: (params: { employeeId?: string; month?: string; bypassCache?: boolean }) =>
       request<any>(`/api/v1/payouts/payroll-sheet${buildQuery(params)}`, {
         method: 'GET',
@@ -1103,14 +1049,6 @@ export const api = {
         }
       );
       invalidateNamespaces('payouts', 'connections', 'profile', 'dashboard', 'analytics');
-      return res;
-    },
-    updateStatus: async (id: string, status: string, transactionRef?: string) => {
-      const res = await request<any>(`/api/v1/payouts/${encodeURIComponent(id)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status, transaction_ref: transactionRef }),
-      });
-      invalidateNamespaces('payouts', 'dashboard', 'analytics');
       return res;
     },
     delete: async (id: string) => {

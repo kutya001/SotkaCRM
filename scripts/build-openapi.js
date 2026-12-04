@@ -1182,41 +1182,6 @@ const openapi = {
         responses: { 200: { description: "Подключение удалено" } }
       }
     },
-    "/api/v1/connections/maintenance/fk": {
-      post: {
-        tags: ["Connections"],
-        summary: "Проведение ежемесячного биллинга сопровождения",
-        description: "Генерирует начисления за сопровождение клиентов на выбранный расчетный месяц.",
-        requestBody: {
-          required: false,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                properties: { target_month: { type: "string", example: "2026-09" } }
-              }
-            }
-          }
-        },
-        responses: {
-          200: {
-            description: "Биллинг успешно проведен",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    success: { type: "boolean" },
-                    accruals_created: { type: "integer" },
-                    total_amount: { type: "number" }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/connections/accrue-all": {
       post: {
         tags: ["Connections"],
@@ -1333,45 +1298,6 @@ const openapi = {
         }
       }
     },
-    "/api/v1/payouts/calculate": {
-      post: {
-        tags: ["Payouts"],
-        summary: "Калькулятор вознаграждения за подключение / сопровождение",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                required: ["user_id", "plan_price"],
-                properties: {
-                  user_id: { type: "string", format: "uuid" },
-                  plan_price: { type: "number", example: 2500 },
-                  type: { type: "string", enum: ["connection", "maintenance"], default: "connection" },
-                  date: { type: "string", format: "date" }
-                }
-              }
-            }
-          }
-        },
-        responses: {
-          200: {
-            description: "Расчет вознаграждения",
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  properties: {
-                    rate_percent: { type: "number", example: 30 },
-                    fee_amount: { type: "number", example: 750 }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/payouts/{id}": {
       patch: {
         tags: ["Payouts"],
@@ -1385,26 +1311,6 @@ const openapi = {
         summary: "Удаление выплаты",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
         responses: { 200: { description: "Выплата удалена" } }
-      }
-    },
-    "/api/v1/payouts/{id}/status": {
-      patch: {
-        tags: ["Payouts"],
-        summary: "Смена статуса выплаты (pending, paid, cancelled)",
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                required: ["status"],
-                properties: { status: { type: "string", enum: ["pending", "paid", "cancelled"] } }
-              }
-            }
-          }
-        },
-        responses: { 200: { description: "Статус выплаты обновлен" } }
       }
     },
 

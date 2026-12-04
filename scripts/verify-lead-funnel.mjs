@@ -263,8 +263,8 @@ assert.equal(isUnnamedClient('Айбек'), false);
   const validations = readFileSync(new URL('../lib/validations/index.ts', import.meta.url), 'utf8');
   assert.match(validations, /client_name: leadClientNameSchema,/, 'создание: пустое имя — «Без имени»');
   assert.match(validations, /client_name: leadClientNameSchema\.optional\(\),/, 'правка: очищенное имя — «Без имени»');
-  const actions = readFileSync(new URL('../app/leads/actions.ts', import.meta.url), 'utf8');
-  assert.match(actions, /payload\.client_name = clientNameOrDefault\(updates\.client_name\)/);
+  const patchRoute = readFileSync(new URL('../app/api/v1/leads/[id]/route.ts', import.meta.url), 'utf8');
+  assert.match(patchRoute, /LeadUpdateSchema\.safeParse\(/, 'правка: имя проходит схему с «Без имени»');
   // Карточка лида: номер, имя и ответственный — первыми (в форме и в просмотре)
   const page = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
   const fieldsBlock = page.slice(page.indexOf('const entityFields: EntityFieldConfig<LeadItem>[]'));

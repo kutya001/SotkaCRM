@@ -103,7 +103,6 @@ export const PERMISSION_MODULES: PermissionModule[] = [
       { key: 'payouts.create', label: 'Создавать операции' },
       { key: 'payouts.edit', label: 'Редактировать операции' },
       { key: 'payouts.status', label: 'Менять статус операции', hint: 'Ожидает / проведена / оплачена' },
-      { key: 'payouts.calculate', label: 'Рассчитывать начисления' },
       { key: 'payouts.delete', label: 'Удалять операции' },
       { key: 'payouts.bulk', label: 'Массовые действия' },
     ],

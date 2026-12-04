@@ -353,8 +353,8 @@ for (const role of ['consultant', 'smm', 'founder']) {
 const patchRoute = readFileSync(new URL('../app/api/v1/leads/[id]/route.ts', import.meta.url), 'utf8');
 assert.match(patchRoute, /PHONE_EDIT_FORBIDDEN/);
 assert.match(patchRoute, /canEditLeadDetails\(/);
-const updateAction = readFileSync(new URL('../app/leads/actions.ts', import.meta.url), 'utf8');
-assert.match(updateAction, /canEditLeadPhone\(actor, targetLead\)/, 'серверное действие тоже не меняет номер без права');
+const leadActions = readFileSync(new URL('../app/leads/actions.ts', import.meta.url), 'utf8');
+assert.doesNotMatch(leadActions, /export async function (updateLead|updateLeadStatus|createLead|cancelLead)\b/, 'лид меняется только через API — без второго пути записи');
 
 // --- Комментарий при привязке и отвязке продавца ---------------------------------------------
 assert.equal(

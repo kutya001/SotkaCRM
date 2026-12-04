@@ -4,16 +4,13 @@ import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
 import { fetchSellerCounts } from '@/lib/services/counters';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { requireAuth, requirePermission, type AuthContext } from '@/lib/auth/check-role';
-import type { UserRole, SellerModerationStatus, ConnectionConfirmationStatus } from '@/types/database.types';
+import { requireAuth, requirePermission } from '@/lib/auth/check-role';
+import type { SellerModerationStatus, ConnectionConfirmationStatus } from '@/types/database.types';
 import { authenticateSotkaAdmin, fetchSellerDetail, logoutSotkaSession } from '@/lib/services/sotka-api';
 import { syncSotkaSellers } from '@/lib/services/sotka-sync';
-import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
 import { assignSellerToManager, deleteSellerConnections } from '@/lib/services/connections';
-import { applySellersOrder, findSellerByKey, isSellerInScope, sellersOwnScopeFilter } from '@/lib/services/sellers';
-import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
+import { findSellerByKey } from '@/lib/services/sellers';
 import { type SotkaSellerDetail, SotkaAuthError } from '@/lib/sotka';
-import { ilikeAnyFilter } from '@/lib/api/search';
 
 /** Бюджет времени синхронизации продавцов (serverless-функция Vercel, maxDuration маршрута — 60 с) */
 const SYNC_TIME_BUDGET_MS = 20_000;
@@ -73,276 +70,12 @@ export interface SellerItem {
   } | null;
 }
 
-export interface GetSellersParams {
-  page?: number;
-  pageSize?: number;
-  search?: string;
-  moderation?: string;
-  isActive?: string; // 'all' | 'true' | 'false'
-  managerId?: string; // 'all' | 'unassigned' | string
-  sortBy?: string;
-  sortOrder?: 'asc' | 'desc';
-}
-
-export interface SellersResponse {
-  sellers: SellerItem[];
-  totalCount: number;
-  currentUserRole?: UserRole;
-  currentUserId?: string;
-  hasAvailableLeads?: boolean;
-  error?: string;
-}
-
 export interface SellersStats {
   total: number;
   active: number;
   pendingModeration: number;
   totalBalance: number;
   assigned: number;
-}
-
-/**
- * Запрос свободных лидов для привязки к продавцу в области видимости модуля «Лиды»:
- * без «leads.view_all» — только назначенные сотруднику или созданные им
- */
-function availableLeadsCountQuery(ctx: Pick<AuthContext, 'canViewAll' | 'profile'>) {
-  const admin = createAdminClient();
-  let query = admin
-    .from('leads')
-    .select('lead_id', { count: 'exact', head: true })
-    .is('seller_phone', null)
-    .neq('status', 'Отмена');
-
-  if (!ctx.canViewAll('leads')) {
-    query = query.or(`assigned_to.eq.${ctx.profile.user_id},created_by.eq.${ctx.profile.user_id}`);
-  }
-  return query;
-}
-
-/**
- * Получение списка продавцов с пагинацией, фильтрацией, связанным лидом и изоляцией
- */
-export async function getSellers(params: GetSellersParams = {}): Promise<SellersResponse> {
-  let authCtx;
-  try {
-    authCtx = await requireAuth();
-  } catch (err: any) {
-    return { sellers: [], totalCount: 0, error: err?.message || 'Пользователь не аутентифицирован' };
-  }
-  const { profile } = authCtx;
-
-  // Доступ к реестру продавцов — право «sellers.menu»
-  if (!authCtx.can('sellers.menu')) {
-    return {
-      sellers: [],
-      totalCount: 0,
-      currentUserRole: profile.role as UserRole,
-      currentUserId: profile.user_id,
-      error: 'Недостаточно прав: доступ к реестру продавцов закрыт',
-    };
-  }
-
-  // Права роли могут превышать базовую RLS-роль: читаем сервисным клиентом с явным фильтром области
-  const supabase = createAdminClient();
-  const viewAll = authCtx.canViewAll('sellers');
-
-  const {
-    page = 1,
-    pageSize = 50,
-    search,
-    moderation,
-    isActive,
-    managerId,
-    sortBy = 'registered_at',
-    sortOrder = 'desc',
-  } = params;
-
-  let query = supabase.from('sellers').select(
-    `
-      seller_phone,
-      seller_name,
-      store,
-      balance,
-      plan_name,
-      plan_id,
-      moderation,
-      is_active,
-      outlets_count,
-      employees_count,
-      brands,
-      organization_id,
-      registered_at,
-      last_activity,
-      manager_id,
-      synced_at
-    `,
-    { count: 'exact' }
-  );
-
-  // СТРОГАЯ ИЗОЛЯЦИЯ без «sellers.view_all»: только свои продавцы либо свободные одобренные
-  if (!viewAll) {
-    if (managerId === 'unassigned') {
-      query = query.is('manager_id', null).eq('moderation', 'approved');
-    } else if (managerId === profile.user_id || managerId === 'my') {
-      query = query.eq('manager_id', profile.user_id);
-    } else {
-      query = query.or(sellersOwnScopeFilter(profile.user_id));
-    }
-  } else {
-    // С правом «видеть всех» доступен произвольный фильтр по модерации и консультанту
-    if (moderation && moderation !== 'all') {
-      query = query.eq('moderation', moderation as SellerModerationStatus);
-    }
-
-    if (managerId && managerId !== 'all') {
-      if (managerId === 'unassigned') {
-        query = query.is('manager_id', null);
-      } else if (managerId === 'my') {
-        query = query.eq('manager_id', profile.user_id);
-      } else {
-        query = query.eq('manager_id', managerId);
-      }
-    }
-  }
-
-  // Поиск по телефону, имени продавца или названию магазина
-  if (search && search.trim()) {
-    query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], search));
-  }
-
-  // Фильтр по активности
-  if (isActive && isActive !== 'all') {
-    query = query.eq('is_active', isActive === 'true');
-  }
-
-  // Сортировка: по умолчанию по дате регистрации, с уникальным ключом в конце
-  query = applySellersOrder(query, sortBy, sortOrder);
-
-  // Пагинация
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
-  query = query.range(from, to);
-
-  // Параллельная проверка наличия свободных лидов для привязки (в области видимости лидов)
-  const [{ data: sellersData, count, error }, { count: availableLeadsCount }] = await Promise.all([
-    query,
-    availableLeadsCountQuery(authCtx),
-  ]);
-
-  const hasAvailableLeads = (availableLeadsCount || 0) > 0;
-
-  if (error) {
-    console.error('Ошибка при получении продавцов:', error);
-    return {
-      sellers: [],
-      totalCount: 0,
-      currentUserRole: profile.role as UserRole,
-      currentUserId: profile.user_id,
-      hasAvailableLeads,
-      error: error.message,
-    };
-  }
-
-  // Параллельное обогащение данными менеджеров и связанных лидов
-  const managerIds = Array.from(
-    new Set((sellersData || []).map((s) => s.manager_id).filter((id): id is string => Boolean(id)))
-  );
-  const sellerPhones = (sellersData || []).map((s) => s.seller_phone);
-
-  const [managersResult, leadsResult, connectionsResult] = await Promise.all([
-    managerIds.length > 0
-      ? supabase
-          .from('users')
-          .select('user_id, full_name, role, login, color')
-          .in('user_id', managerIds)
-      : Promise.resolve({ data: null }),
-    sellerPhones.length > 0
-      ? supabase
-          .from('leads')
-          .select('lead_id, client_name, status, created_at, seller_phone')
-          .in('seller_phone', sellerPhones)
-      : Promise.resolve({ data: null }),
-    sellerPhones.length > 0
-      ? supabase
-          .from('connections')
-          .select('connection_id, seller_phone, manager_id, confirmation_status, rejection_reason, assigned_at')
-          .in('seller_phone', sellerPhones)
-          .order('assigned_at', { ascending: false })
-      : Promise.resolve({ data: null }),
-  ]);
-
-  // Текущее подключение продавца — статус подтверждения администратором (037)
-  const connectionsMap = new Map<string, NonNullable<SellerItem['connection']>>();
-  if (connectionsResult.data) {
-    for (const c of connectionsResult.data) {
-      if (!connectionsMap.has(c.seller_phone)) {
-        connectionsMap.set(c.seller_phone, {
-          connection_id: c.connection_id,
-          manager_id: c.manager_id,
-          confirmation_status: c.confirmation_status,
-          rejection_reason: c.rejection_reason,
-        });
-      }
-    }
-  }
-
-  const managersMap = new Map<string, { user_id: string; full_name: string; role: string; login: string; color?: string }>();
-  if (managersResult.data) {
-    managersResult.data.forEach((m) => managersMap.set(m.user_id, m));
-  }
-
-  const leadsMap = new Map<string, LinkedLeadInfo>();
-  if (leadsResult.data) {
-    leadsResult.data.forEach((l) => {
-      if (l.seller_phone) {
-        leadsMap.set(l.seller_phone, {
-          lead_id: l.lead_id,
-          client_name: l.client_name,
-          status: l.status,
-          created_at: l.created_at,
-        });
-      }
-    });
-  }
-
-  const enrichedSellers: SellerItem[] = (sellersData || []).map((seller) => ({
-    ...seller,
-    manager_user: seller.manager_id ? managersMap.get(seller.manager_id) || null : null,
-    linked_lead: leadsMap.get(seller.seller_phone) || null,
-    connection: connectionsMap.get(seller.seller_phone) || null,
-  }));
-
-  return {
-    sellers: enrichedSellers,
-    totalCount: count || 0,
-    currentUserRole: profile.role as UserRole,
-    currentUserId: profile.user_id,
-    hasAvailableLeads,
-  };
-}
-
-/**
- * Проверка наличия свободных лидов, доступных для привязки к продавцу
- */
-export async function checkAvailableLeadsExist(): Promise<boolean> {
-  try {
-    const authCtx = await requireAuth();
-
-    if (!authCtx.can('sellers.menu')) {
-      return false;
-    }
-
-    const { count, error } = await availableLeadsCountQuery(authCtx);
-    if (error) {
-      console.error('Ошибка проверки наличия доступных лидов:', error);
-      return false;
-    }
-
-    return (count || 0) > 0;
-  } catch (err) {
-    console.error('Ошибка в checkAvailableLeadsExist:', err);
-    return false;
-  }
 }
 
 /**
@@ -517,54 +250,6 @@ export async function getAvailableLeadsForSellerLinking(
 }
 
 /**
- * Ручное связывание продавца с лидом (право «sellers.link_lead») с автоматическим
- * назначением консультанта из лида и мгновенным расчетом выплат в connections
- */
-export async function linkSellerToLeadAction(
-  sellerPhone: string,
-  leadId: string
-): Promise<{ success: boolean; error?: string; connectionFeeAmount?: number }> {
-  try {
-    const ctx = await requirePermission('sellers.link_lead');
-
-    if (!sellerPhone || !leadId) {
-      return { success: false, error: 'Не указан продавец или лид' };
-    }
-
-    const { data: sellerCheck } = await createAdminClient()
-      .from('sellers')
-      .select('seller_phone, manager_id, moderation')
-      .eq('seller_phone', sellerPhone)
-      .maybeSingle();
-
-    if (sellerCheck && !isSellerInScope(ctx, sellerCheck)) {
-      return { success: false, error: 'Продавец вне вашей области видимости' };
-    }
-
-    // Подключенный продавец: лид привязывается к существующему подключению (администратор или участник, 046)
-    const result = await linkLeadToSellerAtomic(ctx, { leadId, sellerPhone, via: 'seller' });
-
-    if (!result.success) {
-      return { success: false, error: result.error || 'Ошибка при связывании продавца с лидом' };
-    }
-
-    revalidatePath('/sellers');
-    revalidatePath('/leads');
-    revalidatePath('/connections');
-    revalidatePath('/payouts');
-    revalidatePath('/analytics');
-    revalidatePath('/');
-
-    return {
-      success: true,
-      connectionFeeAmount: result.connectionFeeAmount,
-    };
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Сбой при связывании продавца с лидом' };
-  }
-}
-
-/**
  * Синхронизация реестра продавцов из Sotka HQ (кнопка «Синхронизировать»): общий сервис syncSotkaSellers
  * (lib/services/sotka-sync.ts) — тот же путь, что и ночной Vercel Cron. Без limit — с позиции курсора до конца
  * реестра или до бюджета времени (следующий запуск продолжит с того же места); с limit — одна порция с offset.
@@ -683,6 +368,4 @@ export async function deleteSellerPermanently(
     return { success: false, error: err.message || 'Ошибка полного удаления продавца' };
   }
 }
-
-
 

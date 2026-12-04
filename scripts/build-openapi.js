@@ -959,34 +959,58 @@ const openapi = {
     "/api/v1/sellers": {
       get: {
         tags: ["Sellers"],
-        summary: "Реестр продавцов с фильтрацией и RBAC-изоляцией",
-        description: "Консультанты видят строго продавцов со статусом moderation = 'approved'. Роли SMM доступ запрещен (403).",
+        summary: "Страница реестра продавцов: поиск, фильтры и сортировка на сервере",
+        description: "Серверный режим таблицы (миграция 070, представление crm_sellers_registry). Право sellers.menu; без sellers.view_all — свои продавцы и свободные прошедшие модерацию. Неизвестные поля сортировки и фильтров пропускаются. Страница за концом списка — пустой items и общий total.",
         parameters: [
-          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
-          { name: "pageSize", in: "query", schema: { type: "integer", default: 50 } },
-          { name: "search", in: "query", schema: { type: "string" } },
-          { name: "moderation", in: "query", schema: { type: "string", enum: ["all", "pending", "approved", "rejected", "blocked"] } },
-          { name: "isActive", in: "query", schema: { type: "string", enum: ["all", "true", "false"] } },
-          { name: "managerId", in: "query", schema: { type: "string" } },
-          { name: "sortBy", in: "query", schema: { type: "string", default: "synced_at" } },
-          { name: "sortOrder", in: "query", schema: { type: "string", enum: ["asc", "desc"], default: "desc" } }
+          { name: "page", in: "query", schema: { type: "integer", default: 1, minimum: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 50, minimum: 1, maximum: 500 } },
+          { name: "search", in: "query", schema: { type: "string", maxLength: 200 }, description: "Подстрока в имени, магазине, номере, тарифах, имени консультанта или привязанного лида; номер — в любой записи (+996…, 0…, без кода)" },
+          { name: "tab", in: "query", schema: { type: "string", enum: ["all", "my", "unassigned"], default: "all" }, description: "Вкладка: все, мои (консультант — сотрудник), без консультанта" },
+          { name: "orgs", in: "query", schema: { type: "string", enum: ["approved", "others"], default: "approved" }, description: "Группа «Организации»: прошедшие модерацию или другие (на модерации, отклоненные, заблокированные)" },
+          { name: "active", in: "query", schema: { type: "string", enum: ["all", "true", "false"], default: "all" } },
+          { name: "manager", in: "query", schema: { type: "string" }, description: "all, my, unassigned или идентификатор консультанта" },
+          { name: "subscription", in: "query", schema: { type: "string", enum: ["all", "active", "inactive", "unknown"], default: "all" }, description: "Подписка организации в Sotka" },
+          { name: "phone", in: "query", schema: { type: "string" }, description: "Один продавец по номеру-ключу (+996XXXXXXXXX) в области сотрудника, без вкладок и фильтров; facets — null" },
+          { name: "sort", in: "query", schema: { type: "string", example: "registered_at:desc,seller_name:asc" }, description: "Уровни сортировки «поле:asc|desc» через запятую (до 4): seller_name, subscription_state, hq_tariff, store, seller_phone, balance, hq_topups_total, hq_charges_total, plan_name, moderation, is_active, outlets_count, employees_count, registered_at, organization_seq, manager_id (по имени), connection_confirmation, linked_lead_status (порядок воронки). Пустые значения — в конце. По умолчанию — registered_at:desc, organization_seq:desc" },
+          { name: "filters", in: "query", schema: { type: "string", example: '{"is_active":{"selectedValues":["true"]},"balance":{"rangeMin":"100"}}' }, description: "JSON: ключ колонки → { search, selectedValues ('' — не указано), rangeMin, rangeMax }. Колонки — как в sort" }
         ],
         responses: {
           200: {
-            description: "Список продавцов",
+            description: "Страница продавцов",
             content: {
               "application/json": {
                 schema: {
                   type: "object",
                   properties: {
                     items: { type: "array", items: { $ref: "#/components/schemas/SellerItem" } },
-                    total: { type: "integer" }
+                    total: { type: "integer", description: "Всего продавцов в отборе" },
+                    page: { type: "integer" },
+                    limit: { type: "integer" },
+                    facets: {
+                      type: "object",
+                      nullable: true,
+                      description: "Счетчики по всему отбору (crm_seller_registry_facets); null — не посчитались",
+                      properties: {
+                        approved: { type: "integer", description: "Прошедшие модерацию в области сотрудника" },
+                        others: { type: "integer", description: "Не прошедшие модерацию в области сотрудника" },
+                        tab_all: { type: "integer" },
+                        tab_my: { type: "integer" },
+                        tab_unassigned: { type: "integer" },
+                        subscription_active: { type: "integer" },
+                        subscription_inactive: { type: "integer" },
+                        subscription_unknown: { type: "integer" },
+                        hq_tariffs: { type: "array", items: { type: "string" }, description: "Варианты фильтра «Тариф подписки»" },
+                        plan_names: { type: "array", items: { type: "string" }, description: "Варианты фильтра «Тариф»" },
+                        hq_stale: { type: "boolean", description: "Есть устаревшие итоги транзакций или непроверенная подписка" }
+                      }
+                    }
                   }
                 }
               }
             }
           },
-          403: { description: "Доступ закрыт для SMM" }
+          400: { description: "Неверный идентификатор консультанта", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } } },
+          403: { description: "Нет права sellers.menu" }
         }
       },
       post: {

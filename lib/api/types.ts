@@ -1,7 +1,7 @@
 /** Типы ответов и тел запросов REST API v1 (общие для модулей клиента и страниц) */
 import type { SalesCatalog } from '@/lib/sales/catalog';
 import type { LeadEventDto } from '@/lib/leads/history';
-import type { LeadStatus } from '@/types/database.types';
+import type { ConnectionConfirmationStatus, LeadStatus, SellerModerationStatus } from '@/types/database.types';
 
 /** Разрез аналитики по сотрудникам за период */
 export interface AnalyticsEmployeeRow {
@@ -288,4 +288,92 @@ export interface LeadsPageDto {
   profile_schema_ready: boolean;
   trial_schema_ready: boolean;
   postponed_schema_ready: boolean;
+}
+
+/** Лид, привязанный к продавцу (реестр продавцов) */
+export interface LinkedLeadInfo {
+  lead_id: string;
+  client_name: string;
+  status: string;
+  created_at: string;
+}
+
+export interface SellerItem {
+  seller_id?: string;
+  seller_phone: string;
+  seller_name: string;
+  store: string;
+  balance: number;
+  plan_name: string;
+  plan_id: string | null;
+  moderation: SellerModerationStatus;
+  is_active: boolean;
+  is_deleted_from_source?: boolean;
+  outlets_count: number;
+  employees_count: number;
+  brands: string | null;
+  organization_id: string | null;
+  registered_at: string | null;
+  last_activity: string | null;
+  manager_id: string | null;
+  synced_at: string;
+  /** Итоги транзакций Sotka HQ (миграция 040): пополнения, списания и момент обновления */
+  hq_topups_total?: number | null;
+  hq_charges_total?: number | null;
+  hq_tx_synced_at?: string | null;
+  /** Подписка организации в Sotka HQ (047): active / inactive / unknown (не распознана или не проверялась) */
+  subscription_state?: 'active' | 'inactive' | 'unknown';
+  hq_subscription_status?: string | null;
+  hq_tariff?: string | null;
+  hq_subscription_until?: string | null;
+  hq_subscription_synced_at?: string | null;
+  manager_user?: {
+    user_id: string;
+    full_name: string;
+    role: string;
+    login: string;
+    color?: string;
+  } | null;
+  linked_lead?: LinkedLeadInfo | null;
+  /** Текущее подключение продавца (статус подтверждения администратором, миграция 037) */
+  connection?: {
+    connection_id: string;
+    manager_id: string;
+    confirmation_status: ConnectionConfirmationStatus;
+    rejection_reason?: string | null;
+    /** Участники подключения (043): основной первым */
+    participants?: { user_id: string; full_name: string; role: string; login: string; color: string | null }[];
+  } | null;
+}
+
+/**
+ * Счетчики реестра продавцов в области сотрудника (crm_seller_registry_facets, 070):
+ * вкладки и подписка — в выбранной группе организаций, «Организации» и признак итогов — по всей области
+ */
+export interface SellerRegistryFacets {
+  /** Прошли модерацию */
+  approved: number;
+  /** На модерации, отклонены, заблокированы */
+  others: number;
+  tab_all: number;
+  tab_my: number;
+  tab_unassigned: number;
+  subscription_active: number;
+  subscription_inactive: number;
+  subscription_unknown: number;
+  /** Варианты фильтра «Тариф подписки» и «Тариф» */
+  hq_tariffs: string[];
+  plan_names: string[];
+  /** Есть организации с устаревшими итогами транзакций или непроверенной подпиской Sotka */
+  hq_stale: boolean;
+}
+
+/** Страница реестра продавцов (GET /api/v1/sellers) */
+export interface SellersPageDto {
+  items: SellerItem[];
+  total: number;
+  page: number;
+  limit: number;
+  /** null — счетчики не посчитались (на странице «—») или запрошен один продавец (phone) */
+  facets: SellerRegistryFacets | null;
 }

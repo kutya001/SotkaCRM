@@ -1,21 +1,30 @@
 import { request, buildQuery, invalidateNamespaces } from '../http';
+import type { SellersPageDto } from '../types';
 
 /** Продавцы */
 export const sellersApi = {
-  getAll: (params?: {
+  /**
+   * Страница реестра (серверный режим таблицы): page, limit, search, sort, filters из запроса таблицы;
+   * tab (all | my | unassigned), orgs (approved | others), active, manager, subscription — фильтры страницы;
+   * phone — один продавец по номеру-ключу (обновление открытой карточки)
+   */
+  getAll: ({ bypassCache, ...params }: {
     page?: number;
-    pageSize?: number;
+    limit?: number;
     search?: string;
-    moderation?: string;
-    isActive?: string;
-    managerId?: string;
-    sortBy?: string;
-    sortOrder?: 'asc' | 'desc';
+    sort?: string;
+    filters?: string;
+    tab?: string;
+    orgs?: 'approved' | 'others';
+    active?: string;
+    manager?: string;
+    subscription?: string;
+    phone?: string;
     bypassCache?: boolean;
-  }) =>
-    request<any>(`/api/v1/sellers${buildQuery(params)}`, {
+  } = {}) =>
+    request<SellersPageDto>(`/api/v1/sellers${buildQuery(params)}`, {
       method: 'GET',
-      bypassCache: params?.bypassCache,
+      bypassCache,
     }),
   batch: async (data: {
     seller_ids: string[];

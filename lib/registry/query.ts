@@ -28,7 +28,8 @@ export interface RegistryQuery {
   filters: RegistryFilters;
 }
 
-export type RegistryColumnKind = 'text' | 'enum' | 'uuid' | 'number' | 'date';
+/** boolean — значения фильтра 'true' / 'false' */
+export type RegistryColumnKind = 'text' | 'enum' | 'uuid' | 'number' | 'date' | 'boolean';
 
 /** Колонка реестра на сервере: ключ колонки DataJournal → колонка представления базы */
 export interface RegistryColumnSpec {

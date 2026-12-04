@@ -17,7 +17,7 @@ import {
   operatorFilterCondition,
 } from '@/lib/leads/registry';
 import { parseFiltersParam, parsePaging, parseSortParam, registryFilterFields, registrySortFields } from '@/lib/registry/query';
-import { applyRegistryFilters, applyRegistrySearch, applyRegistrySort } from '@/lib/registry/server';
+import { applyRegistryFilters, applyRegistrySearch, applyRegistrySort, fetchRegistryPage } from '@/lib/registry/server';
 import { loadOperatorPrefixes } from '@/lib/services/operator-prefixes';
 import type { LeadItem, LeadsPageDto } from '@/lib/api/types';
 import type { LeadStatus } from '@/types/database.types';
@@ -79,9 +79,6 @@ function toLeadItem(row: RegistryRow) {
 
 /** Номеров за один запрос дублей: длина адреса запроса ограничена */
 const DUPLICATE_PHONES_CHUNK = 150;
-/** Ответ PostgREST на смещение за концом выборки */
-const RANGE_NOT_SATISFIABLE = 'PGRST103';
-
 /* Выборка PostgREST: отбор применяется и к странице, и к запросу одного итога — типы выборок разные */
 type AnyQuery = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -144,29 +141,16 @@ export async function listLeadsRegistryPage({ scopeUserId, params }: LeadsRegist
     return query as Q;
   };
 
-  const from = (page - 1) * limit;
-  const pageQuery = applyRegistrySort(
-    narrow(admin.from(LEADS_REGISTRY_VIEW).select(LIST_COLUMNS, { count: 'exact' })),
-    sort,
-    LEADS_REGISTRY_SPEC,
-    defaultLeadsSort(tab)
-  );
-  const { data, count, error } = await pageQuery.range(from, from + limit - 1);
-  let total = count || 0;
-  let rows: RegistryRow[] = [];
-  if (error?.code === RANGE_NOT_SATISFIABLE) {
-    // Страница за концом списка (записи удалили или фильтр сузил отбор): пустая страница и настоящий итог —
-    // таблица сама перейдет на последнюю страницу
-    const { count: rest, error: countError } = await narrow(
-      admin.from(LEADS_REGISTRY_VIEW).select('lead_id', { count: 'exact', head: true })
-    );
-    if (countError) throw countError;
-    total = rest || 0;
-  } else if (error) {
-    throw error;
-  } else {
-    rows = (data || []) as unknown as RegistryRow[];
-  }
+  const { rows, total } = await fetchRegistryPage<RegistryRow>({
+    client: admin,
+    view: LEADS_REGISTRY_VIEW,
+    columns: LIST_COLUMNS,
+    keyColumn: 'lead_id',
+    narrow,
+    order: (query) => applyRegistrySort(query, sort, LEADS_REGISTRY_SPEC, defaultLeadsSort(tab)),
+    page,
+    limit,
+  });
 
   // Дубли номера среди лидов, которые видит сотрудник: «Дубль» в строке и подсветка
   const phones = Array.from(new Set(rows.map((r) => r.phone).filter((p): p is string => Boolean(p))));

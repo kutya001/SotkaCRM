@@ -1,6 +1,6 @@
 // Проверка серверного режима таблиц (пакет 10): формат запроса реестра (страница, поиск, сортировка, фильтры),
-// разбор параметров с белым списком колонок, поиск по номеру, фильтр «Оператор», описание реестра лидов,
-// миграция 069, маршрут GET /api/v1/leads и DataJournal в режиме remote.
+// разбор параметров с белым списком колонок, поиск по номеру, фильтр «Оператор», описания реестров лидов
+// и продавцов, миграции 069–070, маршруты GET /api/v1/leads и /api/v1/sellers и DataJournal в режиме remote.
 // Запуск: node --experimental-strip-types scripts/verify-registry-query.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -28,6 +28,13 @@ import {
   operatorFilterCondition,
 } from '../lib/leads/registry.ts';
 import { LEAD_STATUSES } from '../lib/leads/status-rules.ts';
+import {
+  DEFAULT_SELLERS_SORT,
+  SELLERS_REGISTRY_SPEC,
+  SELLERS_REGISTRY_VIEW,
+  SELLERS_SEARCH_COLUMNS,
+  sellerRegistryFacetsFromAggregate,
+} from '../lib/sellers/registry.ts';
 import { SORT_LEVELS_MAX } from '../lib/utils/sort-rules.ts';
 import { readDataJournalSource } from './lib/data-journal-source.mjs';
 
@@ -170,7 +177,7 @@ assert.deepEqual(defaultLeadsSort('Встреча'), [{ field: 'created_at', ord
 {
   assert.match(read('app/api/v1/leads/route.ts'), /listLeadsRegistryPage\(\{ scopeUserId: canViewAll\('leads'\) \? null : profile\.user_id/, 'область данных сотрудника');
   const route = read('lib/services/leads-registry.ts');
-  assert.match(route, /from\(LEADS_REGISTRY_VIEW\)/, 'список читает представление');
+  assert.match(route, /view: LEADS_REGISTRY_VIEW/, 'список читает представление');
   assert.match(route, /parseSortParam\(/);
   assert.match(route, /parseFiltersParam\(/);
   assert.match(route, /applyRegistryFilters\(/);
@@ -179,12 +186,13 @@ assert.deepEqual(defaultLeadsSort('Встреча'), [{ field: 'created_at', ord
   assert.match(route, /operatorFilterCondition\(/);
   assert.match(route, /assigned_to\.eq\.\$\{scopeUserId\},created_by\.eq\.\$\{scopeUserId\}/, 'свои лиды: назначенные или созданные');
   assert.match(route, /duplicate_count/, 'дубли номера считает сервер');
-  assert.match(route, /PGRST103/, 'страница за концом списка — пустая страница с итогом, а не ошибка');
+  assert.match(route, /fetchRegistryPage</, 'страница и итог — общим помощником');
   assert.doesNotMatch(read('app/api/v1/leads/route.ts'), /missingColumnName/, 'запасной режим до миграций 051–059 убран');
 
   const server = read('lib/registry/server.ts');
   assert.match(server, /nullsFirst: false/, 'пустые значения в конце в любом направлении');
   assert.match(server, /postgrestListValue/, 'значения списка в кавычках');
+  assert.match(server, /PGRST103/, 'страница за концом списка — пустая страница с итогом, а не ошибка');
 
   const dj = readDataJournalSource();
   assert.match(dj, /remote\?: DataJournalRemote/);
@@ -199,6 +207,75 @@ assert.deepEqual(defaultLeadsSort('Встреча'), [{ field: 'created_at', ord
   assert.match(page, /scopeKey: `\$\{filterStatus\}\|\$\{filterConsultant\}`/, 'смена вкладки или ответственного перезапрашивает страницу');
   assert.match(dj, /JSON\.stringify\(\[remoteQuery, remote\?\.scopeKey/, 'отбор страницы входит в ключ запроса таблицы');
   assert.doesNotMatch(page, /countPhoneKeys/, 'дубли не считаются по одной странице');
+}
+
+// ---------- Реестр продавцов (пакет 10б) ----------
+
+assert.equal(SELLERS_REGISTRY_VIEW, 'crm_sellers_registry');
+assert.equal(SELLERS_REGISTRY_SPEC.tiebreaker, 'seller_phone', 'второй ключ — номер-ключ продавца');
+{
+  const sortFields = registrySortFields(SELLERS_REGISTRY_SPEC);
+  for (const f of ['seller_name', 'subscription_state', 'balance', 'registered_at', 'manager_id', 'linked_lead_status', 'connection_confirmation']) {
+    assert.ok(sortFields.includes(f), `продавцы: сортировка по ${f}`);
+  }
+  assert.ok(!sortFields.includes('linked_lead'), 'колонка «Лид» не сортируется сервером');
+  assert.equal(SELLERS_REGISTRY_SPEC.columns.manager_id.sortColumn, 'manager_name', 'консультант сортируется по имени');
+  assert.equal(SELLERS_REGISTRY_SPEC.columns.seller_phone.phone, true);
+  assert.deepEqual(SELLERS_REGISTRY_SPEC.columns.linked_lead_status.values, LEAD_STATUSES, 'статус лида — в порядке воронки');
+  assert.ok(SELLERS_SEARCH_COLUMNS.includes('manager_name') && SELLERS_SEARCH_COLUMNS.includes('linked_lead_client_name'));
+  assert.deepEqual(DEFAULT_SELLERS_SORT.map((r) => r.field), ['registered_at', 'organization_seq']);
+}
+assert.equal(SELLERS_REGISTRY_SPEC.columns.is_active.kind, 'boolean');
+assert.deepEqual(SELLERS_REGISTRY_SPEC.columns.moderation.values, ['approved', 'pending', 'rejected', 'blocked'], 'модерация — значения enum');
+assert.match(read('lib/registry/server.ts'), /kind === 'boolean'[\s\S]{0,200}\['true', 'false'\][\s\S]{0,120}\.is\.\$\{v\}/, 'логическое поле фильтруется is.true / is.false');
+assert.equal(sellerRegistryFacetsFromAggregate(null), null, 'сбой счетчиков — «—», а не нули');
+assert.equal(sellerRegistryFacetsFromAggregate([1]), null);
+{
+  const f = sellerRegistryFacetsFromAggregate({ approved: '5', tab_my: 2, hq_tariffs: ['Премиум', 3], hq_stale: true });
+  assert.equal(f.approved, 5);
+  assert.equal(f.others, 0);
+  assert.deepEqual(f.hq_tariffs, ['Премиум']);
+  assert.deepEqual(f.plan_names, []);
+  assert.equal(f.hq_stale, true);
+}
+{
+  const sql = read('supabase/migrations/070_sellers_registry_view.sql');
+  for (const token of [
+    'CREATE OR REPLACE VIEW public.crm_sellers_registry',
+    'security_invoker = true',
+    'manager_name',
+    'linked_lead_status',
+    'connection_confirmation',
+    'ORDER BY c.assigned_at DESC NULLS LAST',
+    'REVOKE ALL ON public.crm_sellers_registry FROM anon, authenticated',
+    'GRANT SELECT ON public.crm_sellers_registry TO service_role',
+    'CREATE OR REPLACE FUNCTION public.crm_seller_registry_facets',
+    'GRANT EXECUTE ON FUNCTION public.crm_seller_registry_facets(uuid, uuid, boolean) TO service_role',
+    "NOTIFY pgrst, 'reload schema'",
+  ]) {
+    assert.ok(sql.includes(token), `миграция 070: ${token}`);
+  }
+  assert.doesNotMatch(sql, /\b(DROP|DELETE|TRUNCATE)\b/, 'миграция 070 без удаляющих операторов');
+  assert.ok(read('DB.md').includes('070_sellers_registry_view.sql'), 'DB.md описывает миграцию 070');
+  const types = read('types/database.types.ts');
+  assert.ok(types.includes('crm_sellers_registry') && types.includes('crm_seller_registry_facets'), 'типы представления и функции');
+}
+{
+  const route = read('app/api/v1/sellers/route.ts');
+  assert.match(route, /requirePermission\('sellers\.menu'\)/);
+  assert.match(route, /listSellersRegistryPage\(\{\s*scopeUserId: ctx\.canViewAll\('sellers'\) \? null : ctx\.profile\.user_id/, 'область данных продавцов');
+  assert.match(route, /PG_UUID_REGEX/, 'консультант из запроса проверяется');
+  const service = read('lib/services/sellers-registry.ts');
+  assert.match(service, /view: SELLERS_REGISTRY_VIEW/);
+  assert.match(service, /sellersOwnScopeFilter\(scopeUserId\)/, 'свои и свободные одобренные');
+  assert.match(service, /fetchSellerRegistryFacets\(/);
+  assert.match(service, /fetchRegistryPage</);
+  assert.match(read('lib/services/counters.ts'), /rpc\('crm_seller_registry_facets'/, 'счетчики — только через counters.ts');
+  const page = read('app/sellers/page.tsx');
+  assert.match(page, /remote=\{sellersRemote\}/);
+  assert.match(page, /scopeKey: `\$\{curatorTab\}\|\$\{showOthers\}\|\$\{filterActive\}\|\$\{filterManager\}\|\$\{filterSubscription\}`/, 'вкладка и фильтры страницы перезапрашивают страницу');
+  assert.match(page, /facets\?\.hq_stale/, 'устаревшие итоги Sotka — по всей области, а не по странице');
+  assert.doesNotMatch(page, /baseSellers|visibleSellers/, 'нет отбора строк на клиенте');
 }
 
 console.log('verify-registry-query: OK');

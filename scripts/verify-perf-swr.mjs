@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { readApiClientSource } from './lib/api-client-source.mjs';
+import { readDataJournalSource } from './lib/data-journal-source.mjs';
 
 async function runPerfSwrVerification() {
   console.log('=== STARTING DEEP PERF, ATOMIC RPC & SWR CACHE VERIFICATION ===\n');
@@ -126,7 +127,7 @@ async function runPerfSwrVerification() {
 
   // --- ТЕСТ 5: Проверка оптимизации рендера DataJournal.tsx ---
   console.log('--- ТЕСТ 5: Валидация мемоизации и изоляции DataJournal ---');
-  const dataJournalContent = fs.readFileSync('components/ui/DataJournal.tsx', 'utf8');
+  const dataJournalContent = readDataJournalSource();
 
   const djTokens = [
     'onAssignedChange?: (row: T, newAssigned: string | null) => void',
@@ -141,7 +142,7 @@ async function runPerfSwrVerification() {
 
   for (const token of djTokens) {
     if (!dataJournalContent.includes(token)) {
-      throw new Error(`В DataJournal.tsx отсутствует оптимизационный компонент: "${token}"`);
+      throw new Error(`В DataJournal (components/ui/DataJournal.tsx и data-journal/*) отсутствует оптимизационный компонент: "${token}"`);
     }
   }
   // Мемоизированные строки и карточки перерисовываются при перестановке колонок (а не только при смене их числа)

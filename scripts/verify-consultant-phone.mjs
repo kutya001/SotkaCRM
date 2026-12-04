@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readApiClientSource } from './lib/api-client-source.mjs';
+import { readDataJournalSource } from './lib/data-journal-source.mjs';
 import {
   describeNextStepWhen,
   nextStepIso,
@@ -154,7 +155,7 @@ const iso = (ms) => new Date(ms).toISOString();
   assert.ok(dialog.includes('Эта дата уже прошла'), 'предупреждение о прошедшей дате');
   assert.ok(dialog.includes('current.getTime() > Date.now()'), 'при переносе прошедшая дата не ставится по умолчанию');
 
-  const journal = read('components/ui/DataJournal.tsx');
+  const journal = readDataJournalSource();
   assert.ok(journal.includes('const showSkeleton = refreshing && data.length === 0'), 'каркас строк при загрузке');
   assert.ok(journal.includes('Ничего не найдено по поиску или фильтрам'));
   assert.ok(journal.includes('rowMatchesSearch(searchEntryOf(item), q)'), 'поиск через table-search');

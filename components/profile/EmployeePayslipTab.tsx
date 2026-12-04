@@ -5,6 +5,7 @@ import { api } from '@/lib/api/client';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
+import { balanceLabel, balanceState } from '@/lib/payroll/register';
 import { useToast } from '@/components/ui/Toast';
 import {
   Calendar,
@@ -240,6 +241,8 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
             <div className={`p-4 rounded-3xl backdrop-blur-xl border shadow-sm flex flex-col justify-between ${
               data.closing_balance > 0
                 ? 'bg-amber-500/10 dark:bg-amber-500/15 border-amber-500/30'
+                : data.closing_balance < 0
+                ? 'bg-rose-500/10 dark:bg-rose-500/15 border-rose-500/30'
                 : 'bg-zinc-100/80 dark:bg-zinc-800/80 border-zinc-200 dark:border-zinc-700'
             }`}>
               <div className="flex items-center justify-between text-xs mb-2 font-semibold">
@@ -249,13 +252,13 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
                 <CheckCircle2 className={`w-4 h-4 ${data.closing_balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-500'}`} />
               </div>
               <div>
-                <span className={`text-lg font-mono font-bold ${data.closing_balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
-                  {Number(data.closing_balance).toLocaleString('ru-RU')}
+                <span className={`text-lg font-mono font-bold ${data.closing_balance > 0 ? 'text-amber-600 dark:text-amber-400' : data.closing_balance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
+                  {Math.abs(Number(data.closing_balance)).toLocaleString('ru-RU')}
                 </span>
                 <span className="text-xs font-mono ml-1 text-zinc-500 dark:text-zinc-400">сом</span>
               </div>
               <span className="text-[11px] text-zinc-500 mt-1 block">
-                {data.closing_balance > 0 ? 'К выплате консультанту' : 'Расчеты закрыты'}
+                {balanceState(Number(data.closing_balance)) === 'settled' ? 'Расчеты закрыты' : balanceLabel(Number(data.closing_balance))}
               </span>
             </div>
           </div>

@@ -1,13 +1,16 @@
 'use client';
 
 import * as React from 'react';
-import { Coins, CheckCircle2, Link2, Clock, Check } from 'lucide-react';
+import { Coins, CheckCircle2, Link2, Clock, Check, Loader2, AlertTriangle } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { useToast } from '@/components/ui/Toast';
 import { Modal, ModalCallout } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { FormField, Select } from '@/components/ui/Field';
 import { currentMonthISO, formatMonth } from '@/lib/utils/format';
+import { formatMoney } from '@/lib/utils/money';
+import { AccrualPreviewPanel, type AccrualPreviewData } from '@/components/connections/AccrualPreviewPanel';
+import { previewTotal } from '@/lib/payroll/accrual-preview';
 
 interface AccrueBonusesModalProps {
   isOpen: boolean;
@@ -40,17 +43,56 @@ export function AccrueBonusesModal({
     notice?: string;
   } | null>(null);
 
+  // Предпросмотр (065): база выполняет то же начисление с откатом — кому и сколько будет начислено
+  const [preview, setPreview] = React.useState<AccrualPreviewData | null>(null);
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = React.useState(false);
+  const previewSeq = React.useRef(0);
+
   React.useEffect(() => {
     if (isOpen) {
-      setResult(null);
       if (months.length > 0 && !months.includes(selectedMonth)) {
         setSelectedMonth(months[0]);
       }
     }
   }, [isOpen, months, selectedMonth]);
 
+  const loadPreview = React.useCallback(async (month: string, mode: 'all' | 'connection' | 'maintenance') => {
+    const seq = ++previewSeq.current;
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const res = await api.connections.previewAccrual({ mode, settlement_month: month });
+      if (seq !== previewSeq.current) return;
+      setPreview({ rows: res.rows || [], maintenanceSkipped: res.maintenance_skipped_same_month || 0 });
+    } catch (err: any) {
+      if (seq !== previewSeq.current) return;
+      setPreview(null);
+      setPreviewError(err?.message || 'Не удалось рассчитать начисление');
+    } finally {
+      if (seq === previewSeq.current) setPreviewLoading(false);
+    }
+  }, []);
+
+  // Пересчет при открытии и при смене процедуры или месяца; после запуска — до следующей смены
+  React.useEffect(() => {
+    if (!isOpen) {
+      previewSeq.current += 1;
+      setPreview(null);
+      setPreviewError(null);
+      setPreviewLoading(false);
+      return;
+    }
+    setResult(null);
+    void loadPreview(selectedMonth, accrualType);
+  }, [isOpen, selectedMonth, accrualType, loadPreview]);
+
+  const previewSum = preview ? previewTotal(preview.rows) : 0;
+  const nothingToAccrue = Boolean(preview) && preview!.rows.length === 0;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (previewLoading || nothingToAccrue || result) return;
     setIsLoading(true);
     setResult(null);
     try {
@@ -64,6 +106,9 @@ export function AccrueBonusesModal({
           : `Начисление выполнено: подключений +${res.connection_bonuses_created}, сопровождений +${res.maintenance_bonuses_created}`;
       showToast(toastMsg, 'success');
       if (res.notice) showToast(res.notice, 'info');
+      previewSeq.current += 1;
+      setPreview(null);
+      setPreviewLoading(false);
       onSuccess();
     } catch (err: any) {
       showToast(err.message || 'Ошибка начисления бонусов', 'error');
@@ -87,11 +132,24 @@ export function AccrueBonusesModal({
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={isLoading}>
-            Отмена
+            {result ? 'Закрыть' : 'Отмена'}
           </Button>
-          <Button type="submit" form="accrue-bonuses-form" variant="success" loading={isLoading} leftIcon={<Coins className="w-4 h-4" />}>
-            Начислить
-          </Button>
+          {!result && (
+            <Button
+              type="submit"
+              form="accrue-bonuses-form"
+              variant="success"
+              loading={isLoading}
+              disabled={previewLoading || nothingToAccrue}
+              leftIcon={<Coins className="w-4 h-4" />}
+            >
+              {nothingToAccrue
+                ? 'Начислять нечего'
+                : preview && preview.rows.length > 0
+                ? `Начислить · ${formatMoney(previewSum)}`
+                : 'Начислить'}
+            </Button>
+          )}
         </>
       }
     >
@@ -190,6 +248,22 @@ export function AccrueBonusesModal({
               )}
             </Select>
           </FormField>
+
+          {!result && previewLoading && (
+            <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 py-2">
+              <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2} />
+              Считаем, кому и сколько будет начислено…
+            </div>
+          )}
+          {!result && !previewLoading && preview && <AccrualPreviewPanel preview={preview} month={selectedMonth} />}
+          {!result && !previewLoading && previewError && (
+            <ModalCallout tone="warning">
+              <span className="flex items-start gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 mt-px flex-shrink-0" strokeWidth={2} />
+                <span>Предпросмотр недоступен: {previewError}. Начисление можно запустить — суммы посчитает база по правилам.</span>
+              </span>
+            </ModalCallout>
+          )}
 
           {result && (
             <ModalCallout tone="success" className="space-y-1">

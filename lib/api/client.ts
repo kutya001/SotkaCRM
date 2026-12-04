@@ -897,7 +897,25 @@ export const api = {
       invalidateNamespaces('connections', 'payouts', 'profile', 'dashboard', 'analytics');
       return res;
     },
-    /** Сотрудники подключения (042): подключивший (с подтверждением) и сопровождение по месяцам */
+    /** Предпросмотр начисления (065): база считает и откатывает — суммы как при запуске, ничего не меняется */
+    previewAccrual: (data: {
+      mode: 'all' | 'connection' | 'maintenance' | 'connection_only' | 'maintenance_only';
+      settlement_month: string;
+      connection_ids?: string[];
+    }) =>
+      request<{
+        settlement_month: string;
+        mode: string;
+        rows: import('@/lib/payroll/accrual-preview').PreviewAccrualRow[];
+        total: number;
+        maintenance_skipped_same_month: number;
+      }>('/api/v1/connections/accrual-preview', { method: 'POST', body: JSON.stringify(data) }),
+    /** Предпросмотр подтверждения (065): доли участников, месяц бонуса и начало сопровождения */
+    previewConfirmation: (connectionIds: string[]) =>
+      request<{ connections: import('@/lib/payroll/accrual-preview').ConnectionConfirmationPreview[] }>(
+        '/api/v1/connections/confirmation-preview',
+        { method: 'POST', body: JSON.stringify({ connection_ids: connectionIds }) }
+      ),
     /** Сотрудники подключения (042/043): участники (первый — основной) и сопровождающие по месяцам */
     assignStaff: async (
       id: string,
@@ -998,6 +1016,28 @@ export const api = {
         method: 'GET',
         bypassCache: params?.bypassCache,
       }),
+    /** Ведомость за месяц по всем сотрудникам (065): остатки на начало и конец, начислено, удержано, выплачено */
+    getRegister: (month: string) =>
+      request<{
+        month: string;
+        rows: import('@/lib/payroll/register').PayrollRegisterRow[];
+        totals: import('@/lib/payroll/register').RegisterTotals;
+      }>(`/api/v1/payouts/register${buildQuery({ month })}`, { method: 'GET', bypassCache: true }),
+    /** Выплата по ведомости одной транзакцией; остаток изменился — 409 PAYROLL_REGISTER_STALE, ничего не проведено */
+    payRegister: async (data: {
+      month: string;
+      payment_method: string;
+      actual_date?: string | null;
+      comment?: string | null;
+      items: import('@/lib/payroll/register').BulkPayoutItem[];
+    }) => {
+      const res = await request<{ success: boolean; count: number; total: number; payout_ids: string[] }>(
+        '/api/v1/payouts/register',
+        { method: 'POST', body: JSON.stringify(data) }
+      );
+      invalidateNamespaces('payouts', 'connections', 'profile', 'dashboard', 'analytics');
+      return res;
+    },
     update: async (id: string, data: any) => {
       const res = await request<any>(`/api/v1/payouts/${encodeURIComponent(id)}`, {
         method: 'PATCH',

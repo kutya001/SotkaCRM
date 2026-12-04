@@ -8,7 +8,9 @@ import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { MobileMenuDrawer } from '@/components/layout/MobileMenuDrawer';
 import { useUser } from '@/components/auth/AuthProvider';
 import { HelpButton } from '@/components/layout/HelpModal';
-import { moduleTitle } from '@/lib/navigation';
+import { moduleTitle, NAV_ITEMS } from '@/lib/navigation';
+import { useBottomBarItems } from '@/components/layout/MobileBottomBar';
+import { useTodayCounters } from '@/components/dashboard/TodayCountersProvider';
 
 interface MobileHeaderProps {
   onOpenFilter?: () => void;
@@ -30,6 +32,14 @@ export function MobileHeader({
   const searchInputRef = React.useRef<HTMLInputElement>(null);
 
   const currentTitle = moduleTitle(pathname);
+
+  // Точка на кнопке «Все разделы», если в разделах вне нижней панели есть дела
+  const bottomBarItems = useBottomBarItems();
+  const { badges } = useTodayCounters();
+  const drawerHasWork = React.useMemo(() => {
+    const inBar = new Set(bottomBarItems.map((i) => i.href));
+    return NAV_ITEMS.some((item) => !inBar.has(item.href) && user.can(item.permission) && (badges[item.href] || 0) > 0);
+  }, [bottomBarItems, badges, user]);
 
   const handleToggleSearch = () => {
     setIsSearchOpen((prev) => {
@@ -64,11 +74,14 @@ export function MobileHeader({
                 type="button"
                 onClick={() => setIsMenuDrawerOpen(true)}
                 data-tour="menu"
-                className="w-10 h-10 rounded-xl flex items-center justify-center text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 transition-colors active:scale-95 flex-shrink-0"
-                title="Все разделы"
-                aria-label="Все разделы"
+                className="relative w-10 h-10 rounded-xl flex items-center justify-center text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 transition-colors active:scale-95 flex-shrink-0"
+                title={drawerHasWork ? 'Все разделы: есть дела' : 'Все разделы'}
+                aria-label={drawerHasWork ? 'Все разделы: есть дела' : 'Все разделы'}
               >
                 <Menu className="w-5 h-5" strokeWidth={1.75} />
+                {drawerHasWork && (
+                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-zinc-900" aria-hidden="true" />
+                )}
               </button>
               <h1 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 tracking-tight truncate max-w-[150px] sm:max-w-xs">
                 {currentTitle}

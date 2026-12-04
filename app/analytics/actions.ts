@@ -6,6 +6,7 @@ import { fetchSalaryOperationsForSummary } from '@/lib/payroll/server';
 import { sumSalaryOperations } from '@/lib/payroll/classify';
 import type { CancelReasonCount, LeadStatusCounts } from '@/lib/leads/stats';
 import { fetchLeadCounts, fetchSellerCounts } from '@/lib/services/counters';
+import { periodTimestampBounds, validatePeriod } from '@/lib/analytics/period';
 
 export interface AnalyticsSummaryResult {
   leads: LeadStatusCounts;
@@ -29,7 +30,9 @@ export interface AnalyticsSummaryResult {
 }
 
 /**
- * Сводка аналитики: лиды за период по статусам и причинам отмены, операции по ЗП, продавцы.
+ * Сводка аналитики: лиды, созданные за период, по текущим статусам и причинам отмены; операции по ЗП
+ * с датой операции в периоде; продавцы — на сегодня. startDate / endDate — «ГГГГ-ММ-ДД» включительно
+ * (день по Бишкеку), без них — за все время.
  * Доступ: analytics.menu; область: analytics.view_all — все сотрудники, иначе только свои показатели.
  * Лиды и продавцы считает база (SQL-функции миграции 063, без потолка 1000 строк), операции по ЗП —
  * по правилам реестра «Операций по ЗП» (lib/payroll). Ошибка любой части — ошибка сводки, а не нули.
@@ -42,16 +45,20 @@ export async function getAnalyticsSummaryAction(
     const ctx = await requirePermission('analytics.menu');
     const viewAll = ctx.canViewAll('analytics');
     const scopeUserId = viewAll ? null : ctx.profile.user_id;
+    const period = { fromDate: startDate || null, toDate: endDate || null };
+    const periodError = validatePeriod(period);
+    if (periodError) return { success: false, error: periodError };
+    const bounds = periodTimestampBounds(period);
 
     const [leads, sellers, salaryRows] = await Promise.all([
       // Лиды за период: все или назначенные мне либо созданные мной
-      fetchLeadCounts({ userId: scopeUserId, from: startDate || null, to: endDate || null }),
+      fetchLeadCounts({ userId: scopeUserId, from: bounds.from, to: bounds.to }),
       // Продавцы: все или закрепленные за мной
       fetchSellerCounts(scopeUserId, 'own'),
       // Область задается явно в коде (права проверены выше), выборка — сервисным клиентом
       fetchSalaryOperationsForSummary(createAdminClient(), scopeUserId ?? undefined, {
-        from: startDate,
-        to: endDate,
+        from: period.fromDate ?? undefined,
+        to: period.toDate ?? undefined,
       }),
     ]);
 

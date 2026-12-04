@@ -148,12 +148,12 @@ function subscriptionStateOf(seller: Pick<SellerItem, 'subscription_state'>): 'a
 function subscriptionHint(seller: SellerItem): string {
   const parts: string[] = [];
   if (seller.hq_tariff) parts.push(`Тариф: ${seller.hq_tariff}`);
-  if (seller.hq_subscription_status) parts.push(`Статус в Sotka HQ: ${seller.hq_subscription_status}`);
+  if (seller.hq_subscription_status) parts.push(`Статус в Sotka: ${seller.hq_subscription_status}`);
   if (seller.hq_subscription_until) parts.push(`Оплачено до: ${formatDateTime(seller.hq_subscription_until)}`);
   parts.push(
     seller.hq_subscription_synced_at
       ? `Проверено: ${formatDateTime(seller.hq_subscription_synced_at)}`
-      : 'Подписка еще не сверялась с Sotka HQ'
+      : 'Подписка еще не сверялась с Sotka'
   );
   return parts.join('\n');
 }
@@ -494,7 +494,7 @@ export default function SellersPage() {
           const res = await api.sellers.refreshHqTotals(force ? { stale_hours: 1 } : {});
           if (res.refreshed > 0) await fetchSellersData(1, '', true);
         } catch (err: any) {
-          console.warn('[sellers] Итоги транзакций Sotka HQ не обновлены:', err?.message);
+          console.warn('[sellers] Итоги транзакций Sotka не обновлены:', err?.message);
         } finally {
           hqRefreshRef.current = null;
         }
@@ -563,7 +563,7 @@ export default function SellersPage() {
       }
       await fetchSellersData(1, '', true);
     } catch (err: any) {
-      showToast(err.message || 'Сбой при обращении к API Sotka', 'error');
+      showToast(err.message || 'Не удалось связаться с Sotka', 'error');
     } finally {
       setIsSyncing(false);
     }
@@ -839,7 +839,7 @@ export default function SellersPage() {
           ? [seller.manager_user]
           : [];
       if (people.length === 0) {
-        return <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">— Не назначен —</span>;
+        return <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">Без консультанта</span>;
       }
       if (inCell) {
         return (
@@ -900,7 +900,7 @@ export default function SellersPage() {
             </span>
             {row.is_deleted_from_source && (
               <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 flex-shrink-0">
-                Удален в HQ
+                Удален в Sotka
               </span>
             )}
           </div>
@@ -1002,7 +1002,7 @@ export default function SellersPage() {
       },
       {
         key: 'hq_topups_total',
-        label: 'Пополнения HQ',
+        label: 'Пополнения',
         type: 'number',
         width: 140,
         minWidth: 120,
@@ -1015,7 +1015,7 @@ export default function SellersPage() {
           return (
             <span
               className="inline-flex items-center gap-1 font-mono text-[11px] text-emerald-600 dark:text-emerald-400"
-              title={`Транзакции Sotka HQ на ${formatDateTime(row.hq_tx_synced_at)}`}
+              title={`Транзакции Sotka на ${formatDateTime(row.hq_tx_synced_at)}`}
             >
               <ArrowDownToLine className="w-3 h-3 flex-shrink-0" strokeWidth={2} />
               +{(Number(row.hq_topups_total) || 0).toLocaleString('ru-RU')}
@@ -1025,7 +1025,7 @@ export default function SellersPage() {
       },
       {
         key: 'hq_charges_total',
-        label: 'Списания HQ',
+        label: 'Списания',
         type: 'number',
         width: 140,
         minWidth: 120,
@@ -1038,7 +1038,7 @@ export default function SellersPage() {
           return (
             <span
               className="inline-flex items-center gap-1 font-mono text-[11px] text-rose-600 dark:text-rose-400"
-              title={`Транзакции Sotka HQ на ${formatDateTime(row.hq_tx_synced_at)}`}
+              title={`Транзакции Sotka на ${formatDateTime(row.hq_tx_synced_at)}`}
             >
               <ArrowUpFromLine className="w-3 h-3 flex-shrink-0" strokeWidth={2} />
               −{(Number(row.hq_charges_total) || 0).toLocaleString('ru-RU')}
@@ -1056,7 +1056,7 @@ export default function SellersPage() {
         groupable: true,
         renderCell: (row: SellerItem) => (
           <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/60 dark:border-zinc-700/60">
-            {row.plan_name || 'Базовый'}
+            {row.plan_name || '—'}
           </span>
         ),
       },
@@ -1161,7 +1161,7 @@ export default function SellersPage() {
         groupable: true,
         filterType: 'select',
         filterOptions: [
-          { value: '', label: '— Не назначен —' },
+          { value: '', label: '— Без консультанта —' },
           ...managers.map((m) => ({ value: m.user_id, label: m.full_name })),
         ],
         // Назначение сотрудников — в меню строки («Подключить…» / «Сотрудники подключения…»); ячейка — только отображение
@@ -1311,7 +1311,7 @@ export default function SellersPage() {
     },
     {
       name: 'subscription_state',
-      label: 'Подписка в Sotka HQ',
+      label: 'Подписка в Sotka',
       type: 'text',
       immutable: true,
       renderCustomView: (_val: any, data: SellerItem) => {
@@ -1325,7 +1325,7 @@ export default function SellersPage() {
             </span>
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400 space-y-0.5">
               {data.hq_tariff && <div>Тариф: {data.hq_tariff}</div>}
-              {data.hq_subscription_status && <div>Статус в Sotka HQ: {data.hq_subscription_status}</div>}
+              {data.hq_subscription_status && <div>Статус в Sotka: {data.hq_subscription_status}</div>}
               {data.hq_subscription_until && (
                 <div>
                   Оплачено до: <FormattedDate date={data.hq_subscription_until} type="dateTime" />
@@ -1337,7 +1337,7 @@ export default function SellersPage() {
                     Проверено: <FormattedDate date={data.hq_subscription_synced_at} type="dateTime" />
                   </>
                 ) : (
-                  'Подписка еще не сверялась с Sotka HQ'
+                  'Подписка еще не сверялась с Sotka'
                 )}
               </div>
             </div>
@@ -1477,7 +1477,7 @@ export default function SellersPage() {
 
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
-          Подписка в Sotka HQ
+          Подписка в Sotka
         </label>
         <select
           value={filterSubscription}
@@ -1602,11 +1602,11 @@ export default function SellersPage() {
             ? 'bg-blue-500/10 text-blue-600 border-blue-500/30 cursor-wait'
             : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 border-transparent'
         }`}
-        title={lastSyncedAt ? `Синхронизация API Sotka HQ. Последняя: ${formatDateTime(lastSyncedAt)}` : 'Запустить синхронизацию с платформой Sotka HQ'}
-        aria-label="Синхронизация API"
+        title={lastSyncedAt ? `Синхронизация с Sotka. Последняя: ${formatDateTime(lastSyncedAt)}` : 'Запустить синхронизацию с Sotka'}
+        aria-label="Синхронизация с Sotka"
       >
         <RefreshCw className={`w-4 h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
-        <span className="hidden md:inline">{isSyncing ? 'Синхронизация...' : 'Синхронизация API'}</span>
+        <span className="hidden md:inline">{isSyncing ? 'Синхронизация...' : 'Синхронизация'}</span>
       </button>
     </div>
   ) : null;
@@ -1652,7 +1652,7 @@ export default function SellersPage() {
           {canLink && (
             <JournalMenuItem
               icon={Link2}
-              label="Связать с лидом"
+              label="Привязать лид"
               tone="info"
               title="Привязать свободный лид"
               onClick={() => setLinkLeadModal({ isOpen: true, seller: row })}
@@ -1661,7 +1661,7 @@ export default function SellersPage() {
           {canDeleteSeller && (
             <JournalMenuItem
               icon={Trash2}
-              label={row.is_deleted_from_source ? 'Удалить навсегда (в HQ удален)' : 'Удалить навсегда'}
+              label={row.is_deleted_from_source ? 'Удалить навсегда (в Sotka удален)' : 'Удалить навсегда'}
               tone="danger"
               title="Удалить продавца из базы SotkaCRM навсегда"
               onClick={() => setSellerToDelete(row)}
@@ -1703,7 +1703,7 @@ export default function SellersPage() {
             aria-pressed={selected}
             title={
               (selected ? 'Показать всех продавцов' : `Показать только: ${label.toLowerCase()}`) +
-              (subscriptionCounts.unknown > 0 ? `\nНе проверено в Sotka HQ: ${subscriptionCounts.unknown}` : '')
+              (subscriptionCounts.unknown > 0 ? `\nНе проверено в Sotka: ${subscriptionCounts.unknown}` : '')
             }
             className={`p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl island-glass border border-white/20 dark:border-zinc-800/40 flex items-center gap-2.5 sm:gap-3 text-left transition-all ${
               selected ? `ring-2 ${ring}` : 'hover:border-zinc-300 dark:hover:border-zinc-700'
@@ -1875,7 +1875,7 @@ export default function SellersPage() {
             initialMode="view"
             tabs={[
               { id: 'main', label: 'Основная информация', icon: Store },
-              { id: 'transactions', label: 'Транзакции Sotka HQ', icon: Receipt },
+              { id: 'transactions', label: 'Транзакции Sotka', icon: Receipt },
             ]}
             activeTab={sellerModalTab}
             onTabChange={setSellerModalTab}
@@ -1913,7 +1913,7 @@ export default function SellersPage() {
                 ? (seller) => setSellerToDelete(seller as SellerItem)
                 : undefined
             }
-            deleteLabel="Удалить навсегда (удален в HQ)"
+            deleteLabel="Удалить навсегда (удален в Sotka)"
           />
         )}
 

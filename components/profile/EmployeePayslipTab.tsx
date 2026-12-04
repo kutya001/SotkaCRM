@@ -70,7 +70,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
       setData(res as unknown as PayrollSheetData);
     } catch (err: any) {
       console.error('Failed to load payroll sheet:', err);
-      showToast(err.message || 'Ошибка загрузки расчетного листка', 'error');
+      showToast(err.message || 'Не удалось загрузить расчетный лист', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -101,7 +101,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
           </div>
           <div>
             <h3 className="text-sm sm:text-base font-bold text-zinc-900 dark:text-zinc-100">
-              Расчётный листок консультанта
+              Расчетный лист
             </h3>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
               Непрерывный сальдовый расчет начислений и выплат
@@ -159,7 +159,7 @@ export const EmployeePayslipTab: React.FC<EmployeePayslipTabProps> = ({
       {isLoading ? (
         <div className="py-20 flex flex-col items-center justify-center gap-3 text-zinc-500 dark:text-zinc-400">
           <Loader2 className="w-8 h-8 animate-spin text-purple-500" />
-          <span className="text-xs">Формирование расчетного листка...</span>
+          <span className="text-xs">Формируем расчетный лист...</span>
         </div>
       ) : !data ? (
         <div className="p-8 text-center text-xs text-zinc-500 dark:text-zinc-400 bg-white/50 dark:bg-zinc-900/50 rounded-3xl border border-zinc-200 dark:border-zinc-800">

@@ -396,7 +396,7 @@ export async function getManagersList(): Promise<
 /**
  * Назначение/изменение консультанта продавца с автоматической фиксацией связи в connections
  * и расчетом вознаграждения для зарплат и выплат (право «sellers.assign»)
- * Поддерживает сброс обратно на null ("Не назначен")
+ * Поддерживает сброс обратно на null («Без консультанта»)
  */
 export async function assignSellerManager(
   sellerPhone: string,

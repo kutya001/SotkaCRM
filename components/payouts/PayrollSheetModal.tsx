@@ -246,7 +246,7 @@ export function PayrollSheetModal({
     <Modal
       open={isOpen}
       onClose={onClose}
-      title="Расчётный лист"
+      title="Расчетный лист"
       subtitle="Сводный финансовый баланс и операции за расчетный период"
       icon={FileSpreadsheet}
       tone="success"

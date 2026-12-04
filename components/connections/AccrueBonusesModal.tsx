@@ -124,8 +124,8 @@ export function AccrueBonusesModal({
     <Modal
       open={isOpen}
       onClose={onClose}
-      title="Начисление за сопровождение"
-      subtitle="Запускается администратором за расчетный месяц"
+      title="Начисления"
+      subtitle="Бонусы за подключения и сопровождение за расчетный месяц"
       icon={Coins}
       tone="success"
       size="lg"

@@ -61,7 +61,7 @@ async function handleSync(request: Request) {
       } catch (authErr: any) {
         if (authErr instanceof PermissionError) {
           return NextResponse.json(
-            { error: 'Доступ запрещен. Запуск синхронизации требует право «Запускать синхронизацию API Sotka HQ».' },
+            { error: 'Доступ запрещен. Запуск синхронизации требует право «Запускать синхронизацию с Sotka».' },
             { status: 403 }
           );
         }

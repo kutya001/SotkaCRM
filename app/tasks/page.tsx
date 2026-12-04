@@ -98,6 +98,11 @@ export default function TasksPage() {
   const [isLoading, setIsLoading] = React.useState(true);
   const [searchQuery, setSearchQuery] = React.useState('');
   const [tab, setTab] = React.useState('active');
+  // Ссылка с вкладкой (?tab=mine — «Мои дела на сегодня» на главной) выбирает ее сразу
+  React.useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('tab');
+    if (fromUrl && ['active', 'mine', 'overdue', 'done', 'postponed', 'cancelled', 'all'].includes(fromUrl)) setTab(fromUrl);
+  }, []);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [isBatchLoading, setIsBatchLoading] = React.useState(false);
 
@@ -367,12 +372,12 @@ export default function TasksPage() {
         minWidth: 150,
         sortable: true,
         filterable: true,
-        textValue: (row) => row.assigned_user?.full_name || 'Не назначен',
+        textValue: (row) => row.assigned_user?.full_name || 'Без ответственного',
         renderCell: (row) =>
           row.assigned_user ? (
             <EmployeeBadge name={row.assigned_user.full_name} color={row.assigned_user.color} size="sm" />
           ) : (
-            <span className="text-xs text-zinc-500 dark:text-zinc-400 italic">Не назначен</span>
+            <span className="text-xs text-zinc-500 dark:text-zinc-400 italic">Без ответственного</span>
           ),
       },
       {
@@ -631,7 +636,7 @@ export default function TasksPage() {
                 </FormField>
                 <FormField label="Ответственный">
                   <ReadOnlyValue>
-                    {viewTask.assigned_user ? <EmployeeBadge name={viewTask.assigned_user.full_name} color={viewTask.assigned_user.color} size="sm" /> : 'Не назначен'}
+                    {viewTask.assigned_user ? <EmployeeBadge name={viewTask.assigned_user.full_name} color={viewTask.assigned_user.color} size="sm" /> : 'Без ответственного'}
                   </ReadOnlyValue>
                 </FormField>
                 <FormField label="Срок">
@@ -722,7 +727,7 @@ export default function TasksPage() {
                   disabled={!canAssignTask(actor)}
                   size="lg"
                 >
-                  <option value="">— Не назначен —</option>
+                  <option value="">— Без ответственного —</option>
                   {employees.map((emp) => (
                     <option key={emp.user_id} value={emp.user_id}>
                       {emp.full_name} (@{emp.login})

@@ -5,28 +5,12 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useToast } from '@/components/ui/Toast';
-import {
-  UserCheck,
-  Store,
-  CreditCard,
-  Link2,
-  Banknote,
-  BookOpen,
-  User,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  ArrowRight,
-  Plus,
-  Clock,
-  CheckCircle2,
-  Calendar,
-} from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { UserCheck, Store, Link2, Banknote, User, ShieldCheck, ArrowRight, Plus, Clock } from 'lucide-react';
 import { useUser } from '@/components/auth/AuthProvider';
 import { api } from '@/lib/api/client';
 import { FormattedDate } from '@/components/ui/FormattedDate';
 import { LeadStatusMatrix } from '@/components/dashboard/LeadStatusMatrix';
+import { TodayTasks } from '@/components/dashboard/TodayTasks';
 import { PIPELINE_STATUS_OPTIONS } from '@/components/ui/DataJournal';
 import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
@@ -162,7 +146,10 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* 2. Живые оперативные счетчики */}
+        {/* 2. Мои дела на сегодня: что ждет действия, со ссылками на вкладки (те же числа — в меню) */}
+        <TodayTasks />
+
+        {/* 3. Живые оперативные счетчики */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5" aria-busy={kpiStatus === 'loading'}>
           <Link
             href="/leads"
@@ -198,7 +185,7 @@ export default function DashboardPage() {
               <StatValue status={kpiStatus}>{counts.totalSellers}</StatValue>
             </p>
             <span className="text-[11px] text-purple-600 dark:text-purple-400 block">
-              {scope.sellers === 'all' ? 'Синхронизировано из API' : 'Закреплены за вами'}
+              {scope.sellers === 'all' ? 'Синхронизированы из Sotka' : 'Закреплены за вами'}
             </span>
           </Link>
 
@@ -245,146 +232,8 @@ export default function DashboardPage() {
           </Link>
         </div>
 
-        {/* 2б. Администратор: лиды по сотрудникам и статусам */}
+        {/* 3б. Администратор: лиды по сотрудникам и статусам */}
         {user.canViewAll('leads') && <LeadStatusMatrix />}
-
-        {/* 3. Быстрая навигация по ключевым разделам */}
-        <div className="space-y-3">
-          <h2 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-blue-500" strokeWidth={2} />
-            <span>Модули</span>
-          </h2>
-
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">
-            <Link
-              href="/leads"
-              className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
-            >
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-                  <UserCheck className="w-5 h-5" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-blue-600 transition-colors">
-                    Воронка лидов
-                  </h3>
-                  <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Реестр заявок, воронка статусов и скрипты продаж
-                  </p>
-                </div>
-              </div>
-              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-            </Link>
-
-            {user.can('sellers.menu') && (
-              <Link
-                href="/sellers"
-                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
-              >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                    <Store className="w-5 h-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-purple-600 transition-colors">
-                      База продавцов
-                    </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Клиенты платформы Sotka и их лицевые балансы
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-              </Link>
-            )}
-
-            {user.can('connections.menu') && (
-              <Link
-                href="/connections"
-                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
-              >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                    <Link2 className="w-5 h-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-emerald-600 transition-colors">
-                      Подключения клиентов
-                    </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Привязка к консультантам и сопровождение
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-              </Link>
-            )}
-
-            {user.can('payouts.menu') && (
-              <Link
-                href="/payouts"
-                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
-              >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                    <Banknote className="w-5 h-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-amber-600 transition-colors">
-                      Журнал выплат
-                    </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Учет заработной платы, авансов и премий
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-              </Link>
-            )}
-
-            {user.can('plans.menu') && (
-              <Link
-                href="/plans"
-                className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
-              >
-                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-zinc-800 dark:bg-zinc-200 text-white dark:text-zinc-900 flex items-center justify-center">
-                    <BookOpen className="w-5 h-5" strokeWidth={1.75} />
-                  </div>
-                  <div>
-                    <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-600 transition-colors">
-                      Справочники системы
-                    </h3>
-                    <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
-                      Тарифы платформы и индивидуальные процентные ставки
-                    </p>
-                  </div>
-                </div>
-                <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-              </Link>
-            )}
-
-            <Link
-              href="/profile"
-              className="p-3.5 sm:p-4 rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm hover:border-zinc-300 dark:hover:border-zinc-700 transition-all group flex items-start justify-between min-w-0"
-            >
-              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-purple-500 to-indigo-600 text-white flex items-center justify-center">
-                  <User className="w-5 h-5" strokeWidth={1.75} />
-                </div>
-                <div>
-                  <h3 className="text-xs font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-purple-600 transition-colors">
-                    Профиль и KPI
-                  </h3>
-                  <p className="hidden sm:block text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Персональные показатели, переключатель темы и сессия
-                  </p>
-                </div>
-              </div>
-              <ArrowRight className="hidden sm:block w-4 h-4 text-zinc-500 dark:text-zinc-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0" />
-            </Link>
-          </div>
-        </div>
 
         {/* 4. Последние события воронки лидов */}
         <div className="p-4 sm:p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-3 sm:space-y-4">

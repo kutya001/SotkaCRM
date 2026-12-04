@@ -232,7 +232,7 @@ const FUNCTIONS = {
     'app/api/v1/dashboard/funnel/route.ts': ['fetchLeadCounts('],
     'app/api/v1/analytics/funnel/route.ts': ['fetchLeadCounts('],
     'app/api/v1/dashboard/lead-matrix/route.ts': ['fetchLeadMatrixCells('],
-    'app/api/v1/analytics/employees/route.ts': ['fetchLeadMatrixCells('],
+    'app/api/v1/analytics/employees/route.ts': ['fetchLeadCounts(', 'fetchPlanFacts('],
     'lib/plans/progress.ts': ['fetchPlanFacts('],
   };
   for (const [file, calls] of Object.entries(callers)) {

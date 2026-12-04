@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     try {
       token = await authenticateSotkaAdmin();
     } catch (err: any) {
-      return apiError(err?.message || 'Sotka HQ недоступен', 'SOTKA_UNAVAILABLE', 502);
+      return apiError(err?.message || 'Sotka недоступна', 'SOTKA_UNAVAILABLE', 502);
     }
     try {
       const result = await refreshSellersHqTotals({

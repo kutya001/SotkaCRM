@@ -76,7 +76,7 @@ export async function authenticateSotka(): Promise<string> {
     const errorDetail = await readErrorDetail(response);
     if (response.status === 401 || response.status === 403) {
       throw new SotkaAuthError(
-        `Sotka HQ отклонил логин или пароль CRM (${response.status}: ${errorDetail}). ` +
+        `Sotka отклонила логин или пароль CRM (${response.status}: ${errorDetail}). ` +
           'Обновите SOTKA_API_PHONE и SOTKA_API_PASSWORD в Vercel → Settings → Environment Variables и выполните Redeploy.'
       );
     }

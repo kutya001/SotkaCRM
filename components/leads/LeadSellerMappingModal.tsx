@@ -323,9 +323,11 @@ export function LeadSellerMappingModal({
                     <div className="flex items-center gap-2 flex-shrink-0 text-right">
                       <div>
                         <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-zinc-200/60 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-300/40 dark:border-zinc-700/40">
-                          {seller.plan_name || 'Базовый'}
+                          {seller.plan_name || 'Без тарифа'}
                         </span>
-                        <div className="text-[11px] font-mono text-zinc-500 mt-0.5">{seller.plan_price.toLocaleString('ru-RU')} сом</div>
+                        <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
+                          {seller.plan_price > 0 ? `${seller.plan_price.toLocaleString('ru-RU')} сом` : 'не платный'}
+                        </div>
                       </div>
                       <div
                         className={`w-5 h-5 rounded-full border flex items-center justify-center transition-colors ${

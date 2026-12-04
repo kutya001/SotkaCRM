@@ -42,6 +42,7 @@ import { ConfirmationSharesPreview } from '@/components/connections/Confirmation
 import { AccrualPreviewPanel, type AccrualPreviewData } from '@/components/connections/AccrualPreviewPanel';
 import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import { previewTotal, type ConnectionConfirmationPreview } from '@/lib/payroll/accrual-preview';
+import { accrualSkipNotes, parseAccrualSkips } from '@/lib/payroll/accrual-skips';
 import { formatMoney } from '@/lib/utils/money';
 import {
   Link2,
@@ -311,7 +312,7 @@ export default function ConnectionsPage() {
         if (seq !== bulkPreviewSeq.current) return;
         setBulkAccruePreview({
           loading: false,
-          data: { rows: res.rows || [], maintenanceSkipped: res.maintenance_skipped_same_month || 0 },
+          data: { rows: res.rows || [], skips: parseAccrualSkips(res.skips) },
           error: null,
         });
       })
@@ -421,12 +422,8 @@ export default function ConnectionsPage() {
         `Начисления выполнены: ${res.connection_bonuses_created ?? res.connection_accruals_created ?? 0} за подкл., ${res.maintenance_bonuses_created ?? res.maintenance_accruals_created ?? 0} за сопр.`,
         'success'
       );
-      if (Number(res.maintenance_skipped_same_month) > 0) {
-        showToast(
-          `Сопровождение не начислено по ${res.maintenance_skipped_same_month} подкл.: оно начисляется только со следующего месяца после подключения`,
-          'info'
-        );
-      }
+      // Что не начислено и почему (066) — отдельными сообщениями
+      for (const note of accrualSkipNotes(parseAccrualSkips(res))) showToast(note, 'info');
       closeBulkAccrueModal();
       clearSelection();
       fetchData();

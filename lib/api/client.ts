@@ -890,6 +890,8 @@ export const api = {
         total_created: number;
         message: string;
         notice?: string;
+        /** Что не начислено и почему (066) */
+        notes?: string[];
       }>('/api/v1/connections/accrue-all', {
         method: 'POST',
         body: JSON.stringify({ month, settlement_month: month, accrual_type: accrualType }),
@@ -908,7 +910,8 @@ export const api = {
         mode: string;
         rows: import('@/lib/payroll/accrual-preview').PreviewAccrualRow[];
         total: number;
-        maintenance_skipped_same_month: number;
+        skips: import('@/lib/payroll/accrual-skips').AccrualSkips;
+        notes: string[];
       }>('/api/v1/connections/accrual-preview', { method: 'POST', body: JSON.stringify(data) }),
     /** Предпросмотр подтверждения (065): доли участников, месяц бонуса и начало сопровождения */
     previewConfirmation: (connectionIds: string[]) =>

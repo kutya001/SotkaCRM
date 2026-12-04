@@ -89,6 +89,14 @@ export function currentMonthISO(): string {
   return todayISODate().slice(0, 7);
 }
 
+/** Месяц «ГГГГ-ММ», сдвинутый на n месяцев (как crm_month_add в базе, 066); неверный месяц — null */
+export function addMonthsISO(month: string | null | undefined, n: number): string | null {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return null;
+  const [y, m] = month.split('-').map(Number);
+  const total = y * 12 + (m - 1) + n;
+  return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
+}
+
 /** Следующий месяц в поясе Бишкека как «ГГГГ-ММ» (начало сопровождения после подтверждения) */
 export function nextMonthISO(): string {
   const [y, m] = currentMonthISO().split('-').map(Number);

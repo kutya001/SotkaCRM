@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
 import { ilikeAnyFilter } from '@/lib/api/search';
 import { phoneQueryDigits } from '@/lib/utils/table-search';
+import { paidPlanPrice } from '@/lib/payroll/paid-plan';
 
 /** Сколько продавцов показывает окно привязки за один поиск */
 const MAPPING_SELLERS_LIMIT = 50;
@@ -77,11 +78,13 @@ export async function getAvailableSellersForMapping(
     .from('plans')
     .select('plan_id, plan_name, price');
 
+  // Пробный тариф и тариф без цены — 0: бонус начислится после перехода на платный (2-а)
   const plansMap = new Map<string, number>();
   if (plansData) {
     plansData.forEach((p) => {
-      plansMap.set(p.plan_id, Number(p.price));
-      plansMap.set(p.plan_name.toLowerCase(), Number(p.price));
+      const price = paidPlanPrice(p);
+      plansMap.set(p.plan_id, price);
+      plansMap.set(p.plan_name.toLowerCase(), price);
     });
   }
 
@@ -160,7 +163,7 @@ export async function getAvailableSellersForMapping(
   }
 
   const enriched: AvailableSellerItem[] = (sellersData || []).map((s) => {
-    let price = 2500; // Базовая цена по умолчанию
+    let price = 0; // Тариф неизвестен — бонус ждет платного тарифа
     if (s.plan_id && plansMap.has(s.plan_id)) {
       price = plansMap.get(s.plan_id)!;
     } else if (s.plan_name && plansMap.has(s.plan_name.toLowerCase())) {

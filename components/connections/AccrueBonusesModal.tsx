@@ -11,6 +11,7 @@ import { currentMonthISO, formatMonth } from '@/lib/utils/format';
 import { formatMoney } from '@/lib/utils/money';
 import { AccrualPreviewPanel, type AccrualPreviewData } from '@/components/connections/AccrualPreviewPanel';
 import { previewTotal } from '@/lib/payroll/accrual-preview';
+import { accrualSkipNotes, parseAccrualSkips } from '@/lib/payroll/accrual-skips';
 
 interface AccrueBonusesModalProps {
   isOpen: boolean;
@@ -41,6 +42,7 @@ export function AccrueBonusesModal({
     total_created: number;
     message: string;
     notice?: string;
+    notes?: string[];
   } | null>(null);
 
   // Предпросмотр (065): база выполняет то же начисление с откатом — кому и сколько будет начислено
@@ -64,7 +66,7 @@ export function AccrueBonusesModal({
     try {
       const res = await api.connections.previewAccrual({ mode, settlement_month: month });
       if (seq !== previewSeq.current) return;
-      setPreview({ rows: res.rows || [], maintenanceSkipped: res.maintenance_skipped_same_month || 0 });
+      setPreview({ rows: res.rows || [], skips: parseAccrualSkips(res.skips) });
     } catch (err: any) {
       if (seq !== previewSeq.current) return;
       setPreview(null);
@@ -105,7 +107,8 @@ export function AccrueBonusesModal({
           ? `Начислено бонусов за сопровождение: +${res.maintenance_bonuses_created}`
           : `Начисление выполнено: подключений +${res.connection_bonuses_created}, сопровождений +${res.maintenance_bonuses_created}`;
       showToast(toastMsg, 'success');
-      if (res.notice) showToast(res.notice, 'info');
+      // Что не начислено и почему (066) — отдельными сообщениями
+      for (const note of res.notes || (res.notice ? [res.notice] : [])) showToast(note, 'info');
       previewSeq.current += 1;
       setPreview(null);
       setPreviewLoading(false);
@@ -188,7 +191,7 @@ export function AccrueBonusesModal({
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                    Ежемесячный бонус консультантам за выбранный расчетный месяц — со следующего месяца после подключения
+                    Ежемесячный бонус сопровождающим за выбранный месяц: срок идет подряд со следующего месяца после подключения
                   </p>
                 </div>
               </button>
@@ -221,7 +224,7 @@ export function AccrueBonusesModal({
                     )}
                   </div>
                   <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-snug">
-                    Бонус за подключение начисляется автоматически в момент подключения. Эта проверка доначисляет его подключениям, у которых начисления нет (созданы до автоначисления или без консультанта)
+                    Бонус за подключение начисляется автоматически при подтверждении, если у продавца платный тариф. Проверка доначисляет его тем, кто перешел на платный тариф позже
                   </p>
                 </div>
               </button>
@@ -232,8 +235,8 @@ export function AccrueBonusesModal({
             label="Расчетный период"
             hint={
               accrualType === 'connection'
-                ? 'Система проверит все подтвержденные подключения с консультантом и доначислит бонус за подключение там, где его нет.'
-                : 'Система начислит ежемесячный бонус сопровождения за указанный период (при соблюдении лимита месяцев). В месяце начисления за подключение сопровождение не начисляется.'
+                ? 'Система проверит подтвержденные подключения и доначислит бонус за подключение там, где его нет, а у продавца уже платный тариф. Бонус встает в месяц подтверждения.'
+                : 'Срок сопровождения — месяцы подряд со следующего после подключения. Месяц в пределах срока можно начислить позже; если в нем продавец был неактивен или без платного тарифа, месяц сгорает.'
             }
           >
             <Select value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} size="lg">
@@ -274,7 +277,11 @@ export function AccrueBonusesModal({
               <p className="text-[11px]">
                 За подключение: +{result.connection_bonuses_created} | За сопровождение: +{result.maintenance_bonuses_created}
               </p>
-              {result.notice && <p className="text-[11px] text-amber-700 dark:text-amber-400">{result.notice}</p>}
+              {(result.notes || (result.notice ? [result.notice] : [])).map((note) => (
+                <p key={note} className="text-[11px] text-amber-700 dark:text-amber-400">
+                  {note}
+                </p>
+              ))}
             </ModalCallout>
           )}
         </div>

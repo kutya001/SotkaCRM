@@ -1507,6 +1507,24 @@ export type Database = {
         Args: { p_connection_ids: string[]; p_actor?: string | null }
         Returns: Json
       }
+      crm_plan_is_paid: {
+        Args: { p_plan_id: string | null }
+        Returns: boolean
+      }
+      crm_connection_rates: {
+        Args: { p_connection_id: string }
+        Returns: {
+          paid_plan: boolean
+          plan_id: string | null
+          plan_price: number
+          connection_fee: number
+          maintenance_fee: number
+        }[]
+      }
+      crm_accrue_connections: {
+        Args: { p_connection_ids: string[] | null; p_mode?: string; p_month?: string | null; p_actor?: string | null }
+        Returns: Json
+      }
       connections_with_paid_accruals: {
         Args: { p_connection_ids: string[] }
         Returns: string[]

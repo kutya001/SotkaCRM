@@ -6,6 +6,7 @@ import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { assignConnectionStaff, connectionOwnScopeFilter, deleteConnection, setConnectionConfirmation } from '@/lib/services/connections';
 import { notifyMaintenanceAccruals } from '@/lib/services/connection-notifications';
 import { currentMonthISO } from '@/lib/utils/format';
+import { accrualSkipNotes, parseAccrualSkips } from '@/lib/payroll/accrual-skips';
 
 /** Право на конкретное массовое действие (в дополнение к «connections.bulk») */
 const BATCH_ACTION_PERMISSION: Record<string, string> = {
@@ -192,12 +193,14 @@ export async function POST(req: NextRequest) {
       );
       scheduleTelegramDispatch();
       const created = rpcRes as any;
+      const notes = accrualSkipNotes(parseAccrualSkips(created));
       return apiSuccess({
         success: true,
         action: 'accrue_selected',
         settlement_month: settlementMonth,
         mode,
         ...created,
+        notes,
         message: `Выборочное начисление выполнено: подключений: ${Number(created.connection_bonuses_created || 0)}, сопровождений: ${Number(
           created.maintenance_bonuses_created || 0
         )}`,

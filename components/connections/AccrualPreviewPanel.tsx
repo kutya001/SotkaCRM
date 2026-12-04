@@ -8,10 +8,11 @@ import { formatMoney } from '@/lib/utils/money';
 import { formatMonth } from '@/lib/utils/format';
 import { cn } from '@/lib/utils/cn';
 import { groupAccrualPreview, previewTotal, type PreviewAccrualRow } from '@/lib/payroll/accrual-preview';
+import { accrualSkipNotes, type AccrualSkips } from '@/lib/payroll/accrual-skips';
 
 export interface AccrualPreviewData {
   rows: PreviewAccrualRow[];
-  maintenanceSkipped: number;
+  skips: AccrualSkips;
 }
 
 /**
@@ -23,6 +24,7 @@ export function AccrualPreviewPanel({ preview, month }: { preview: AccrualPrevie
   const groups = React.useMemo(() => groupAccrualPreview(preview.rows), [preview.rows]);
   const total = React.useMemo(() => previewTotal(preview.rows), [preview.rows]);
   const [openId, setOpenId] = React.useState<string | null>(null);
+  const notes = React.useMemo(() => accrualSkipNotes(preview.skips), [preview.skips]);
 
   if (preview.rows.length === 0) {
     return (
@@ -32,8 +34,7 @@ export function AccrualPreviewPanel({ preview, month }: { preview: AccrualPrevie
           <span>
             За {formatMonth(month)} начислять нечего: начисления уже есть, срок сопровождения закончился или подключения не
             подходят под условия.
-            {preview.maintenanceSkipped > 0 &&
-              ` Сопровождение пропущено у ${preview.maintenanceSkipped} подкл.: в месяце бонуса за подключение оно не начисляется.`}
+            {notes.length > 0 && ` ${notes.join(' ')}`}
           </span>
         </span>
       </ModalCallout>
@@ -93,12 +94,11 @@ export function AccrualPreviewPanel({ preview, month }: { preview: AccrualPrevie
           );
         })}
       </div>
-      {preview.maintenanceSkipped > 0 && (
-        <p className="text-[11px] text-amber-700 dark:text-amber-400">
-          Сопровождение пропущено у {preview.maintenanceSkipped} подкл.: в месяце бонуса за подключение оно не начисляется, начнется
-          со следующего месяца.
+      {notes.map((note) => (
+        <p key={note} className="text-[11px] text-amber-700 dark:text-amber-400">
+          {note}
         </p>
-      )}
+      ))}
     </div>
   );
 }

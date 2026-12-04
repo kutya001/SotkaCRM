@@ -187,7 +187,8 @@ export async function POST(req: NextRequest) {
     // Подключение создается подтвержденным: месяц бонуса — месяц подтверждения (по Бишкеку),
     // сопровождение — со следующего; то же ставит триггер БД (061)
     const currentMonth = currentMonthISO();
-    const planPrice = Number(body.plan_price) || 2500;
+    // Без цены тарифа — 0: бонус ждет платного тарифа, сумму при начислении пересчитывает база (066)
+    const planPrice = Number(body.plan_price) || 0;
     const feePercent = Number(body.connection_fee_percent) || 30;
     const feeAmount = Math.round(((planPrice * feePercent) / 100) * 100) / 100;
 

@@ -6,6 +6,7 @@ import { AccrualPreviewSchema } from '@/lib/validations';
 import { connectionOwnScopeFilter } from '@/lib/services/connections';
 import { previewAccruals } from '@/lib/services/payroll-admin';
 import { previewTotal } from '@/lib/payroll/accrual-preview';
+import { accrualSkipNotes, parseAccrualSkips } from '@/lib/payroll/accrual-skips';
 
 /**
  * Предпросмотр начисления (065): что создаст «Начисления» (без connection_ids) или «Начислить выбранным».
@@ -53,7 +54,8 @@ export async function POST(req: NextRequest) {
       mode: parsed.data.mode,
       rows: preview.rows,
       total: previewTotal(preview.rows),
-      maintenance_skipped_same_month: preview.maintenanceSkipped,
+      skips: preview.skips,
+      notes: accrualSkipNotes(preview.skips),
     });
   } catch (err) {
     return handleApiError(err);

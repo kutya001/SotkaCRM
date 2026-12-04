@@ -145,9 +145,9 @@ async function handleSync(request: Request) {
             plansToUpsertMap.set(newPlanId, {
               plan_id: newPlanId,
               plan_name: cleanName,
-              price: 2500.0,
+              price: 0, // цену задает администратор в «Тарифах»; до этого тариф не платный и бонус ждет (066)
               billing_period: 'Месяц',
-              description: 'Автоматически зарегистрирован при синхронизации Sotka API',
+              description: 'Автоматически зарегистрирован при синхронизации Sotka API: укажите цену',
               is_active: true,
               updated_at: new Date().toISOString(),
             });

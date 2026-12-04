@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { fetchSalaryMonths } from '@/lib/services/counters';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { requirePermission } from '@/lib/auth/check-role';
@@ -108,19 +109,6 @@ export interface PayoutsStats {
   deductionsCount: number;
   payoutsCount: number;
 }
-
-const EMPTY_PAYOUTS_STATS: PayoutsStats = {
-  openingBalance: 0,
-  totalAccrued: 0,
-  totalDeductions: 0,
-  totalPaid: 0,
-  totalAdvances: 0,
-  closingBalance: 0,
-  transactionsCount: 0,
-  accrualsCount: 0,
-  deductionsCount: 0,
-  payoutsCount: 0,
-};
 
 export interface CreatePayoutInput {
   user_id: string;
@@ -304,12 +292,12 @@ export async function getPayouts(
 export async function getPayoutsStats(
   accrualMonth?: string,
   employeeId?: string
-): Promise<PayoutsStats> {
+): Promise<PayoutsStats | null> {
   let ctx;
   try {
     ctx = await requirePermission('payouts.menu');
   } catch {
-    return EMPTY_PAYOUTS_STATS;
+    return null;
   }
   const { profile } = ctx;
 
@@ -327,8 +315,9 @@ export async function getPayoutsStats(
     // Область видимости задана выше, выборка — сервисным клиентом
     rows = await fetchSalaryOperationsForSummary(createAdminClient(), scopeEmployeeId);
   } catch (err) {
+    // null — итоги не посчитались: страница показывает «—», а не нули
     console.error('Error loading salary operations summary:', err);
-    return EMPTY_PAYOUTS_STATS;
+    return null;
   }
 
   const summary = summarizeSalaryPeriod(rows, month);
@@ -559,26 +548,13 @@ export async function getPayoutMonthsList(): Promise<string[]> {
     return [currentMonth];
   }
 
-  let query = createAdminClient()
-    .from('employee_payouts')
-    .select('settlement_month, accrual_month')
-    .order('settlement_month', { ascending: false });
-  if (!ctx.canViewAll('payouts')) {
-    query = query.or(`user_id.eq.${ctx.profile.user_id},employee_id.eq.${ctx.profile.user_id}`);
+  // Все расчетные месяцы считает база (crm_salary_months, 063): раньше выборка обрезалась на 1000 операций
+  try {
+    return await fetchSalaryMonths(ctx.canViewAll('payouts') ? null : ctx.profile.user_id, currentMonth);
+  } catch (err) {
+    console.error('[payouts] список месяцев:', err);
+    return [currentMonth];
   }
-
-  const { data } = await query;
-
-  const months = new Set<string>([currentMonth]);
-
-  if (data) {
-    data.forEach((r: any) => {
-      if (r.settlement_month) months.add(r.settlement_month);
-      else if (r.accrual_month) months.add(r.accrual_month);
-    });
-  }
-
-  return Array.from(months).sort().reverse();
 }
 
 /**

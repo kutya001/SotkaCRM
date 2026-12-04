@@ -146,11 +146,82 @@ export function countCancelReasons(rows: { status: string; cancel_reason_code?: 
     const code = row.cancel_reason_code || 'unknown';
     map.set(code, (map.get(code) || 0) + 1);
   }
-  const ordered: CancelReasonCount[] = CANCEL_REASONS.filter((r) => map.has(r.code)).map((r) => ({
+  return orderCancelReasons(map);
+}
+
+/** Причины в порядке списка; неизвестные коды и отмены без кода — одной строкой «Не указана» в конце */
+function orderCancelReasons(map: Map<string, number>): CancelReasonCount[] {
+  const known = new Set(CANCEL_REASONS.map((r) => r.code));
+  const ordered: CancelReasonCount[] = CANCEL_REASONS.filter((r) => (map.get(r.code) || 0) > 0).map((r) => ({
     code: r.code,
     label: r.label,
     count: map.get(r.code) || 0,
   }));
-  if (map.has('unknown')) ordered.push({ code: 'unknown', label: cancelReasonLabel(null), count: map.get('unknown') || 0 });
+  let unknown = 0;
+  for (const [code, count] of map) if (!known.has(code)) unknown += count;
+  if (unknown > 0) ordered.push({ code: 'unknown', label: cancelReasonLabel(null), count: unknown });
   return ordered;
+}
+
+/**
+ * Ответ SQL-функции `crm_lead_counts` (миграция 063): счетчики считает база, без потолка 1000 строк.
+ * Сутки, неделя и месяц — по Бишкеку, как в функциях выше.
+ */
+export interface LeadCountsAggregate {
+  total?: number;
+  by_status?: Record<string, number>;
+  callback_due?: number;
+  meetings_today?: number;
+  postponed_due?: number;
+  trial_due?: number;
+  created_today?: number;
+  created_week?: number;
+  created_month?: number;
+  cancel_reasons?: Record<string, number>;
+}
+
+const toCount = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+};
+
+function asAggregate(raw: unknown): LeadCountsAggregate {
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as LeadCountsAggregate) : {};
+}
+
+/** Счетчики вкладок из ответа `crm_lead_counts` */
+export function leadCountsFromAggregate(raw: unknown): LeadStatusCounts {
+  const agg = asAggregate(raw);
+  const counts: LeadStatusCounts = { ...EMPTY_LEAD_STATUS_COUNTS, total: toCount(agg.total) };
+  for (const [status, n] of Object.entries(agg.by_status || {})) {
+    const key = STATUS_COUNT_KEY[status];
+    if (key) counts[key] += toCount(n);
+  }
+  counts.callbackDue = toCount(agg.callback_due);
+  counts.meetingsToday = toCount(agg.meetings_today);
+  counts.postponedDue = toCount(agg.postponed_due);
+  counts.trialDue = toCount(agg.trial_due);
+  return counts;
+}
+
+/** Число лидов в статусах из ответа `crm_lead_counts` (например, активные статусы для профиля) */
+export function leadsInStatuses(raw: unknown, statuses: readonly string[]): number {
+  const byStatus = asAggregate(raw).by_status || {};
+  return statuses.reduce((sum, status) => sum + toCount(byStatus[status]), 0);
+}
+
+/** Созданные сегодня, за неделю (с понедельника) и за месяц — по Бишкеку */
+export function createdPeriodsFromAggregate(raw: unknown): { today: number; week: number; month: number } {
+  const agg = asAggregate(raw);
+  return { today: toCount(agg.created_today), week: toCount(agg.created_week), month: toCount(agg.created_month) };
+}
+
+/** Причины отмены из ответа `crm_lead_counts` */
+export function cancelReasonsFromAggregate(raw: unknown): CancelReasonCount[] {
+  const map = new Map<string, number>();
+  for (const [code, n] of Object.entries(asAggregate(raw).cancel_reasons || {})) {
+    const count = toCount(n);
+    if (count > 0) map.set(code, count);
+  }
+  return orderCancelReasons(map);
 }

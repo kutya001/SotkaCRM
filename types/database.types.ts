@@ -1456,6 +1456,32 @@ export type Database = {
         Args: never
         Returns: Database["public"]["Enums"]["user_role"]
       }
+      // Счетчики (063): только service_role, область видимости — параметром
+      crm_lead_counts: {
+        Args: { p_user_id?: string | null; p_scope?: string; p_from?: string | null; p_to?: string | null }
+        Returns: Json
+      }
+      crm_lead_matrix: { Args: never; Returns: Json }
+      crm_seller_counts: {
+        Args: { p_user_id?: string | null; p_scope?: string }
+        Returns: Json
+      }
+      crm_connection_counts: {
+        Args: { p_user_id?: string | null }
+        Returns: Json
+      }
+      crm_salary_month_totals: {
+        Args: { p_month: string; p_user_id?: string | null }
+        Returns: Json
+      }
+      crm_salary_months: {
+        Args: { p_user_id?: string | null }
+        Returns: Json
+      }
+      crm_plan_facts: {
+        Args: { p_plans: Json }
+        Returns: Json
+      }
       connections_with_paid_accruals: {
         Args: { p_connection_ids: string[] }
         Returns: string[]

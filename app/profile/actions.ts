@@ -8,7 +8,12 @@ import { activeToggleTargetError, passwordResetTargetError, roleAssignmentError 
 import { fullPhoneSchema, employeeProfileFieldsSchema } from '@/lib/validations';
 import type { Database, UserRole } from '@/types/database.types';
 import { currentMonthISO } from '@/lib/utils/format';
-import { bishkekPeriodStarts } from '@/lib/leads/stats';
+import {
+  fetchConnectionCounts,
+  fetchLeadCounts,
+  fetchSalaryMonthTotals,
+  fetchSellerCounts,
+} from '@/lib/services/counters';
 
 export interface UserProfileData {
   user_id: string;
@@ -52,9 +57,14 @@ export interface SmmKpiStats {
 export interface ConsultantKpiStats {
   activeAssignedLeads: number;
   closedDeals: number;
-  monthConnectionBonus: number;
-  monthMaintenanceBonus: number;
-  monthTotalEarnings: number;
+  /**
+   * Начисления за текущий расчетный месяц из журнала «Операций по ЗП» (источник правды):
+   * за подключение, за сопровождение и все начисления месяца (с окладом и прочими).
+   * null — скрыто: чужой профиль без права видеть операции по ЗП всех сотрудников.
+   */
+  monthConnectionBonus: number | null;
+  monthMaintenanceBonus: number | null;
+  monthTotalEarnings: number | null;
   /** null — скрыто: чужой профиль без права видеть операции по ЗП всех сотрудников */
   monthTotalPayouts: number | null;
   totalActiveClients: number;
@@ -167,35 +177,19 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
     };
   };
 
-  // 1. KPI для SMM-специалиста
+  // Показатели считает база (SQL-функции миграции 063) — те же правила, что у реестров и «Операций по ЗП»
+  // 1. KPI для SMM-специалиста: созданные им лиды; сегодня, неделя (с понедельника) и месяц — по Бишкеку
   if (role === 'smm') {
-    // Сегодня, неделя (с понедельника) и месяц — по Бишкеку, а не по часовому поясу сервера
-    const starts = bishkekPeriodStarts();
-
-    const { data: userLeads, error: leadsError } = await admin
-      .from('leads')
-      .select('lead_id, status, created_at')
-      .eq('created_by', userId);
-    if (leadsError) return kpiFailed('лиды SMM', leadsError);
-
-    const leads = userLeads || [];
-    const totalLeads = leads.length;
-
-    let todayLeads = 0;
-    let weekLeads = 0;
-    let monthLeads = 0;
-    let cancelledLeads = 0;
-    let signedLeads = 0;
-
-    for (const l of leads) {
-      const t = Date.parse(l.created_at);
-      if (t >= starts.day) todayLeads++;
-      if (t >= starts.week) weekLeads++;
-      if (t >= starts.month) monthLeads++;
-      if (l.status === 'Отмена') cancelledLeads++;
-      if (l.status === 'Подписан') signedLeads++;
+    let leads;
+    try {
+      leads = await fetchLeadCounts({ userId, scope: 'created' });
+    } catch (err: any) {
+      return kpiFailed('лиды SMM', err);
     }
 
+    const totalLeads = leads.counts.total;
+    const cancelledLeads = leads.counts.cancelled;
+    const signedLeads = leads.counts.signed;
     const cancellationRate = totalLeads > 0 ? Math.round((cancelledLeads / totalLeads) * 100) : 0;
     const signedRate = totalLeads > 0 ? Math.round((signedLeads / totalLeads) * 100) : 0;
 
@@ -204,9 +198,9 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
       role,
       currentUserRole: callerRole,
       smmStats: {
-        todayLeads,
-        weekLeads,
-        monthLeads,
+        todayLeads: leads.created.today,
+        weekLeads: leads.created.week,
+        monthLeads: leads.created.month,
         totalLeads,
         cancelledLeads,
         signedLeads,
@@ -218,82 +212,20 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
 
   // 2. KPI для Продавца-консультанта
   if (role === 'consultant') {
-    // Активные лиды в работе
-    const { data: assignedLeads, error: assignedError } = await admin
-      .from('leads')
-      .select('status')
-      .eq('assigned_to', userId);
-    if (assignedError) return kpiFailed('лиды консультанта', assignedError);
-
-    let activeAssignedLeads = 0;
-    let closedDeals = 0;
-    if (assignedLeads) {
-      for (const l of assignedLeads) {
-        if (ACTIVE_LEAD_STATUSES.includes(l.status)) {
-          activeAssignedLeads++;
-        }
-        if (l.status === 'Подписан') {
-          closedDeals++;
-        }
-      }
-    }
-
-    // Бонусы за подключение в текущем месяце
-    const { data: connections, error: connectionsError } = await admin
-      .from('connections')
-      .select('connection_fee_amount, client_status, accrual_month')
-      .eq('manager_id', userId);
-    if (connectionsError) return kpiFailed('подключения', connectionsError);
-
-    let monthConnectionBonus = 0;
-    let totalActiveClients = 0;
-    if (connections) {
-      for (const c of connections) {
-        if (c.accrual_month === currentMonth) {
-          monthConnectionBonus += Number(c.connection_fee_amount) || 0;
-        }
-        if (c.client_status === 'подключен' || c.client_status === 'сопровождение') {
-          totalActiveClients++;
-        }
-      }
-    }
-
-    // Бонусы за сопровождение в текущем месяце
-    const { data: maintenance, error: maintenanceError } = await admin
-      .from('client_maintenance')
-      .select('maintenance_amount')
-      .eq('manager_id', userId)
-      .eq('accrual_month', currentMonth);
-    if (maintenanceError) return kpiFailed('сопровождение', maintenanceError);
-
-    let monthMaintenanceBonus = 0;
-    if (maintenance) {
-      for (const m of maintenance) {
-        monthMaintenanceBonus += Number(m.maintenance_amount) || 0;
-      }
-    }
-
-    // Фактические выплаты за текущий месяц (без права на чужие операции — скрыто, а не 0)
-    let monthTotalPayouts: number | null = null;
-    if (canSeePayouts) {
-      monthTotalPayouts = 0;
-      const { data: payouts, error: payoutsError } = await admin
-        .from('employee_payouts')
-        .select('amount, payout_category')
-        .eq('user_id', userId)
-        .eq('accrual_month', currentMonth);
-      if (payoutsError) return kpiFailed('выплаты', payoutsError);
-
-      if (payouts) {
-        for (const p of payouts) {
-          const amt = Number(p.amount) || 0;
-          if (p.payout_category === 'удержание') {
-            monthTotalPayouts -= amt;
-          } else {
-            monthTotalPayouts += amt;
-          }
-        }
-      }
+    let leads;
+    let connections;
+    let salary;
+    try {
+      [leads, connections, salary] = await Promise.all([
+        // Лиды, назначенные консультанту
+        fetchLeadCounts({ userId, scope: 'assigned' }),
+        // Подключения, где он основной участник или участник
+        fetchConnectionCounts(userId),
+        // Начисления и выплаты месяца — из журнала ЗП (без права на чужие операции — скрыто, а не 0)
+        canSeePayouts ? fetchSalaryMonthTotals(currentMonth, userId) : Promise.resolve(null),
+      ]);
+    } catch (err: any) {
+      return kpiFailed('показатели консультанта', err);
     }
 
     return {
@@ -301,72 +233,58 @@ export async function getUserProfileAndKpi(targetUserId?: string): Promise<UserK
       role,
       currentUserRole: callerRole,
       consultantStats: {
-        activeAssignedLeads,
-        closedDeals,
-        monthConnectionBonus: Math.round(monthConnectionBonus * 100) / 100,
-        monthMaintenanceBonus: Math.round(monthMaintenanceBonus * 100) / 100,
-        monthTotalEarnings: Math.round((monthConnectionBonus + monthMaintenanceBonus) * 100) / 100,
-        monthTotalPayouts: monthTotalPayouts === null ? null : Math.round(monthTotalPayouts * 100) / 100,
-        totalActiveClients,
+        activeAssignedLeads: leads.inStatuses(ACTIVE_LEAD_STATUSES),
+        closedDeals: leads.counts.signed,
+        monthConnectionBonus: salary ? salary.accruedConnection : null,
+        monthMaintenanceBonus: salary ? salary.accruedMaintenance : null,
+        monthTotalEarnings: salary ? salary.accrued : null,
+        monthTotalPayouts: salary ? salary.paid : null,
+        totalActiveClients: connections.activeClients,
       },
     };
   }
 
-  // 3. KPI для Администратора / руководителя
-  // Статистические RPC опираются на auth.uid() в БД — вызываются клиентом пользователя
-  const [funnelRpcRes, sellersRpcRes, payoutsRes, lastSyncRes] = await Promise.all([
-    ctx.supabase.rpc('get_leads_funnel_stats'),
-    ctx.supabase.rpc('get_sellers_kpi_stats'),
-    canSeePayouts
-      ? admin.from('employee_payouts').select('amount, payout_category').eq('accrual_month', currentMonth)
-      : Promise.resolve({ data: null as { amount: number; payout_category: string | null }[] | null, error: null }),
-    admin
-      .from('sellers')
-      .select('synced_at')
-      .order('synced_at', { ascending: false, nullsFirst: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
-
-  if (funnelRpcRes.error) return kpiFailed('воронка лидов', funnelRpcRes.error);
-  if (sellersRpcRes.error) return kpiFailed('продавцы', sellersRpcRes.error);
-  if (payoutsRes.error) return kpiFailed('фонд выплат', payoutsRes.error);
+  // 3. KPI для Администратора / руководителя: показатели компании в пределах прав того, кто смотрит
+  let funnelCounts;
+  let sellers;
+  let salaryAll;
+  let lastSyncRes;
+  try {
+    [funnelCounts, sellers, salaryAll, lastSyncRes] = await Promise.all([
+      fetchLeadCounts({ userId: ctx.canViewAll('leads') ? null : callerId }),
+      fetchSellerCounts(ctx.canViewAll('sellers') ? null : callerId, 'own'),
+      // Фонд месяца — начисления всем сотрудникам; без права видеть операции всех — скрыто
+      ctx.canViewAll('payouts') ? fetchSalaryMonthTotals(currentMonth, null) : Promise.resolve(null),
+      admin
+        .from('sellers')
+        .select('synced_at')
+        .order('synced_at', { ascending: false, nullsFirst: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+  } catch (err: any) {
+    return kpiFailed('показатели компании', err);
+  }
   if (lastSyncRes.error) return kpiFailed('синхронизация', lastSyncRes.error);
 
-  const funnelData = (funnelRpcRes.data as any) || {};
-  const funnel = {
-    total: Number(funnelData.total) || 0,
-    open: Number(funnelData.open) || 0,
-    processed: Number(funnelData.processed) || 0,
-    assigned: Number(funnelData.assigned) || 0,
-    signed: Number(funnelData.signed) || 0,
-    cancelled: Number(funnelData.cancelled) || 0,
-  };
-
-  // Зарплатный фонд текущего месяца (без права на чужие операции — скрыто, а не 0)
-  let totalPayoutFundMonth: number | null = canSeePayouts ? 0 : null;
-  for (const p of payoutsRes.data || []) {
-    const amt = Number(p.amount) || 0;
-    if (p.payout_category !== 'удержание' && totalPayoutFundMonth !== null) {
-      totalPayoutFundMonth += amt;
-    }
-  }
-
-  const sellersData = (sellersRpcRes.data as any) || {};
-  const totalActiveSellers = Number(sellersData.active) || 0;
-  const totalSellersBalance = Number(sellersData.totalBalance) || 0;
-  const lastSyncedAt = lastSyncRes.data?.synced_at || null;
-
+  const c = funnelCounts.counts;
   return {
     profile: targetProfile,
     role,
     currentUserRole: callerRole,
     adminStats: {
-      leadsFunnel: funnel,
-      totalPayoutFundMonth: totalPayoutFundMonth === null ? null : Math.round(totalPayoutFundMonth * 100) / 100,
-      totalActiveSellers,
-      totalSellersBalance: Math.round(totalSellersBalance * 100) / 100,
-      lastSyncedAt,
+      leadsFunnel: {
+        total: c.total,
+        open: c.open,
+        processed: c.processed,
+        assigned: c.assigned,
+        signed: c.signed,
+        cancelled: c.cancelled,
+      },
+      totalPayoutFundMonth: salaryAll ? salaryAll.accrued : null,
+      totalActiveSellers: sellers.active,
+      totalSellersBalance: sellers.totalBalance,
+      lastSyncedAt: lastSyncRes.data?.synced_at || null,
     },
   };
 }

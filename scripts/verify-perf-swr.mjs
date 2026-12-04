@@ -68,7 +68,7 @@ async function runPerfSwrVerification() {
 
   // Показатели главной считаются в области данных сотрудника (view_all → все записи, иначе — свои)
   const kpiRoute = fs.readFileSync('app/api/v1/dashboard/kpi/route.ts', 'utf8');
-  if (!kpiRoute.includes("canViewAll('leads')") || !kpiRoute.includes('scope.leads === \'own\'')) {
+  if (!kpiRoute.includes("canViewAll('leads')") || !kpiRoute.includes("scope.leads === 'all' ? null : me")) {
     throw new Error('Роут dashboard/kpi не ограничивает показатели областью данных сотрудника!');
   }
 

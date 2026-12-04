@@ -170,7 +170,9 @@ export default function ConnectionsPage() {
   const [connections, setConnections] = React.useState<ConnectionItem[]>([]);
   const [totalCount, setTotalCount] = React.useState(0);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [currentUserRole, setCurrentUserRole] = React.useState<UserRole>(user.role);
+  const currentUserRole: UserRole = user.role;
+  // Сервер отказал в реестре (403): экран «нет доступа» вместо пустой таблицы
+  const [accessDenied, setAccessDenied] = React.useState(false);
   const [userName, setUserName] = React.useState(user.userName);
   const [userLogin, setUserLogin] = React.useState(user.userLogin);
 
@@ -487,8 +489,8 @@ export default function ConnectionsPage() {
     } catch (err: any) {
       console.error('Failed to load connections:', err);
       if (!isCurrent()) return;
-      if (err.status === 403 || err.message?.includes('SMM')) {
-        setCurrentUserRole('smm');
+      if (err.status === 403) {
+        setAccessDenied(true);
         setIsLoading(false);
         return;
       }
@@ -660,7 +662,6 @@ export default function ConnectionsPage() {
     if (user.profile) {
       setUserName(user.userName);
       setUserLogin(user.userLogin);
-      setCurrentUserRole(user.role);
     }
   }, [user]);
 
@@ -851,10 +852,10 @@ export default function ConnectionsPage() {
     }
   };
 
-  // Если пользователь SMM — доступ закрыт
-  if (currentUserRole === 'smm' || !user.can('connections.menu')) {
+  // Нет права на модуль или сервер отказал — доступ закрыт
+  if (accessDenied || !user.can('connections.menu')) {
     return (
-      <AppLayout userRole="smm" userName={userName} userLogin={userLogin}>
+      <AppLayout userRole={currentUserRole} userName={userName} userLogin={userLogin}>
         <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-6">
           <div className="w-16 h-16 rounded-3xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-500 mb-4">
             <ShieldAlert className="w-8 h-8" strokeWidth={1.75} />

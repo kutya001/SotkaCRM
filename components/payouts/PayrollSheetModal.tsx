@@ -3,17 +3,7 @@
 import * as React from 'react';
 import { useUser } from '@/components/auth/AuthProvider';
 import Link from 'next/link';
-import {
-  FileSpreadsheet,
-  RotateCcw,
-  TrendingUp,
-  TrendingDown,
-  Wallet,
-  Calendar,
-  Layers,
-  Sparkles,
-  ExternalLink,
-} from 'lucide-react';
+import { FileSpreadsheet, RotateCcw, TrendingUp, TrendingDown, Wallet, Calendar, ExternalLink } from 'lucide-react';
 import { api } from '@/lib/api/client';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
@@ -27,7 +17,6 @@ import { balanceLabel } from '@/lib/payroll/register';
 interface PayrollSheetModalProps {
   isOpen: boolean;
   onClose: () => void;
-  currentUserRole: UserRole;
   currentUserId: string;
   employees: Array<{
     user_id: string;
@@ -64,14 +53,14 @@ export interface PayrollOperationRow {
 export function PayrollSheetModal({
   isOpen,
   onClose,
-  currentUserRole,
   currentUserId,
   employees,
   months,
 }: PayrollSheetModalProps) {
   const currentMonthStr = currentMonthISO();
   const user = useUser();
-  const isPrivileged = user.canViewAll('payouts') || currentUserRole === 'admin';
+  // Администратор получает payouts.view_all вместе со всеми правами — отдельная проверка роли не нужна
+  const isPrivileged = user.canViewAll('payouts');
 
   const [selectedUserId, setSelectedUserId] = React.useState<string>(
     isPrivileged ? (employees[0]?.user_id || currentUserId) : currentUserId

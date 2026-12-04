@@ -22,6 +22,7 @@ import {
   isCancelStatus,
   isCancelReasonDbError,
   reassignBlockReason,
+  worksOwnLeads,
 } from '../lib/leads/status-rules.ts';
 import {
   ALL_PERMISSION_KEYS,
@@ -439,5 +440,22 @@ for (const t of ['postponed_until', 'postponed_until_required', "'leads.status.�
   assert.ok(m059.includes(t), `059: нет ${t}`);
 }
 assert.match(leadsPageSrc, /postponed_schema_ready/, 'страница скрывает «Отложен» до миграций');
+
+// --- Пакет 9: консультант определяется правами, а не названием роли ----------------------------------------
+assert.equal(worksOwnLeads(actor('consultant')), true, 'консультант ведет свои лиды');
+assert.equal(worksOwnLeads(actor('smm')), false, 'SMM: лид остается свободным');
+assert.equal(worksOwnLeads(actor('admin')), false, 'администратор назначает сам');
+assert.equal(worksOwnLeads({ permissions: ['leads.status.Встреча', 'leads.assign'] }), false, 'с правом назначения — выбирает ответственного');
+assert.equal(worksOwnLeads({ permissions: ['leads.status.Встреча'] }), true, 'своя роль с теми же правами, что у консультанта');
+{
+  const gated = {
+    'app/leads/page.tsx': /currentUserRole === '(consultant|smm|admin)'/,
+    'app/connections/page.tsx': /currentUserRole === '(consultant|smm|admin)'|setCurrentUserRole\('smm'\)/,
+    'components/payouts/PayrollSheetModal.tsx': /=== 'admin'/,
+  };
+  for (const [f, re] of Object.entries(gated)) {
+    assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), re, `${f}: доступ по названию роли вместо права`);
+  }
+}
 
 console.log('verify-lead-status-rules: все проверки пройдены');

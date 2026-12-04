@@ -62,38 +62,3 @@ export async function findSellerByKey<K extends keyof SellerRow>(
 
   return null;
 }
-
-/** Колонки, по которым список продавцов можно сортировать на сервере */
-export const SELLER_SORT_COLUMNS = [
-  'registered_at',
-  'balance',
-  'synced_at',
-  'store',
-  'seller_name',
-  'outlets_count',
-  'last_activity',
-] as const;
-
-/**
- * Порядок списка продавцов. По умолчанию — по дате регистрации (новые сверху).
- *
- * Сортировка всегда заканчивается уникальным ключом: без него строки с одинаковым значением
- * (например, одинаковый synced_at у всех продавцов после синхронизации или пустая дата регистрации)
- * возвращаются в произвольном порядке, и после любого UPDATE (назначение консультанта) строка
- * «перепрыгивала» на другое место.
- * organization_seq — числовой ID организации Sotka HQ (растет с регистрацией), заменяет
- * дату регистрации, если Sotka ее не передала.
- */
-export function applySellersOrder<Q>(query: Q, sortBy?: string | null, sortOrder?: string | null): Q {
-  const ascending = sortOrder === 'asc';
-  let q = query as any;
-
-  if (sortBy && sortBy !== 'registered_at' && (SELLER_SORT_COLUMNS as readonly string[]).includes(sortBy)) {
-    q = q.order(sortBy, { ascending, nullsFirst: false });
-  }
-
-  return q
-    .order('registered_at', { ascending, nullsFirst: false })
-    .order('organization_seq', { ascending, nullsFirst: false })
-    .order('seller_phone', { ascending: true }) as Q;
-}

@@ -1409,6 +1409,51 @@ export type Database = {
       }
     }
     Views: {
+      /** Реестр продавцов для серверного режима таблицы (070): читает только сервер */
+      crm_sellers_registry: {
+        Row: {
+          seller_phone: string
+          seller_name: string
+          store: string
+          plan_id: string | null
+          plan_name: string
+          balance: number
+          moderation: Database["public"]["Enums"]["seller_moderation_status"]
+          is_active: boolean
+          registered_at: string | null
+          last_activity: string | null
+          employees_count: number
+          outlets_count: number
+          brands: string | null
+          organization_id: string | null
+          organization_seq: number | null
+          manager_id: string | null
+          synced_at: string
+          is_deleted_from_source: boolean
+          hq_topups_total: number | null
+          hq_charges_total: number | null
+          hq_tx_synced_at: string | null
+          subscription_state: 'active' | 'inactive' | 'unknown'
+          hq_subscription_status: string | null
+          hq_tariff: string | null
+          hq_subscription_until: string | null
+          hq_subscription_synced_at: string | null
+          manager_name: string | null
+          manager_full_name: string | null
+          manager_role: Database["public"]["Enums"]["user_role"] | null
+          manager_login: string | null
+          manager_color: string | null
+          linked_lead_id: string | null
+          linked_lead_client_name: string | null
+          linked_lead_status: Database["public"]["Enums"]["lead_status"] | null
+          linked_lead_created_at: string | null
+          connection_id: string | null
+          connection_manager_id: string | null
+          connection_confirmation: Database["public"]["Enums"]["connection_confirmation_status"] | null
+          connection_rejection_reason: string | null
+        }
+        Relationships: []
+      }
       /** Реестр лидов для серверного режима таблицы (069): читает только сервер */
       crm_leads_registry: {
         Row: {
@@ -1542,6 +1587,10 @@ export type Database = {
       crm_lead_matrix: { Args: never; Returns: Json }
       crm_seller_counts: {
         Args: { p_user_id?: string | null; p_scope?: string }
+        Returns: Json
+      }
+      crm_seller_registry_facets: {
+        Args: { p_scope_user?: string | null; p_me?: string | null; p_others?: boolean }
         Returns: Json
       }
       crm_connection_counts: {

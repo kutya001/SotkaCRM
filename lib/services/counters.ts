@@ -26,6 +26,8 @@ import {
   type SalaryMonthTotals,
   type SellerCounts,
 } from '@/lib/stats/aggregates';
+import { sellerRegistryFacetsFromAggregate } from '@/lib/sellers/registry';
+import type { SellerRegistryFacets } from '@/lib/api/types';
 
 export type LeadCountScope = 'any' | 'assigned' | 'created';
 
@@ -124,4 +126,21 @@ export async function fetchPlanFacts(plans: readonly PlanFactInput[]): Promise<M
   const { data, error } = await createAdminClient().rpc('crm_plan_facts', { p_plans: payload });
   if (error) throw error;
   return planFactsFromAggregate(data);
+}
+
+/**
+ * Счетчики реестра продавцов (070): вкладки и подписка в группе организаций (others — не прошедшие модерацию),
+ * «Организации», варианты фильтров тарифов, признак устаревших итогов Sotka.
+ * scopeUserId = null — все продавцы (sellers.view_all), иначе свои и свободные одобренные; meId — для вкладки «Мои»
+ */
+export async function fetchSellerRegistryFacets(scopeUserId: string | null, meId: string, others: boolean): Promise<SellerRegistryFacets> {
+  const { data, error } = await createAdminClient().rpc('crm_seller_registry_facets', {
+    p_scope_user: scopeUserId,
+    p_me: meId,
+    p_others: others,
+  });
+  if (error) throw error;
+  const facets = sellerRegistryFacetsFromAggregate(data);
+  if (!facets) throw new Error('Счетчики реестра продавцов: неожиданный ответ базы');
+  return facets;
 }

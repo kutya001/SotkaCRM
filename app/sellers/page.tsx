@@ -22,7 +22,8 @@ import { Button } from '@/components/ui/Button';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { formatDateTime } from '@/lib/utils/format';
 import { api } from '@/lib/api/client';
-import { loadAllPages } from '@/lib/api/load-pages';
+import { registryQueryParams, type RegistryQuery } from '@/lib/registry/query';
+import type { SellerRegistryFacets } from '@/lib/api/types';
 import {
   getSellersStats,
   getManagersList,
@@ -92,6 +93,8 @@ const SELLER_MODERATION_OPTIONS: StatusOption[] = [
     dotColor: 'bg-zinc-500',
   },
 ];
+/** Варианты фильтра колонки «Модерация» (серверный режим: варианты не собираются со страницы) */
+const MODERATION_FILTER_OPTIONS = SELLER_MODERATION_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
 
 type SubscriptionFilter = 'all' | 'active' | 'inactive' | 'unknown';
 
@@ -135,8 +138,6 @@ const CONNECTION_CONFIRMATION_FILTER_OPTIONS = [
 ];
 
 const LEAD_STATUS_FILTER_OPTIONS = PIPELINE_STATUS_OPTIONS.map((o) => ({ value: o.value, label: o.label }));
-/** После правки до стольких продавцов обновляются точечно, больше — перезагрузка реестра */
-const POINT_REFRESH_LIMIT = 25;
 
 function subscriptionStateOf(seller: Pick<SellerItem, 'subscription_state'>): 'active' | 'inactive' | 'unknown' {
   return seller.subscription_state === 'active' || seller.subscription_state === 'inactive'
@@ -327,162 +328,150 @@ export default function SellersPage() {
   const [selectedSellerIds, setSelectedSellerIds] = React.useState<string[]>([]);
   const [isBatchLoading, setIsBatchLoading] = React.useState(false);
 
-  // Загрузка данных: весь доступный реестр постранично за один раз.
-  // Вкладки и фильтры (консультант, активность, поиск) работают на клиенте без повторных запросов.
-  // bypassCache — принудительное обновление из тулбара (мимо SWR-кэша клиента API)
-  // Номер загрузки: результат устаревшей (запущенной до новой) не перезаписывает свежие данные
+  // Справочники и показатели над таблицей: статистика базы, консультанты, есть ли свободные лиды для привязки
+  const fetchInitialData = React.useCallback(async (bypassCache = false) => {
+    const [leadsCheckRes, statsRes, managersRes] = await Promise.all([
+      api.sellers.checkAvailableLeads({ bypassCache }).catch(() => ({ has_available_leads: false, available_count: 0 })),
+      // Счетчики не ломают загрузку реестра: при ошибке в карточках «—»
+      getSellersStats().catch(() => null),
+      getManagersList().catch((err) => {
+        console.error('[sellers] справочник консультантов:', err);
+        return [];
+      }),
+    ]);
+    setStats(statsRes);
+    setManagers(managersRes);
+    setHasAvailableLeads(Boolean(leadsCheckRes.has_available_leads));
+  }, []);
+
+  // По умолчанию в реестре только продавцы, прошедшие модерацию; остальные («другие организации»:
+  // на модерации, отклоненные, заблокированные) выбираются полем «Организации» в окне «Фильтры и сортировка»
+  const [showOthers, setShowOthers] = React.useState(false);
+  // Счетчики вкладок, подписки и «Организаций» по всему отбору (crm_seller_registry_facets); null — «—»
+  const [facets, setFacets] = React.useState<SellerRegistryFacets | null>(null);
+
+  /**
+   * Серверный режим реестра: одна страница по запросу таблицы (страница, поиск, сортировка, фильтры колонок)
+   * плюс вкладка и фильтры страницы. Номер загрузки: ответ устаревшего запроса не перезаписывает свежий.
+   */
+  const registryQueryRef = React.useRef<RegistryQuery | null>(null);
+  const pageFilters = { tab: curatorTab, others: showOthers, active: filterActive, manager: filterManager, subscription: filterSubscription };
+  const pageFiltersRef = React.useRef(pageFilters);
+  pageFiltersRef.current = pageFilters;
   const loadSeqRef = React.useRef(0);
-  const fetchSellersData = React.useCallback(
-    async (_page = 1, _search = '', silent = false, bypassCache = false) => {
+  const loadSellersPage = React.useCallback(
+    async (opts?: { bypassCache?: boolean; silent?: boolean }) => {
+      const registryQuery = registryQueryRef.current;
+      if (!registryQuery) return;
       const seq = ++loadSeqRef.current;
       const isCurrent = () => seq === loadSeqRef.current;
-      if (!silent) {
-        setIsLoading(true);
-      }
+      const f = pageFiltersRef.current;
+      if (!opts?.silent) setIsLoading(true);
       try {
-        // Каждая страница дополняется консультантами, лидами и подключениями (фильтры .in() по номерам)
-        const PAGE_SIZE = 200;
-        const pageParams = { pageSize: PAGE_SIZE, moderation: 'all', isActive: 'all', managerId: 'all', bypassCache } as const;
-        const [sellersRes, leadsCheckRes, statsRes, managersRes] = await Promise.all([
-          api.sellers.getAll({ page: 1, ...pageParams }),
-          api.sellers.checkAvailableLeads({ bypassCache }).catch(() => ({ has_available_leads: false, available_count: 0 })),
-          // Счетчики не ломают загрузку реестра: при ошибке в карточках «—»
-          getSellersStats().catch(() => null),
-          getManagersList(),
-        ]);
-        if (!isCurrent()) return;
-        setStats(statsRes);
-        setManagers(managersRes);
-        setHasAvailableLeads(Boolean(leadsCheckRes.has_available_leads));
-
-        // Первая страница — сразу на экран, остальные — параллельно (lib/api/load-pages.ts)
-        const { items, total } = await loadAllPages<SellerItem>({
-          pageSize: PAGE_SIZE,
-          first: sellersRes,
-          fetchPage: (page) => api.sellers.getAll({ page, ...pageParams }),
-          keyOf: (seller) => seller.seller_phone,
-          onFirstPage: (firstItems, firstTotal) => {
-            if (!isCurrent()) return;
-            setSellers(firstItems);
-            setTotalCount(firstTotal);
-            if (!silent) setIsLoading(false);
-          },
+        const res = await api.sellers.getAll({
+          ...registryQueryParams(registryQuery),
+          tab: f.tab,
+          orgs: f.others ? 'others' : 'approved',
+          active: f.active,
+          manager: f.manager,
+          subscription: f.subscription,
+          bypassCache: opts?.bypassCache,
         });
         if (!isCurrent()) return;
-        setSellers(items);
-        setTotalCount(total);
+        setSellers(res.items || []);
+        setTotalCount(res.total || 0);
+        setFacets(res.facets ?? null);
       } catch (err: any) {
         console.error(err);
         if (!isCurrent()) return;
-        if (err.status === 403 || err.message?.includes('SMM')) {
-          showToast('Доступ к базе продавцов закрыт для SMM-специалистов', 'error');
+        if (err.status === 403) {
+          showToast('Доступ к базе продавцов закрыт для вашей роли', 'error');
           router.push('/leads');
           return;
         }
         showToast(err.message || 'Ошибка при загрузке базы продавцов', 'error');
       } finally {
-        if (!silent && isCurrent()) {
-          setIsLoading(false);
-        }
+        if (isCurrent()) setIsLoading(false);
       }
     },
     [router, showToast]
   );
+  const handleRegistryQuery = React.useCallback(
+    (registryQuery: RegistryQuery) => {
+      registryQueryRef.current = registryQuery;
+      void loadSellersPage();
+    },
+    [loadSellersPage]
+  );
+
+  // Открытая карточка: после правки ее данные перечитываются отдельно (продавца может не быть на текущей странице)
+  const openSellerPhoneRef = React.useRef<string | null>(null);
+  openSellerPhoneRef.current = modalState.isOpen ? modalState.selectedSeller?.seller_phone ?? null : null;
 
   /**
-   * После правки обновляются только затронутые продавцы (тем же запросом реестра с поиском по номеру —
-   * с консультантом, лидом и подключением), счетчики и признак свободных лидов — без загрузки всего реестра.
-   * Продавец, которого сотрудник больше не видит или который удален, убирается из списка.
-   * Большой пакет или сбой — полная перезагрузка.
+   * После правки: текущая страница реестра (строка могла уйти из вкладки или фильтра), показатели,
+   * признак свободных лидов и открытая карточка, если правка ее касается. Недоступный продавец — карточка закрывается.
    */
   const refreshSellers = React.useCallback(
     async (phones: string[]) => {
-      const unique = Array.from(new Set(phones.filter(Boolean)));
-      if (unique.length === 0) return;
-      if (unique.length > POINT_REFRESH_LIMIT) {
-        await fetchSellersData(1, '', true, true);
-        return;
-      }
-      try {
-        const fresh = await Promise.all(
-          unique.map((phone) =>
-            api.sellers
-              .getAll({ page: 1, pageSize: 20, search: phone, moderation: 'all', isActive: 'all', managerId: 'all', bypassCache: true })
-              .then((res: { items?: SellerItem[] }) => ({
-                phone,
-                seller: (res.items || []).find((s) => s.seller_phone === phone) || null,
-              }))
-          )
-        );
-        const updated = new Map(fresh.filter((f) => f.seller).map((f) => [f.phone, f.seller as SellerItem]));
-        const removed = new Set(fresh.filter((f) => !f.seller).map((f) => f.phone));
-        setSellers((prev) => {
-          const known = new Set(prev.map((s) => s.seller_phone));
-          const added = Array.from(updated.values()).filter((s) => !known.has(s.seller_phone));
-          const next = prev
-            .filter((s) => !removed.has(s.seller_phone))
-            .map((s) => updated.get(s.seller_phone) || s);
-          return added.length > 0 ? [...added, ...next] : next;
-        });
-        setModalState((prev) => {
-          const phone = prev.selectedSeller?.seller_phone;
-          if (!phone) return prev;
-          if (removed.has(phone)) return { isOpen: false, mode: 'view', selectedSeller: null };
-          const seller = updated.get(phone);
-          return seller ? { ...prev, selectedSeller: seller } : prev;
-        });
-        getSellersStats().then(setStats, () => setStats(null));
+      const openPhone = openSellerPhoneRef.current;
+      const tasks: Promise<unknown>[] = [
+        loadSellersPage({ bypassCache: true, silent: true }),
+        getSellersStats().then(setStats, () => setStats(null)),
         api.sellers
           .checkAvailableLeads({ bypassCache: true })
           .then((res) => setHasAvailableLeads(Boolean(res.has_available_leads)))
-          .catch(() => {});
-      } catch {
-        await fetchSellersData(1, '', true, true);
+          .catch(() => {}),
+      ];
+      if (openPhone && phones.includes(openPhone)) {
+        tasks.push(
+          api.sellers.getAll({ phone: openPhone, limit: 1, bypassCache: true }).then(
+            (res) => {
+              const seller = res.items?.[0] || null;
+              setModalState((prev) =>
+                prev.selectedSeller?.seller_phone !== openPhone
+                  ? prev
+                  : seller
+                    ? { ...prev, selectedSeller: seller }
+                    : { isOpen: false, mode: 'view', selectedSeller: null }
+              );
+            },
+            () => {}
+          )
+        );
       }
+      await Promise.all(tasks);
     },
-    [fetchSellersData]
+    [loadSellersPage]
   );
 
-  // Клиентская фильтрация: вкладка (все / мои / без консультанта), консультант и активность
-  // По умолчанию в реестре только продавцы, прошедшие модерацию; остальные («другие организации»:
-  // на модерации, отклонённые, заблокированные) выбираются полем «Организации» в окне «Фильтры и сортировка»
-  const [showOthers, setShowOthers] = React.useState(false);
-  const baseSellers = React.useMemo(
-    () => sellers.filter((s) => (showOthers ? s.moderation !== 'approved' : s.moderation === 'approved')),
-    [sellers, showOthers]
-  );
-  const othersCount = React.useMemo(() => sellers.filter((s) => s.moderation !== 'approved').length, [sellers]);
-
-  const visibleSellers = React.useMemo(() => {
-    return baseSellers.filter((s) => {
-      if (curatorTab === 'my' && s.manager_id !== currentUserId) return false;
-      if (curatorTab === 'unassigned' && s.manager_id) return false;
-      if (filterActive !== 'all' && String(Boolean(s.is_active)) !== filterActive) return false;
-      if (filterManager === 'my' && s.manager_id !== currentUserId) return false;
-      if (filterManager === 'unassigned' && s.manager_id) return false;
-      if (filterManager !== 'all' && filterManager !== 'my' && filterManager !== 'unassigned' && s.manager_id !== filterManager) return false;
-      if (filterSubscription !== 'all' && subscriptionStateOf(s) !== filterSubscription) return false;
-      return true;
-    });
-  }, [baseSellers, curatorTab, currentUserId, filterActive, filterManager, filterSubscription]);
-
-  // Строки реестра: плоские поля для колонок «Статус лида» и «Подтверждение» (сортировка и фильтры)
+  // Строки реестра: плоские поля для колонок «Статус лида» и «Подтверждение» (сортировка и фильтры — на сервере)
   const sellerRows: SellerRow[] = React.useMemo(
     () =>
-      visibleSellers.map((s) => ({
+      sellers.map((s) => ({
         ...s,
         linked_lead_status: s.linked_lead?.status ?? null,
         connection_confirmation: s.connection?.confirmation_status ?? null,
       })),
-    [visibleSellers]
+    [sellers]
   );
 
-  // Разделение по подписке Sotka HQ в текущей выборке (модерация): для показателей и фильтра
-  const subscriptionCounts = React.useMemo(() => {
-    const counts = { active: 0, inactive: 0, unknown: 0 };
-    for (const s of baseSellers) counts[subscriptionStateOf(s)]++;
-    return counts;
-  }, [baseSellers]);
+  // Подписка Sotka в выбранной группе организаций (по всему отбору, считает база): показатели и фильтр
+  const subscriptionCounts = facets
+    ? { active: facets.subscription_active, inactive: facets.subscription_inactive, unknown: facets.subscription_unknown }
+    : null;
+
+  // Варианты фильтров «Тариф подписки» и «Тариф» — все значения в области сотрудника (не только на странице)
+  const hqTariffsKey = (facets?.hq_tariffs || []).join('\n');
+  const planNamesKey = (facets?.plan_names || []).join('\n');
+  const hqTariffOptions = React.useMemo(
+    () => (hqTariffsKey ? hqTariffsKey.split('\n').map((t) => ({ value: t, label: t })) : []),
+    [hqTariffsKey]
+  );
+  const planNameOptions = React.useMemo(
+    () => (planNamesKey ? planNamesKey.split('\n').map((t) => ({ value: t, label: t })) : []),
+    [planNamesKey]
+  );
 
   // Итоги транзакций Sotka HQ: дозаполняются в фоне для продавцов без итогов или с устаревшими (> 24 ч)
   const hqRefreshRef = React.useRef<Promise<void> | null>(null);
@@ -492,7 +481,7 @@ export default function SellersPage() {
       const run = (async () => {
         try {
           const res = await api.sellers.refreshHqTotals(force ? { stale_hours: 1 } : {});
-          if (res.refreshed > 0) await fetchSellersData(1, '', true);
+          if (res.refreshed > 0) await loadSellersPage({ bypassCache: true, silent: true });
         } catch (err: any) {
           console.warn('[sellers] Итоги транзакций Sotka не обновлены:', err?.message);
         } finally {
@@ -502,23 +491,15 @@ export default function SellersPage() {
       hqRefreshRef.current = run;
       return run;
     },
-    [fetchSellersData]
+    [loadSellersPage]
   );
   const hqAutoRequestedRef = React.useRef(false);
   React.useEffect(() => {
-    if (hqAutoRequestedRef.current || sellers.length === 0 || !user.can('sellers.transactions')) return;
-    const staleBefore = Date.now() - 24 * 3_600_000;
-    // Итоги транзакций устарели или подписка организации еще не сверялась с Sotka HQ (047)
-    const needsRefresh = sellers.some(
-      (s) =>
-        s.organization_id &&
-        !s.is_deleted_from_source &&
-        (!s.hq_tx_synced_at || new Date(s.hq_tx_synced_at).getTime() < staleBefore || !s.hq_subscription_synced_at)
-    );
-    if (!needsRefresh) return;
+    // Итоги транзакций устарели или подписка организации еще не сверялась с Sotka HQ (047) — считает база по всей области
+    if (hqAutoRequestedRef.current || !facets?.hq_stale || !user.can('sellers.transactions')) return;
     hqAutoRequestedRef.current = true;
     void refreshHqTotals();
-  }, [sellers, user, refreshHqTotals]);
+  }, [facets, user, refreshHqTotals]);
 
   // Синхронизация реестра с Sotka HQ API (только из модуля «Продавцы»)
   const [isSyncing, setIsSyncing] = React.useState(false);
@@ -536,12 +517,12 @@ export default function SellersPage() {
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      await fetchSellersData(1, '', true, true);
+      await Promise.all([loadSellersPage({ bypassCache: true, silent: true }), fetchInitialData(true)]);
       if (user.can('sellers.transactions')) await refreshHqTotals(true);
     } finally {
       setIsRefreshing(false);
     }
-  }, [isRefreshing, fetchSellersData, user, refreshHqTotals]);
+  }, [isRefreshing, loadSellersPage, fetchInitialData, user, refreshHqTotals]);
 
   const handleSyncApi = React.useCallback(async () => {
     if (isSyncing) return;
@@ -561,13 +542,13 @@ export default function SellersPage() {
       } else {
         showToast(`Синхронизация завершена: ${data.synced_count} продавцов (всего ${data.total_available})`, 'success');
       }
-      await fetchSellersData(1, '', true);
+      await Promise.all([loadSellersPage({ bypassCache: true, silent: true }), fetchInitialData(true)]);
     } catch (err: any) {
       showToast(err.message || 'Не удалось связаться с Sotka', 'error');
     } finally {
       setIsSyncing(false);
     }
-  }, [isSyncing, showToast, fetchSellersData]);
+  }, [isSyncing, showToast, loadSellersPage, fetchInitialData]);
 
   // Итог массового действия: сколько выполнено и первая причина отказа (например, выплаты по подключению)
   const showBatchResult = (res: { affected_count: number; errors?: string[] }, total: number, doneLabel: string) => {
@@ -627,16 +608,17 @@ export default function SellersPage() {
     }
   };
 
-  // Вкладки по консультантам для DataJournal
-  const sellerTabs: DataJournalTab[] = React.useMemo(() => {
-    return [
-      { id: 'all', label: 'Все', icon: Users, count: baseSellers.length },
-      { id: 'my', label: 'Мои продавцы', icon: UserCheck, count: baseSellers.filter((s) => s.manager_id === currentUserId).length },
-      { id: 'unassigned', label: 'Без консультанта', icon: UserMinus, count: baseSellers.filter((s) => !s.manager_id).length },
-    ];
-  }, [baseSellers, currentUserId]);
+  // Вкладки по консультантам: числа — по всей выбранной группе организаций (считает база)
+  const sellerTabs: DataJournalTab[] = React.useMemo(
+    () => [
+      { id: 'all', label: 'Все', icon: Users, count: facets?.tab_all },
+      { id: 'my', label: 'Мои продавцы', icon: UserCheck, count: facets?.tab_my },
+      { id: 'unassigned', label: 'Без консультанта', icon: UserMinus, count: facets?.tab_unassigned },
+    ],
+    [facets]
+  );
 
-  // Вкладка — чистый клиентский фильтр: данные не перезапрашиваются
+  // Смена вкладки перезапрашивает страницу реестра (remote.scopeKey)
   const handleTabChange = (tabId: string) => {
     setCuratorTab(tabId);
   };
@@ -654,9 +636,10 @@ export default function SellersPage() {
     }
   }, [user, router, showToast]);
 
+  // Справочники — один раз; страницу реестра запрашивает таблица (onQueryChange)
   React.useEffect(() => {
-    fetchSellersData();
-  }, [fetchSellersData]);
+    void fetchInitialData();
+  }, [fetchInitialData]);
 
   // Консультант берет свободного одобренного продавца себе (подключение ждет подтверждения администратора)
   const canTakeSeller = React.useCallback(
@@ -940,6 +923,7 @@ export default function SellersPage() {
         filterable: true,
         groupable: true,
         filterType: 'select',
+        filterOptions: hqTariffOptions,
         renderCell: (row: SellerRow) =>
           row.hq_tariff ? (
             <span className="text-xs text-zinc-700 dark:text-zinc-300 truncate" title={row.hq_tariff}>
@@ -1054,6 +1038,8 @@ export default function SellersPage() {
         sortable: true,
         filterable: true,
         groupable: true,
+        filterType: 'select',
+        filterOptions: planNameOptions,
         renderCell: (row: SellerItem) => (
           <span className="inline-flex items-center px-2 py-0.5 rounded-lg text-[11px] font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200/60 dark:border-zinc-700/60">
             {row.plan_name || '—'}
@@ -1068,6 +1054,8 @@ export default function SellersPage() {
         sortable: true,
         filterable: true,
         groupable: true,
+        filterType: 'select',
+        filterOptions: MODERATION_FILTER_OPTIONS,
         renderCell: (row: SellerItem) => {
           const modOpt =
             SELLER_MODERATION_OPTIONS.find((o) => o.value === row.moderation) ||
@@ -1244,7 +1232,7 @@ export default function SellersPage() {
           ),
       },
     ],
-    [canLinkLead, managers, hasAvailableLeads, renderCuratorReadOnly, canViewAllSellers, isParticipantOfSeller]
+    [canLinkLead, managers, hasAvailableLeads, renderCuratorReadOnly, canViewAllSellers, isParticipantOfSeller, hqTariffOptions, planNameOptions]
   );
 
   // Конфигурация полей для EntityModal
@@ -1467,8 +1455,8 @@ export default function SellersPage() {
           onChange={(e) => setShowOthers(e.target.value === 'others')}
           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
         >
-          <option value="approved">Прошедшие модерацию ({sellers.length - othersCount})</option>
-          <option value="others">Другие: не прошли модерацию ({othersCount})</option>
+          <option value="approved">Прошедшие модерацию ({facets ? facets.approved : '—'})</option>
+          <option value="others">Другие: не прошли модерацию ({facets ? facets.others : '—'})</option>
         </select>
         <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
           Другие — на модерации, отклоненные и заблокированные
@@ -1485,9 +1473,9 @@ export default function SellersPage() {
           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
         >
           <option value="all">Все организации</option>
-          <option value="active">С активной подпиской ({subscriptionCounts.active})</option>
-          <option value="inactive">Без подписки ({subscriptionCounts.inactive})</option>
-          <option value="unknown">Не проверено ({subscriptionCounts.unknown})</option>
+          <option value="active">С активной подпиской ({subscriptionCounts ? subscriptionCounts.active : '—'})</option>
+          <option value="inactive">Без подписки ({subscriptionCounts ? subscriptionCounts.inactive : '—'})</option>
+          <option value="unknown">Не проверено ({subscriptionCounts ? subscriptionCounts.unknown : '—'})</option>
         </select>
       </div>
 
@@ -1587,6 +1575,16 @@ export default function SellersPage() {
     }
     return chips;
   }, [showOthers, filterSubscription, filterActive, filterManager, managers, currentUserId, nameOf]);
+
+  // Серверный режим таблицы: итог по запросу; смена вкладки и фильтров страницы перезапрашивает страницу
+  const sellersRemote = React.useMemo(
+    () => ({
+      total: totalCount,
+      onQueryChange: handleRegistryQuery,
+      scopeKey: `${curatorTab}|${showOthers}|${filterActive}|${filterManager}|${filterSubscription}`,
+    }),
+    [totalCount, handleRegistryQuery, curatorTab, showOthers, filterActive, filterManager, filterSubscription]
+  );
 
   // Контекстные действия тулбара реестра продавцов (ЯРУС 3); «Обновить» — стандартная кнопка DataJournal.
   // Выбор «прошедшие модерацию / другие организации» — поле «Организации» в окне «Фильтры и сортировка»
@@ -1703,7 +1701,7 @@ export default function SellersPage() {
             aria-pressed={selected}
             title={
               (selected ? 'Показать всех продавцов' : `Показать только: ${label.toLowerCase()}`) +
-              (subscriptionCounts.unknown > 0 ? `\nНе проверено в Sotka: ${subscriptionCounts.unknown}` : '')
+              (subscriptionCounts && subscriptionCounts.unknown > 0 ? `\nНе проверено в Sotka: ${subscriptionCounts.unknown}` : '')
             }
             className={`p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl island-glass border border-white/20 dark:border-zinc-800/40 flex items-center gap-2.5 sm:gap-3 text-left transition-all ${
               selected ? `ring-2 ${ring}` : 'hover:border-zinc-300 dark:hover:border-zinc-700'
@@ -1714,8 +1712,8 @@ export default function SellersPage() {
             </div>
             <div className="min-w-0">
               <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">{label}</div>
-              <div className={`text-base sm:text-lg font-bold font-mono ${tone}`}>{subscriptionCounts[state]}</div>
-              {state === 'inactive' && subscriptionCounts.unknown > 0 && (
+              <div className={`text-base sm:text-lg font-bold font-mono ${tone}`}>{subscriptionCounts ? subscriptionCounts[state] : '—'}</div>
+              {state === 'inactive' && subscriptionCounts && subscriptionCounts.unknown > 0 && (
                 <div className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">не проверено: {subscriptionCounts.unknown}</div>
               )}
             </div>
@@ -1796,7 +1794,7 @@ export default function SellersPage() {
             storageKey="sotka_sellers_journal"
             searchPlaceholder="Поиск по имени, телефону или магазину..."
             emptyMessage={showOthers ? 'Продавцов, не прошедших модерацию, нет' : canSync ? 'Продавцы не найдены. Выполните синхронизацию с Sotka.' : 'Продавцы не найдены'}
-            totalCount={visibleSellers.length}
+            remote={sellersRemote}
             externalSearchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             tabs={sellerTabs}
@@ -1957,9 +1955,7 @@ export default function SellersPage() {
             onClose={() => setLinkLeadModal({ isOpen: false, seller: null })}
             seller={linkLeadModal.seller}
             onSuccess={() =>
-              linkLeadModal.seller?.seller_phone
-                ? refreshSellers([linkLeadModal.seller.seller_phone])
-                : fetchSellersData(1, '', true)
+              refreshSellers(linkLeadModal.seller?.seller_phone ? [linkLeadModal.seller.seller_phone] : [])
             }
             employees={managers.map((m) => ({ user_id: m.user_id, full_name: m.full_name, login: m.login, role: m.role, color: m.color ?? null }))}
             currentUserId={currentUserId}

@@ -32,7 +32,12 @@ export function selectedValuesCondition(spec: RegistryColumnSpec, values: readon
   if (spec.kind === 'enum' && spec.values) list = list.filter((v) => spec.values!.includes(v));
   if (spec.kind === 'number') list = list.filter((v) => Number.isFinite(Number(v)));
   const parts: string[] = [];
-  if (list.length > 0) parts.push(`${spec.column}.in.(${list.map(postgrestListValue).join(',')})`);
+  if (spec.kind === 'boolean') {
+    // Да / нет — is.true / is.false (in.(…) для boolean не нужен)
+    for (const v of ['true', 'false'] as const) if (list.includes(v)) parts.push(`${spec.column}.is.${v}`);
+  } else if (list.length > 0) {
+    parts.push(`${spec.column}.in.(${list.map(postgrestListValue).join(',')})`);
+  }
   if (hasEmpty) parts.push(`${spec.column}.is.null`);
   return parts.length > 0 ? parts.join(',') : null;
 }
@@ -118,3 +123,50 @@ export function applyRegistrySearch<Q>(
   if (digits && options.phoneColumn) conditions.push(`${options.phoneColumn}.ilike.${postgrestIlikeValue(digits)}`);
   return (query as AnyQuery).or(conditions.join(',')) as Q;
 }
+
+/** Ответ PostgREST на смещение за концом выборки */
+const RANGE_NOT_SATISFIABLE = 'PGRST103';
+
+export interface RegistryPageRequest {
+  /** Сервисный клиент Supabase (права и область данных уже проверены) */
+  client: unknown;
+  /** Представление реестра */
+  view: string;
+  /** Колонки строки через запятую */
+  columns: string;
+  /** Колонка для запроса одного итога */
+  keyColumn: string;
+  /** Отбор строк: область данных, вкладка, фильтры страницы и колонок, поиск — один для страницы и итога */
+  narrow: (query: AnyQuery) => AnyQuery;
+  /** Уровни сортировки (applyRegistrySort) */
+  order: (query: AnyQuery) => AnyQuery;
+  page: number;
+  limit: number;
+}
+
+/**
+ * Страница реестра и итог отбора. Страница за концом списка (записи удалили или отбор сузился) —
+ * пустая страница и настоящий итог, а не ошибка: таблица сама перейдет на последнюю страницу.
+ */
+export async function fetchRegistryPage<Row>({
+  client,
+  view,
+  columns,
+  keyColumn,
+  narrow,
+  order,
+  page,
+  limit,
+}: RegistryPageRequest): Promise<{ rows: Row[]; total: number }> {
+  const db = client as AnyQuery;
+  const from = (page - 1) * limit;
+  const { data, count, error } = await order(narrow(db.from(view).select(columns, { count: 'exact' }))).range(from, from + limit - 1);
+  if (error?.code === RANGE_NOT_SATISFIABLE) {
+    const { count: total, error: countError } = await narrow(db.from(view).select(keyColumn, { count: 'exact', head: true }));
+    if (countError) throw countError;
+    return { rows: [], total: total || 0 };
+  }
+  if (error) throw error;
+  return { rows: (data || []) as Row[], total: count || 0 };
+}
+

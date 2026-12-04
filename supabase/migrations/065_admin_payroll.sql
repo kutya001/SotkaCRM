@@ -249,8 +249,9 @@ BEGIN
       ) ORDER BY ep.operation_type, COALESCE(ep.note, ep.comment)), '[]'::jsonb)
     INTO v_rows
     FROM public.employee_payouts ep
+    LEFT JOIN unnest(v_before) AS b(payout_id) ON b.payout_id = ep.payout_id
     WHERE ep.operation_type IN ('accrual_connection', 'accrual_maintenance')
-      AND ep.payout_id <> ALL (v_before);
+      AND b.payout_id IS NULL;
 
     -- Откат всего, что сделало начисление в этом блоке
     RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'CRM_PREVIEW_ROLLBACK';

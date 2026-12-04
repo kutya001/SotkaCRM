@@ -52,6 +52,7 @@ import {
   reassignBlockReason,
   canRescheduleLead,
   statusDateField,
+  worksOwnLeads,
 } from '@/lib/leads/status-rules';
 
 /** Колонка канбана «Без ответственного» (раскладка по ответственным) */
@@ -177,6 +178,8 @@ function LeadsContent() {
   const canEditDetails = canEditFullLead || user.can('leads.edit_details');
   const canEditPhone = user.can('leads.edit_phone');
   const canViewAllLeads = user.canViewAll('leads');
+  // Консультант по правам, а не по названию роли: ведет свои лиды, назначать не может
+  const worksOwn = worksOwnLeads({ permissions: user.permissions });
   const [userName, setUserName] = React.useState(user.userName);
   const [userLogin, setUserLogin] = React.useState(user.userLogin);
 
@@ -878,11 +881,11 @@ function LeadsContent() {
         type: 'select',
         disabled: !canAssignLeads,
         immutable: !canAssignLeads,
-        isSystem: !canAssignLeads && !canViewAllLeads && currentUserRole === 'smm',
-        defaultValue: !canAssignLeads && currentUserRole === 'consultant' ? currentUserId : '',
+        isSystem: !canAssignLeads && !canViewAllLeads && !worksOwn,
+        defaultValue: worksOwn ? currentUserId : '',
         helperText: canAssignLeads
           ? 'Назначение из «Открыт»/«Обработан» переводит лид в «Назначен»'
-          : currentUserRole === 'consultant'
+          : worksOwn
           ? 'Лид закреплен за вами'
           : 'Ответственного назначает сотрудник с правом назначения',
         options: [
@@ -1056,7 +1059,7 @@ function LeadsContent() {
         isSystem: true,
       },
     ],
-    [consultants, currentUserRole, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById, nameOf]
+    [consultants, worksOwn, currentUserId, canAssignLeads, canEditFullLead, canEditDetails, canEditPhone, canViewAllLeads, modalState.mode, openComments, profileSchemaReady, planOptions, planById, nameOf]
   );
 
   // Права на редактирование полей текущего лида в EntityModal (единые правила по правам роли)
@@ -1277,12 +1280,8 @@ function LeadsContent() {
       throw new Error('Укажите номер телефона');
     }
 
-    // Без права назначения лид либо закрепляется за собой (консультант), либо остается свободным
-    const assignedConsultant = canAssignLeads
-      ? newLeadData.assigned_to || null
-      : currentUserRole === 'consultant'
-      ? currentUserId
-      : null;
+    // Без права назначения лид либо закрепляется за собой (ведет свои лиды), либо остается свободным
+    const assignedConsultant = canAssignLeads ? newLeadData.assigned_to || null : worksOwn ? currentUserId : null;
 
     try {
       const created = await api.leads.create({
@@ -1848,7 +1847,7 @@ function LeadsContent() {
   const leadTabs: DataJournalTab[] = React.useMemo(() => {
     // До миграций 050/051 вкладок новых статусов и «На сегодня» нет
     const ready = (tabs: DataJournalTab[]) => tabs.filter((t) => statusSchemaReady || (t.id !== 'today' && statusAvailable(t.id)));
-    if (!canViewAllLeads && currentUserRole === 'consultant') {
+    if (!canViewAllLeads && worksOwn) {
       return ready([
         { id: 'all', label: 'Все в работе', count: stats?.total, icon: LayoutList },
         { id: 'today', label: 'На сегодня', count: stats ? dueTodayCount(stats) : undefined, icon: BellRing },
@@ -1876,7 +1875,7 @@ function LeadsContent() {
       { id: 'Подписан', label: 'Подписан', count: stats?.signed, icon: BadgeCheck },
       { id: 'Отмена', label: 'Отмена', count: stats?.cancelled, icon: XCircle },
     ]);
-  }, [currentUserRole, canViewAllLeads, stats, statusSchemaReady, statusAvailable]);
+  }, [worksOwn, canViewAllLeads, stats, statusSchemaReady, statusAvailable]);
 
   return (
     <AppLayout

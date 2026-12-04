@@ -48,6 +48,7 @@ ESLint не настроен: `npm run lint` запросит интеракти
 - Клиент: `useUser().can(key)` из `components/auth/AuthProvider`.
 - RLS опирается на `users.role` (базовый профиль роли), поэтому `base_role = 'admin'` — только у роли с `is_admin` (CHECK `roles_admin_base_requires_full_access`, 062). Блокировать администратора — только администратор (`activeToggleTargetError`). Сотрудникам (`authenticated`) из `users` доступны только открытые колонки (062): личные поля читайте сервисным клиентом, а новую колонку, которую читает сессия (`requireAuth`, middleware, вход), добавляйте в `GRANT SELECT (...)` отдельной миграцией. Секреты (cron, webhook, коды) сравнивайте `secretsEqual` / `isCronRequestAuthorized` (`lib/auth/secret-compare.ts`), поиск в `.or()` собирайте `ilikeAnyFilter` (`lib/api/search.ts`).
 - Новое право: добавить в каталог и в наборы ролей, проверить на сервере и в интерфейсе.
+- Доступ и поведение решают только права (`ctx.can` / `useUser().can`), а не название роли: `users.role` — для RLS, подписей и значков. «Консультант» в коде — сотрудник, который ведет свои лиды (`worksOwnLeads` в `lib/leads/status-rules.ts`: «Встреча» без `leads.assign`) — так своя роль с теми же правами работает так же. Администратор получает все права (`*`), отдельная проверка `role === 'admin'` не нужна.
 
 ### Предметная модель
 

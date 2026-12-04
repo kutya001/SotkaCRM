@@ -1552,7 +1552,6 @@ export default function PayoutsPage() {
         <PayrollSheetModal
           isOpen={isPayrollSheetOpen}
           onClose={() => setIsPayrollSheetOpen(false)}
-          currentUserRole={currentUserRole}
           currentUserId={user.profile?.user_id || ''}
           employees={employees}
           months={accrualMonths}

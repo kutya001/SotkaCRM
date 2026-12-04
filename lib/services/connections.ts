@@ -2,7 +2,8 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import type { AuthContext } from '@/lib/auth/check-role';
 import type { ConnectionConfirmationStatus } from '@/types/database.types';
-import { currentMonthISO, nextMonthISO, todayISODate } from '@/lib/utils/format';
+import { addMonthsISO, currentMonthISO, nextMonthISO, todayISODate } from '@/lib/utils/format';
+import { isPaidPlan } from '@/lib/payroll/paid-plan';
 
 /**
  * Подключения продавцов к консультантам: назначение консультанта и подтверждение администратором.
@@ -618,23 +619,24 @@ interface AssignParams {
   requireApproved?: boolean;
 }
 
-/** Цена тарифа и ставка консультанта на текущую дату */
+/**
+ * Цена тарифа и ставка консультанта на текущую дату. Неизвестный или пробный тариф — цена 0:
+ * бонус ждет платного тарифа (2-а), сумму при начислении все равно пересчитывает база (066).
+ */
 async function resolvePlanPriceAndRate(
   admin: ReturnType<typeof createAdminClient>,
   planId: string | null,
   managerId: string
 ): Promise<{ planPrice: number; connectionPercent: number; maintenancePercent: number }> {
-  let planPrice = 2500;
+  let planPrice = 0;
   const today = todayISODate();
   const currentMonth = today.substring(0, 7);
 
   if (planId) {
-    const { data: priceData } = await admin.rpc('get_plan_price_on_date', { p_plan_id: planId, p_date: today });
-    if (priceData && Number(priceData) > 0) {
-      planPrice = Number(priceData);
-    } else {
-      const { data: planData } = await admin.from('plans').select('price').eq('plan_id', planId).maybeSingle();
-      if (planData && Number(planData.price) > 0) planPrice = Number(planData.price);
+    const { data: planData } = await admin.from('plans').select('plan_id, plan_name, price').eq('plan_id', planId).maybeSingle();
+    if (isPaidPlan(planData)) {
+      const { data: priceData } = await admin.rpc('get_plan_price_on_date', { p_plan_id: planId, p_date: today });
+      planPrice = priceData && Number(priceData) > 0 ? Number(priceData) : Number(planData!.price);
     }
   }
 
@@ -654,9 +656,63 @@ async function resolvePlanPriceAndRate(
 }
 
 /**
+ * Передача продавца с подтвержденным подключением другому консультанту (1-а): меняются консультант
+ * в карточке продавца и сопровождение с текущего месяца. Бонус за подключение, участники, основной
+ * участник, даты и подтверждение остаются; начисленные и прошедшие месяцы сопровождения не меняются,
+ * поэтому выплаты передаче не мешают.
+ */
+async function transferConfirmedConnection(
+  admin: ReturnType<typeof createAdminClient>,
+  connection: {
+    connection_id: string;
+    accrual_month: string | null;
+    maintenance_month_start: string | null;
+    maintenance_months_total: number | null;
+    maintenance_months_limit: number | null;
+  },
+  sellerPhone: string,
+  managerId: string,
+  actor: Actor,
+  expectUnassigned: boolean
+): Promise<ServiceResult<object>> {
+  const { data: user } = await admin.from('users').select('user_id, is_active').eq('user_id', managerId).maybeSingle();
+  if (!user || !user.is_active) return fail('Сотрудник не найден или отключен', 'USER_NOT_FOUND', 404);
+
+  let updateSeller = admin.from('sellers').update({ manager_id: managerId }).eq('seller_phone', sellerPhone);
+  if (expectUnassigned) updateSeller = updateSeller.is('manager_id', null);
+  const { data: updatedRows, error: updateErr } = await updateSeller.select('seller_phone');
+  if (updateErr) return fail(updateErr.message, 'DB_ERROR', 500);
+  if (!updatedRows || updatedRows.length === 0) return fail('У продавца уже есть консультант', 'SELLER_ALREADY_TAKEN', 409);
+
+  // Месяцы сопровождения с текущего (по Бишкеку) — новому консультанту
+  const start = connection.maintenance_month_start || addMonthsISO(connection.accrual_month, 1);
+  const total = Math.max(1, Number(connection.maintenance_months_total || connection.maintenance_months_limit || 2));
+  const current = currentMonthISO();
+  const maintenance: MaintenanceAssignmentInput[] = [];
+  for (let i = 1; i <= total; i++) {
+    const month = addMonthsISO(start, i - 1);
+    if (!month || month >= current) maintenance.push({ month_index: i, user_ids: [managerId] });
+  }
+  if (maintenance.length > 0) {
+    const staff = await assignConnectionStaff({
+      connectionId: connection.connection_id,
+      maintenance,
+      actor,
+      mode: 'admin',
+      allowConfirm: false,
+    });
+    if (!staff.success) return staff;
+  }
+
+  scheduleTelegramDispatch();
+  return { success: true };
+}
+
+/**
  * Назначение / снятие консультанта продавца с синхронизацией подключения.
  * При managerId = null подключения продавца удаляются (deleteSellerConnections); если по ним уже есть
- * выплаты, снятие и смена консультанта отклоняются до первой записи (061).
+ * выплаты, снятие отклоняется до первой записи (061). Подтвержденное подключение при смене консультанта
+ * не пересоздается — меняется только сопровождение (transferConfirmedConnection, 1-а).
  */
 export async function assignSellerToManager(
   params: AssignParams
@@ -697,14 +753,27 @@ export async function assignSellerToManager(
   // Подключение продавца одно: существующее обновляется, иначе создается
   const { data: existing, error: existingErr } = await admin
     .from('connections')
-    .select('connection_id, manager_id, confirmation_status')
+    .select(
+      'connection_id, manager_id, confirmation_status, accrual_month, maintenance_month_start, maintenance_months_total, maintenance_months_limit'
+    )
     .eq('seller_phone', sellerPhone)
     .order('assigned_at', { ascending: false })
     .limit(1)
     .maybeSingle();
   if (existingErr) return fail(existingErr.message, 'DB_ERROR', 500);
 
-  // Смена консультанта пересчитывает бонус: с выплаченной долей — отказ до первой записи (061)
+  // Подтвержденное подключение при смене консультанта не пересоздается (1-а)
+  if (existing && existing.confirmation_status === 'confirmed') {
+    if (seller.manager_id === managerId) {
+      return { success: true, connectionId: existing.connection_id, confirmationStatus: 'confirmed' };
+    }
+    const transferred = await transferConfirmedConnection(admin, existing, sellerPhone, managerId, actor, expectUnassigned);
+    if (!transferred.success) return transferred;
+    return { success: true, connectionId: existing.connection_id, confirmationStatus: 'confirmed' };
+  }
+
+  // Ожидающее или отклоненное подключение с новым консультантом начинается заново
+  // (с выплаченной долей — отказ до первой записи, 061)
   if (existing && existing.manager_id !== managerId) {
     const blocked = await paidPayoutsBlock([existing.connection_id], 'сменить консультанта');
     if (blocked) return blocked;

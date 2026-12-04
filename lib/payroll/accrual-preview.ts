@@ -4,6 +4,8 @@
  * Файл чистый: используется окнами начисления и подтверждения и scripts/verify-admin-payroll.mjs.
  */
 
+import type { AccrualSkips } from './accrual-skips.ts';
+
 export interface PreviewAccrualRow {
   employee_id: string;
   operation_type: 'accrual_connection' | 'accrual_maintenance';
@@ -15,8 +17,8 @@ export interface PreviewAccrualRow {
 
 export interface AccrualPreview {
   rows: PreviewAccrualRow[];
-  /** Пропущено сопровождение: месяц бонуса за подключение (оно начинается со следующего) */
-  maintenanceSkipped: number;
+  /** Что не будет начислено и почему (066): ждет платного тарифа, сгоревший месяц, нет сопровождающих… */
+  skips: AccrualSkips;
 }
 
 export interface EmployeeAccrualSummary {

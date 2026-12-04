@@ -55,6 +55,21 @@ async function confirmingAdmins(): Promise<{ user_id: string; full_name: string 
     .map((u: any) => ({ user_id: u.user_id, full_name: u.full_name }));
 }
 
+/**
+ * Бонус за подключение и сопровождение по правилам движка (066, crm_connection_rates): платный тариф
+ * продавца, цена на дату подтверждения и ставка консультанта. null — не удалось посчитать.
+ */
+async function connectionRates(connectionId: string): Promise<{ paidPlan: boolean; connectionFee: number; maintenanceFee: number } | null> {
+  const { data, error } = await createAdminClient().rpc('crm_connection_rates', { p_connection_id: connectionId });
+  const row = Array.isArray(data) ? data[0] : null;
+  if (error || !row) return null;
+  return {
+    paidPlan: Boolean(row.paid_plan),
+    connectionFee: Number(row.connection_fee) || 0,
+    maintenanceFee: Number(row.maintenance_fee) || 0,
+  };
+}
+
 /** Месяц сопровождения по номеру от старта сопровождения */
 function maintenanceMonth(start: string | null | undefined, index: number): string | null {
   if (!start || !/^\d{4}-\d{2}$/.test(start)) return null;
@@ -97,10 +112,13 @@ export async function notifyConnectionPendingToAdmins(options: PendingNotifyOpti
 
   const participants = participantsMap.get(connectionId) || [];
   const n = Math.max(1, participants.length);
-  const fee =
-    Number(conn.connection_fee) ||
-    Number(conn.connection_fee_amount) ||
-    Math.round(((Number(conn.plan_price) || 0) * (Number(conn.connection_fee_percent) || 30)) / 100);
+  const rates = await connectionRates(connectionId);
+  const fee = rates
+    ? rates.connectionFee
+    : Number(conn.connection_fee) ||
+      Number(conn.connection_fee_amount) ||
+      Math.round(((Number(conn.plan_price) || 0) * (Number(conn.connection_fee_percent) || 30)) / 100);
+  const maintenanceFee = rates ? rates.maintenanceFee : Number(conn.maintenance_fee_monthly) || 0;
   const monthsTotal = Math.max(1, Number(conn.maintenance_months_total || conn.maintenance_months_limit || 2));
   const assignments = assignmentsMap.get(connectionId) || [];
   const participantNames = participants.map((p, i) => `${i + 1}. ${p?.full_name || 'Сотрудник'}${i === 0 ? ' (основной)' : ''}`);
@@ -132,13 +150,15 @@ export async function notifyConnectionPendingToAdmins(options: PendingNotifyOpti
 
     const body =
       `Продавец: ${conn.seller_name || sellerRes?.data?.seller_name || '—'}` +
-      `\nТелефон: +${conn.seller_phone}` +
+      `\nТелефон: +${String(conn.seller_phone).replace(/^\+/, '')}` +
       `\nМагазин: ${conn.store || sellerRes?.data?.store || '—'}` +
       (planRes?.data?.plan_name ? `\nТариф: ${planRes.data.plan_name}${Number(conn.plan_price) > 0 ? ` (${fmtMoney(conn.plan_price)} сом)` : ''}` : '') +
-      `\nБонус за подключение: ${fmtMoney(fee)} сом${n > 1 ? ` — по 1/${n} каждому участнику` : ''}` +
+      (fee > 0
+        ? `\nБонус за подключение: ${fmtMoney(fee)} сом${n > 1 ? ` — по 1/${n} каждому участнику` : ''}`
+        : `\nБонус за подключение: начислится, когда у продавца будет платный тариф`) +
       `\nМесяц начисления: ${conn.accrual_month || '—'}` +
       `\n\nУчастники (${participants.length}):\n${participantNames.join('\n') || '—'}` +
-      `\n\nСопровождение (${fmtMoney(conn.maintenance_fee_monthly)} сом/мес., делится между сопровождающими):\n${maintenanceLines.join('\n')}` +
+      `\n\nСопровождение (${maintenanceFee > 0 ? `${fmtMoney(maintenanceFee)} сом/мес.` : 'при платном тарифе'}, делится между сопровождающими):\n${maintenanceLines.join('\n')}` +
       `\n\nСоздал: ${creatorRes?.data?.full_name || '—'}` +
       (link
         ? `\n\nПодтвердить подключение (одноразовая ссылка, действует 7 дней):\n${link}\n\nОтклонить с причиной можно в CRM, модуль «Подключения».`
@@ -180,7 +200,7 @@ export async function findConfirmToken(token: string): Promise<ConfirmTokenInfo 
     .maybeSingle();
   if (!row) return null;
 
-  const [{ data: adminUser }, { data: conn }, participantsMap] = await Promise.all([
+  const [{ data: adminUser }, { data: conn }, participantsMap, rates] = await Promise.all([
     admin.from('users').select('full_name').eq('user_id', row.admin_user_id).maybeSingle(),
     admin
       .from('connections')
@@ -188,6 +208,7 @@ export async function findConfirmToken(token: string): Promise<ConfirmTokenInfo 
       .eq('connection_id', row.connection_id)
       .maybeSingle(),
     loadParticipants([row.connection_id]),
+    connectionRates(row.connection_id),
   ]);
 
   return {
@@ -204,9 +225,10 @@ export async function findConfirmToken(token: string): Promise<ConfirmTokenInfo 
           store: conn.store,
           confirmation_status: conn.confirmation_status,
           fee:
-            Number(conn.connection_fee) ||
-            Number(conn.connection_fee_amount) ||
-            Math.round(((Number(conn.plan_price) || 0) * (Number(conn.connection_fee_percent) || 30)) / 100),
+            rates?.connectionFee ??
+            (Number(conn.connection_fee) ||
+              Number(conn.connection_fee_amount) ||
+              Math.round(((Number(conn.plan_price) || 0) * (Number(conn.connection_fee_percent) || 30)) / 100)),
           participants: (participantsMap.get(row.connection_id) || []).map((p) => p?.full_name || 'Сотрудник'),
         }
       : null,

@@ -38,7 +38,11 @@ function summary(info: ConfirmTokenInfo): string {
     <span>Продавец</span><b>${esc(c.seller_name || '—')}</b>
     <span>Телефон</span><b>${esc(formatPhoneDisplay(c.seller_phone))}</b>
     <span>Магазин</span><b>${esc(c.store || '—')}</b>
-    <span>Бонус</span><b>${esc(Math.round(c.fee).toLocaleString('ru-RU'))} сом${c.participants.length > 1 ? ` — по 1/${c.participants.length} каждому` : ''}</b>
+    <span>Бонус</span><b>${
+      c.fee > 0
+        ? `${esc(Math.round(c.fee).toLocaleString('ru-RU'))} сом${c.participants.length > 1 ? ` — по 1/${c.participants.length} каждому` : ''}`
+        : 'после перехода продавца на платный тариф'
+    }</b>
     <span>Участники</span><b>${esc(c.participants.join(', ') || '—')}</b>
     <span>Администратор</span><b>${esc(info.admin_name)}</b>
   </div>`;

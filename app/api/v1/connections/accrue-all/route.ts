@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { notifyMaintenanceAccruals } from '@/lib/services/connection-notifications';
 import { currentMonthISO } from '@/lib/utils/format';
+import { accrualSkipNotes, parseAccrualSkips } from '@/lib/payroll/accrual-skips';
 
 export async function POST(req: NextRequest) {
   try {
@@ -56,12 +57,10 @@ export async function POST(req: NextRequest) {
 
     let resultData: any = { ...(rpcData as any), settlement_month: targetMonth, accrual_type: accrualType };
 
-    const skippedMaintenance = Number(resultData?.maintenance_skipped_same_month || 0);
-    if (skippedMaintenance > 0) {
-      resultData = {
-        ...resultData,
-        notice: `Сопровождение не начислено по ${skippedMaintenance} подкл.: в месяце начисления за подключение сопровождение не начисляется, оно начнется со следующего месяца`,
-      };
+    // Что не начислено и почему (066): ждет платного тарифа, сгоревший месяц, нет сопровождающих…
+    const notes = accrualSkipNotes(parseAccrualSkips(rpcData));
+    if (notes.length > 0) {
+      resultData = { ...resultData, notes, notice: notes.join(' ') };
     }
 
     revalidatePath('/connections');

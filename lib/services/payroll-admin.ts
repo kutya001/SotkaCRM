@@ -12,6 +12,7 @@ import {
   type ConnectionConfirmationPreview,
   type PreviewAccrualRow,
 } from '@/lib/payroll/accrual-preview';
+import { parseAccrualSkips, type AccrualSkips } from '@/lib/payroll/accrual-skips';
 
 /** Ведомость за расчетный месяц: все активные сотрудники и заблокированные с операциями */
 export async function fetchPayrollRegister(month: string): Promise<PayrollRegisterRow[]> {
@@ -58,7 +59,7 @@ export async function runBulkPayout(input: BulkPayoutInput, createdBy: string): 
 
 export interface AccrualPreviewResult {
   rows: PreviewAccrualRow[];
-  maintenanceSkipped: number;
+  skips: AccrualSkips;
 }
 
 /**
@@ -82,7 +83,7 @@ export async function previewAccruals(params: {
   }
   return {
     rows: parseAccrualPreviewRows(res.rows),
-    maintenanceSkipped: Number(res.engine?.maintenance_skipped_same_month) || 0,
+    skips: parseAccrualSkips(res.engine),
   };
 }
 

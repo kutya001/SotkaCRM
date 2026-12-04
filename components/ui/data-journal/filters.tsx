@@ -54,10 +54,20 @@ function countByValue<T extends Record<string, any>>(data: T[], key: keyof T | s
   return counts;
 }
 
+/**
+ * Варианты фильтра колонки. remote — серверный режим: в data только одна страница, поэтому числа
+ * по вариантам не показываются, а варианты из данных не извлекаются (только заданные колонкой).
+ */
 export function getColumnFilterOptions<T extends Record<string, any>>(
   col: ColumnDef<T>,
-  data: T[]
+  data: T[],
+  remote = false
 ): { value: string; label: string; count?: number }[] {
+  if (remote) {
+    if (col.filterOptions && col.filterOptions.length > 0) return col.filterOptions.map((o) => ({ ...o }));
+    const statuses = col.statusOptions && col.statusOptions.length > 0 ? col.statusOptions : col.type === 'status' ? PIPELINE_STATUS_OPTIONS : [];
+    return statuses.map((o) => ({ value: o.value, label: o.label }));
+  }
   if (col.filterOptions && col.filterOptions.length > 0) {
     const counts = countByValue(data, col.key);
     return col.filterOptions.map((opt) => ({ ...opt, count: counts.get(opt.value) || 0 }));

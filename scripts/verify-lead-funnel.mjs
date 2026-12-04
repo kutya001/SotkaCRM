@@ -151,9 +151,13 @@ assert.equal(schemaMismatchMessage({ message: 'other' }), null);
   assert.match(migration, /NOTIFY pgrst, 'reload schema'/);
   // Список лидов до миграции 052 повторяет запрос без анкеты
   const listRoute = readFileSync(new URL('../app/api/v1/leads/route.ts', import.meta.url), 'utf8');
-  assert.match(listRoute, /isLeadProfileColumn\(column\)/);
-  assert.match(listRoute, /trial_schema_ready/, 'до миграции 055 список отдается без даты пробного периода');
-  assert.match(listRoute, /profile_schema_ready/);
+  // Список читает представление реестра (069, lib/services/leads-registry.ts): анкета лида — в колонках строки
+  const registryService = readFileSync(new URL('../lib/services/leads-registry.ts', import.meta.url), 'utf8');
+  assert.match(listRoute, /listLeadsRegistryPage\(/);
+  assert.match(registryService, /LEADS_REGISTRY_VIEW/);
+  assert.match(registryService, /\.\.\.LEAD_PROFILE_FIELDS/);
+  assert.match(registryService, /trial_schema_ready/);
+  assert.match(registryService, /profile_schema_ready/);
 }
 
 // --- Уточнение анкеты клиента при встрече или звонке -----------------------------------------

@@ -217,10 +217,17 @@ assert.equal(nextKanbanLimit(50, 400, 100), 200);
 
 // ---------- Реестры используют параллельную загрузку и точечное обновление ----------
 
-for (const page of ['app/leads/page.tsx', 'app/sellers/page.tsx', 'app/connections/page.tsx']) {
+for (const page of ['app/sellers/page.tsx', 'app/connections/page.tsx']) {
   const src = readFileSync(new URL(`../${page}`, import.meta.url), 'utf8');
   assert.match(src, /loadAllPages[<(]/, `${page}: загрузка через loadAllPages`);
   assert.doesNotMatch(src, /page\s*<=\s*50\b/, `${page}: старый потолок 50 страниц`);
+}
+// Лиды — серверный режим таблицы (пакет 10): одна страница по запросу, без загрузки всего реестра
+{
+  const src = readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8');
+  assert.match(src, /remote=\{leadsRemote\}/, 'лиды: DataJournal в серверном режиме');
+  assert.match(src, /registryQueryParams\(/, 'лиды: запрос таблицы уходит на сервер');
+  assert.doesNotMatch(src, /loadAllPages/, 'лиды: весь реестр больше не грузится');
 }
 assert.match(readFileSync(new URL('../app/leads/page.tsx', import.meta.url), 'utf8'), /refreshLeads\(/);
 assert.match(readFileSync(new URL('../app/sellers/page.tsx', import.meta.url), 'utf8'), /refreshSellers\(/);

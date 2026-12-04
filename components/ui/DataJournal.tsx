@@ -53,6 +53,7 @@ import type {
   DataJournalProps,
   JournalViewMode,
 } from './data-journal/types';
+import { REGISTRY_KANBAN_LIMIT, compactFilters, type RegistryQuery } from '@/lib/registry/query';
 import {
   VISIBILITY_VERSION_KEY,
   VISIBILITY_VERSION,
@@ -91,8 +92,13 @@ export type {
   RowTone,
   JournalListItemConfig,
   DataJournalProps,
+  DataJournalRemote,
+  RegistryQuery,
 } from './data-journal/types';
 export { PIPELINE_STATUS_OPTIONS, SEARCH_DEBOUNCE_MS } from './data-journal/constants';
+
+/** Задержка передачи запроса в серверном режиме: подряд идущие изменения дают один запрос */
+const REMOTE_QUERY_DELAY_MS = 150;
 export {
   isColumnFilterActive,
   getColumnFilterBadgeCount,
@@ -168,8 +174,11 @@ export function DataJournal<T extends Record<string, any>>({
   onSelectionChange,
   renderBulkActions,
   kanban,
+  remote,
 }: DataJournalProps<T>) {
   const { showToast } = useToast();
+  // Серверный режим: data — одна страница, отобранная и отсортированная сервером
+  const isRemote = Boolean(remote);
 
   // Мемоизированные строки (areRowPropsEqual) не получают новый onToggleSelect при смене выбора,
   // поэтому колбэк читает актуальные selectedIds/onSelectionChange через ref — иначе каждая
@@ -455,10 +464,11 @@ export function DataJournal<T extends Record<string, any>>({
   const [sortRules, setSortRulesState] = React.useState<SortRule[]>([]);
   React.useEffect(() => {
     try {
+      // Только колонки с сортировкой: сохраненный уровень по колонке, которая больше не сортируется, отбрасывается
       setSortRulesState(
         parseSortRules(
           localStorage.getItem(`datajournal_${storageKey}_sort`),
-          initialColumns.map((c) => c.key)
+          initialColumns.filter((c) => c.sortable !== false).map((c) => c.key)
         )
       );
     } catch {}
@@ -725,6 +735,8 @@ export function DataJournal<T extends Record<string, any>>({
   }, [initialColumns]);
 
   const filteredData = React.useMemo(() => {
+    // Серверный режим: поиск и фильтры колонок уже применил сервер
+    if (isRemote) return data;
     const q = debouncedSearch.trim();
     return data.filter((item) => {
       // 1. Общий поиск: текст строки, имена связанных записей, номер в любой форме
@@ -786,10 +798,10 @@ export function DataJournal<T extends Record<string, any>>({
 
       return true;
     });
-  }, [data, debouncedSearch, columnFilters, initialColumns, searchEntryOf]);
+  }, [isRemote, data, debouncedSearch, columnFilters, initialColumns, searchEntryOf]);
 
   const sortedData = React.useMemo(() => {
-    if (sortRules.length === 0) return filteredData;
+    if (isRemote || sortRules.length === 0) return filteredData;
     // Значение колонки-объекта (сотрудник и т. п.) сортируется по имени
     const byKey = new Map(initialColumns.map((c) => [c.key, c]));
     return sortRows(filteredData, sortRules, (row, field) => {
@@ -799,7 +811,7 @@ export function DataJournal<T extends Record<string, any>>({
       if (val && typeof val === 'object') return col ? columnTextValue(col, row) : null;
       return val;
     });
-  }, [filteredData, sortRules, initialColumns]);
+  }, [isRemote, filteredData, sortRules, initialColumns]);
 
   // Колонки, доступные для группировки в карточном режиме
   const groupableColumns = React.useMemo(() => {
@@ -879,15 +891,21 @@ export function DataJournal<T extends Record<string, any>>({
     } catch {}
   };
 
+  // Фильтры страницы (ответственный из ссылки и т. п.): смена значения — тоже на первую страницу
+  const externalFiltersKey = (externalFilters || []).map((f) => `${f.key}=${f.value}`).join('|');
+  // В серверном режиме порядок строк задает сервер: другая сортировка — снова с первой страницы
+  const remoteSortKey = isRemote ? JSON.stringify(sortRules) : '';
   React.useEffect(() => {
     setCurrentPage(1);
-  }, [effectiveSearch, columnFilters, pageSize, groupByField, activeTab]);
+  }, [effectiveSearch, columnFilters, pageSize, groupByField, activeTab, externalFiltersKey, remoteSortKey]);
 
   const hasActiveFilters = totalActiveFilterCount > 0;
   // Загрузка: строк еще нет — каркас строк вместо «Записи не найдены» (иначе кажется, что данных нет)
   const showSkeleton = refreshing && data.length === 0;
   // Строки есть, но поиск или фильтры колонок скрыли все — сказать об этом и дать сбросить
-  const filteredOut = data.length > 0 && (hasActiveFilters || effectiveSearch.trim() !== '');
+  const filteredOut = isRemote
+    ? data.length === 0 && (hasActiveFilters || effectiveSearch.trim() !== '' || Boolean(externalFilters?.length))
+    : data.length > 0 && (hasActiveFilters || effectiveSearch.trim() !== '');
   const emptyContent = filteredOut ? (
     <span className="inline-flex flex-col items-center gap-2">
       <span>Ничего не найдено по поиску или фильтрам</span>
@@ -906,13 +924,58 @@ export function DataJournal<T extends Record<string, any>>({
   const externalFilterCount = externalFilters?.length || 0;
   const filterBadgeCount = totalActiveFilterCount + externalFilterCount;
   // Вкладки — клиентский фильтр уже загруженного набора, поэтому при них итог считается по данным
-  const totalRows =
-    hasActiveFilters || (tabs && tabs.length > 0) ? sortedData.length : (totalCount ?? sortedData.length);
+  const totalRows = remote
+    ? remote.total
+    : hasActiveFilters || (tabs && tabs.length > 0)
+    ? sortedData.length
+    : (totalCount ?? sortedData.length);
   const totalPages = Math.ceil(totalRows / pageSize) || 1;
   const paginatedData = React.useMemo(() => {
+    if (isRemote) return sortedData;
     const start = (currentPage - 1) * pageSize;
     return sortedData.slice(start, start + pageSize);
-  }, [sortedData, currentPage, pageSize]);
+  }, [isRemote, sortedData, currentPage, pageSize]);
+  // «Показано X–Y из N» в подвале страниц
+  const rangeStart = paginatedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0;
+  const rangeEnd = isRemote
+    ? rangeStart > 0
+      ? rangeStart + paginatedData.length - 1
+      : 0
+    : Math.min(currentPage * pageSize, sortedData.length);
+
+  // Серверный режим: после удаления записей текущая страница может оказаться за концом списка
+  React.useEffect(() => {
+    if (isRemote && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [isRemote, currentPage, totalPages]);
+
+  // Серверный режим: запрос (страница, размер, поиск, сортировка, фильтры колонок) уходит странице с задержкой —
+  // подряд идущие изменения (загрузка сохраненных настроек, сброс страницы, ввод в фильтр) дают один запрос.
+  // Канбан берет первую страницу крупного размера: доска показывает все карточки сразу
+  const onQueryChangeRef = React.useRef(remote?.onQueryChange);
+  onQueryChangeRef.current = remote?.onQueryChange;
+  const remoteQuery = React.useMemo<RegistryQuery | null>(() => {
+    if (!isRemote || !isClient) return null;
+    const kanbanView = viewMode === 'kanban' && Boolean(kanban);
+    return {
+      page: kanbanView ? 1 : currentPage,
+      pageSize: kanbanView ? REGISTRY_KANBAN_LIMIT : pageSize,
+      search: debouncedSearch.trim(),
+      sort: sortRules,
+      filters: compactFilters(columnFilters),
+    };
+  }, [isRemote, isClient, viewMode, kanban, currentPage, pageSize, debouncedSearch, sortRules, columnFilters]);
+  // Смена вкладки или фильтра страницы на той же странице таблицы — тоже новый запрос
+  const remoteQueryKey = remoteQuery ? JSON.stringify([remoteQuery, remote?.scopeKey ?? '']) : '';
+  const lastRemoteKeyRef = React.useRef('');
+  React.useEffect(() => {
+    if (!remoteQuery || remoteQueryKey === lastRemoteKeyRef.current) return;
+    const timer = setTimeout(() => {
+      lastRemoteKeyRef.current = remoteQueryKey;
+      onQueryChangeRef.current?.(remoteQuery);
+    }, REMOTE_QUERY_DELAY_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- запрос сравнивается по ключу
+  }, [remoteQueryKey]);
 
   const orderedColumns = React.useMemo(() => {
     return columnsOrder
@@ -1569,7 +1632,7 @@ export function DataJournal<T extends Record<string, any>>({
                         const f = columnFilters[col.key] || {};
                         const isColFiltered = isColumnFilterActive(f);
                         const isExpanded = expandedCardFilterCol === col.key;
-                        const opts = isExpanded ? getColumnFilterOptions(col, data) : EMPTY_FILTER_OPTIONS;
+                        const opts = isExpanded ? getColumnFilterOptions(col, data, isRemote) : EMPTY_FILTER_OPTIONS;
 
                         return (
                           <div
@@ -1936,6 +1999,12 @@ export function DataJournal<T extends Record<string, any>>({
       {/* 2. Представление данных: Таблица или Карточки */}
       {isClient && viewMode === 'kanban' && kanban ? (
         /* КАНБАН: колонки по выбранной группировке, перенос карточек перетаскиванием */
+        <>
+        {remote && remote.total > data.length && (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+            На доске первые {data.length} из {remote.total}. Уточните поиск или фильтры, чтобы увидеть остальные.
+          </div>
+        )}
         <KanbanBoard<T>
           rows={sortedData}
           getRowKey={getRowKey}
@@ -1946,6 +2015,7 @@ export function DataJournal<T extends Record<string, any>>({
           getCardText={kanbanCardText}
           emptyMessage={showSkeleton ? 'Загрузка…' : filteredOut ? 'Ничего не найдено по поиску или фильтрам' : emptyMessage}
         />
+        </>
       ) : isClient && viewMode === 'table' ? (
         /* ТАБЛИЧНЫЙ ВИД (TABLE VIEW) */
         <div className="relative z-10 w-full overflow-hidden rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-sm flex flex-col min-h-[360px]">
@@ -1994,7 +2064,7 @@ export function DataJournal<T extends Record<string, any>>({
                     const isFilterOpen = activeFilterColumnKey === col.key;
                     // Варианты фильтра считаются только для открытого фильтра: на тысячах строк
                     // расчет по всем колонкам на каждой отрисовке давал подвисания
-                    const options = isFilterOpen ? getColumnFilterOptions(col, data) : EMPTY_FILTER_OPTIONS;
+                    const options = isFilterOpen ? getColumnFilterOptions(col, data, isRemote) : EMPTY_FILTER_OPTIONS;
                     const isRightAligned = colIndex >= orderedColumns.length - 2;
 
                     const canSort = col.sortable !== false;
@@ -2243,8 +2313,7 @@ export function DataJournal<T extends Record<string, any>>({
                 ))}
               </select>
               <span className="hidden sm:inline">
-                (Показано {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}–
-                {Math.min(currentPage * pageSize, sortedData.length)} из {totalRows})
+                (Показано {rangeStart}–{rangeEnd} из {totalRows})
               </span>
             </div>
 
@@ -2366,8 +2435,7 @@ export function DataJournal<T extends Record<string, any>>({
                 ))}
               </select>
               <span className="hidden sm:inline">
-                (Показано {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}–
-                {Math.min(currentPage * pageSize, sortedData.length)} из {totalRows})
+                (Показано {rangeStart}–{rangeEnd} из {totalRows})
               </span>
             </div>
 
@@ -2474,8 +2542,7 @@ export function DataJournal<T extends Record<string, any>>({
                 ))}
               </select>
               <span className="hidden sm:inline">
-                (Показано {sortedData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}–
-                {Math.min(currentPage * pageSize, sortedData.length)} из {totalRows})
+                (Показано {rangeStart}–{rangeEnd} из {totalRows})
               </span>
             </div>
 

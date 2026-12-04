@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SotkaCRM REST API & Gateway",
-    "version": "1.33.4",
+    "version": "1.34.0",
     "description": "Формализованная спецификация REST API SotkaCRM (v1) и интеграционного шлюза Sotka HQ. Охватывает авторизацию, управление лидами (с инвариантом soft-delete/отмены), базой продавцов, подключениями, выплатами сотрудникам, тарифами, ставками и аналитикой."
   },
   "servers": [
@@ -502,38 +502,45 @@
         "tags": [
           "Leads"
         ],
-        "summary": "Реестр лидов с фильтрацией, поиском и пагинацией",
+        "summary": "Страница реестра лидов: поиск, фильтры колонок и сортировка на сервере",
+        "description": "Серверный режим таблицы (миграция 069, представление crm_leads_registry). Право leads.menu; без leads.view_all — только лиды, где сотрудник ответственный или автор. Неизвестные поля сортировки и фильтров пропускаются. Страница за концом списка — пустой items и общий total.",
         "parameters": [
           {
             "name": "page",
             "in": "query",
             "schema": {
               "type": "integer",
-              "default": 1
+              "default": 1,
+              "minimum": 1
             }
           },
           {
-            "name": "pageSize",
+            "name": "limit",
             "in": "query",
             "schema": {
               "type": "integer",
-              "default": 50
+              "default": 50,
+              "minimum": 1,
+              "maximum": 500
             }
           },
           {
             "name": "search",
             "in": "query",
             "schema": {
-              "type": "string"
-            }
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Подстрока в имени, номере, Instagram, комментарии, анкете, статусе, ответственном; номер — в любой записи (+996…, 0…, без кода)"
           },
           {
-            "name": "status",
+            "name": "tab",
             "in": "query",
             "schema": {
               "type": "string",
               "enum": [
                 "all",
+                "today",
                 "Открыт",
                 "Нет ответа",
                 "Обработан",
@@ -545,39 +552,39 @@
                 "Подписан",
                 "Отмена"
               ]
-            }
+            },
+            "description": "Вкладка: статус или today — срок следующего шага наступил (до конца дня по Бишкеку). Прежнее имя параметра — status"
           },
           {
-            "name": "assignedTo",
+            "name": "assigned_to",
             "in": "query",
             "schema": {
               "type": "string"
-            }
+            },
+            "description": "Идентификатор ответственного, unassigned — без ответственного, all — все"
           },
           {
-            "name": "sortBy",
+            "name": "sort",
             "in": "query",
             "schema": {
               "type": "string",
-              "default": "created_at"
-            }
+              "example": "status:asc,created_at:desc"
+            },
+            "description": "Уровни сортировки «поле:asc|desc» через запятую (до 4): lead_id, client_name, point_name, instagram, phone, status (порядок воронки), next_step, assigned_to (по имени), owner_name, address, created_at. Пустые значения — в конце. По умолчанию — created_at:desc, у today — next_step:asc. Прежние sort_by / sort_order принимаются"
           },
           {
-            "name": "sortOrder",
+            "name": "filters",
             "in": "query",
             "schema": {
               "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "default": "desc"
-            }
+              "example": "{\"status\":{\"selectedValues\":[\"Встреча\",\"Перезвонить\"]},\"created_at\":{\"rangeMin\":\"2026-12-01\"}}"
+            },
+            "description": "JSON: ключ колонки → { search, selectedValues ('' — не указано), rangeMin, rangeMax (даты ГГГГ-ММ-ДД по Бишкеку) }. Колонки — как в sort, плюс preferred_plan_id, comment и operator (beeline, o, mega, '' — не определен)"
           }
         ],
         "responses": {
           "200": {
-            "description": "Список лидов с пагинацией",
+            "description": "Страница лидов",
             "content": {
               "application/json": {
                 "schema": {
@@ -586,23 +593,56 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/LeadItem"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/LeadItem"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "duplicate_count": {
+                                "type": "integer",
+                                "description": "Сколько еще лидов с тем же номером видит сотрудник"
+                              }
+                            }
+                          }
+                        ]
                       }
                     },
                     "total": {
-                      "type": "integer"
+                      "type": "integer",
+                      "description": "Всего лидов в отборе"
                     },
                     "page": {
                       "type": "integer"
                     },
-                    "pageSize": {
+                    "limit": {
                       "type": "integer"
                     },
                     "status_schema_ready": {
                       "type": "boolean",
-                      "description": "false — миграции 050/051 не применены: новые статусы и даты недоступны"
+                      "description": "Всегда true (оставлено для совместимости)"
+                    },
+                    "profile_schema_ready": {
+                      "type": "boolean"
+                    },
+                    "trial_schema_ready": {
+                      "type": "boolean"
+                    },
+                    "postponed_schema_ready": {
+                      "type": "boolean"
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Неверный идентификатор ответственного",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }

@@ -1,22 +1,26 @@
 import { request, buildQuery, invalidateNamespaces } from '../http';
-import type { LeadHistoryDto, SalesCatalogDto, SalesScriptPayload, SalesTariffPayload, PhoneDuplicatesDto, LeadStatusExtra, LeadCommentDto, LeadCommentsResponse } from '../types';
+import type { LeadsPageDto, LeadHistoryDto, SalesCatalogDto, SalesScriptPayload, SalesTariffPayload, PhoneDuplicatesDto, LeadStatusExtra, LeadCommentDto, LeadCommentsResponse } from '../types';
 import type { LeadPlanOption } from '@/lib/leads/profile';
 
 /** Лиды: реестр, статусы, комментарии, история, скрипты продаж */
 export const leadsApi = {
-  getAll: (params?: {
+  /**
+   * Страница реестра (серверный режим таблицы): page, limit, search, sort («поле:asc,поле:desc»),
+   * filters (JSON фильтров колонок, registryQueryParams), tab — статус или «today», assigned_to — id или «unassigned»
+   */
+  getAll: ({ bypassCache, ...params }: {
     page?: number;
     limit?: number;
     search?: string;
-    status?: string;
+    sort?: string;
+    filters?: string;
+    tab?: string;
     assigned_to?: string;
-    sort_by?: string;
-    sort_order?: 'asc' | 'desc';
     bypassCache?: boolean;
-  }) =>
-    request<any>(`/api/v1/leads${buildQuery(params)}`, {
+  } = {}) =>
+    request<LeadsPageDto>(`/api/v1/leads${buildQuery(params)}`, {
       method: 'GET',
-      bypassCache: params?.bypassCache,
+      bypassCache,
     }),
   getById: (id: string, options?: { bypassCache?: boolean }) =>
     request<any>(`/api/v1/leads/${encodeURIComponent(id)}`, {

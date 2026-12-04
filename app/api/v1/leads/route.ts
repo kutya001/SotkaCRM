@@ -1,131 +1,24 @@
 import { NextRequest } from 'next/server';
-import { missingColumnName } from '@/lib/supabase/missing';
 import { requirePermission } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { LeadCreateSchema, normalizeNullableUuid } from '@/lib/validations';
+import { LeadCreateSchema, PG_UUID_REGEX, normalizeNullableUuid } from '@/lib/validations';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { ilikeAnyFilter } from '@/lib/api/search';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { DEFAULT_COUNTRY_CODE, digitsOnly, normalizeNational } from '@/lib/utils/phone';
-import { LEAD_PROFILE_FIELDS, isLeadProfileColumn } from '@/lib/leads/profile';
+import { LEAD_PROFILE_FIELDS } from '@/lib/leads/profile';
+import { listLeadsRegistryPage } from '@/lib/services/leads-registry';
 
 export async function GET(req: NextRequest) {
   try {
     const { profile, canViewAll } = await requirePermission('leads.menu');
-    const { searchParams } = new URL(req.url);
-
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    // До 500 строк: реестр грузится крупными страницами параллельно (lib/api/load-pages.ts)
-    const limit = Math.min(500, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)));
-    const search = searchParams.get('search') || '';
-    const status = searchParams.get('status');
-    const assignedTo = searchParams.get('assigned_to');
-    const sortBy = searchParams.get('sort_by') || 'created_at';
-    const sortOrder = searchParams.get('sort_order') === 'asc' ? 'asc' : 'desc';
-
-    // Даты встречи / звонка и код причины отмены — миграция 051, анкета лида — 052;
-    // до миграций запрос повторяется без недостающих колонок
-    const STATUS_V2_COLUMNS = 'meeting_at, next_contact_at, cancel_reason_code,';
-    const PROFILE_COLUMNS = `${LEAD_PROFILE_FIELDS.join(', ')},`;
-    const buildQuery = (extraColumns: string, withProfile: boolean) => {
-      let query = createAdminClient()
-        .from('leads')
-        .select(
-          `
-            lead_id,
-            client_name,
-            phone,
-            country_code,
-            status,
-            instagram,
-            comment,
-            created_by,
-            assigned_to,
-            seller_phone,
-            linked_at,
-            cancel_reason,
-            cancelled_at,
-            ${extraColumns}
-            created_at,
-            updated_at,
-            assigned_user:users!leads_assigned_to_fkey(user_id, full_name, role, color),
-            created_user:users!leads_created_by_fkey(user_id, full_name, role, color)
-          `,
-          { count: 'exact' }
-        );
-
-      // Область данных: без «leads.view_all» — только свои лиды (назначенные мне или созданные мной)
-      if (!canViewAll('leads')) {
-        query = query.or(`assigned_to.eq.${profile.user_id},created_by.eq.${profile.user_id}`);
-      }
-
-      // Фильтр по статусу воронки
-      if (status && status !== 'all' && status !== 'Все') {
-        query = query.eq('status', status as any);
-      }
-
-      // Фильтр по консультанту
-      if (assignedTo && assignedTo !== 'all') {
-        if (assignedTo === 'unassigned') {
-          query = query.is('assigned_to', null);
-        } else {
-          query = query.eq('assigned_to', assignedTo);
-        }
-      }
-
-      // Поиск
-      if (search.trim()) {
-        const columns = ['client_name', 'phone', 'comment', 'instagram'];
-        if (withProfile) columns.push('point_name', 'owner_name', 'address');
-        query = query.or(ilikeAnyFilter(columns, search));
-      }
-
-      const from = (page - 1) * limit;
-      const to = from + limit - 1;
-      // Второй ключ — lead_id: при равных датах страницы, загружаемые параллельно, не пересекаются
-      return query
-        .order(sortBy, { ascending: sortOrder === 'asc' })
-        .order('lead_id', { ascending: true })
-        .range(from, to);
-    };
-
-    // Группы колонок по миграциям: недостающая колонка выключает свою группу, запрос повторяется
-    const TRIAL_COLUMNS = 'trial_until,';
-    const POSTPONED_COLUMNS = 'postponed_until,';
-    const ready = { status: true, profile: true, trial: true, postponed: true };
-    const columnsFor = () =>
-      `${ready.status ? STATUS_V2_COLUMNS : ''}${ready.trial ? TRIAL_COLUMNS : ''}${ready.postponed ? POSTPONED_COLUMNS : ''}${
-        ready.profile ? PROFILE_COLUMNS : ''
-      }`;
-    let { data: leads, count, error } = await buildQuery(columnsFor(), ready.profile);
-    for (let attempt = 0; error && attempt < 4; attempt++) {
-      const column = missingColumnName(error);
-      if (!column) break;
-      if (column === 'postponed_until' && ready.postponed) ready.postponed = false; // до миграции 059
-      else if (column === 'trial_until' && ready.trial) ready.trial = false; // до миграции 055
-      else if (isLeadProfileColumn(column) && ready.profile) ready.profile = false; // до миграции 052
-      else if (ready.status) Object.assign(ready, { status: false, trial: false, postponed: false, profile: false }); // до миграции 051
-      else break;
-      ({ data: leads, count, error } = await buildQuery(columnsFor(), ready.profile));
+    const params = new URL(req.url).searchParams;
+    const assignedTo = params.get('assigned_to');
+    if (assignedTo && assignedTo !== 'all' && assignedTo !== 'unassigned' && !PG_UUID_REGEX.test(assignedTo)) {
+      return apiError('Неверный идентификатор ответственного', 'VALIDATION_ERROR', 400);
     }
-    const statusSchemaReady = ready.status;
-    const profileSchemaReady = ready.profile;
-    if (error) throw error;
-
-    return apiSuccess({
-      items: leads || [],
-      total: count || 0,
-      page,
-      limit,
-      /** false — миграции 050/051 не применены: новые статусы и даты недоступны */
-      status_schema_ready: statusSchemaReady,
-      /** false — миграция 052 не применена: точки, владельца, адреса и тарифа у лида нет */
-      profile_schema_ready: profileSchemaReady,
-      /** false — миграции 054/055 не применены: статуса «Пробный период» нет */
-      trial_schema_ready: ready.trial,
-      /** false — миграции 058/059 не применены: статуса «Отложен» нет */
-      postponed_schema_ready: ready.postponed,
-    });
+    // Страница реестра: поиск, фильтры, сортировку и страницы считает база (lib/services/leads-registry.ts)
+    const page = await listLeadsRegistryPage({ scopeUserId: canViewAll('leads') ? null : profile.user_id, params });
+    return apiSuccess(page);
   } catch (err) {
     return handleApiError(err);
   }

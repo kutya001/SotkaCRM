@@ -1409,6 +1409,50 @@ export type Database = {
       }
     }
     Views: {
+      /** Реестр лидов для серверного режима таблицы (069): читает только сервер */
+      crm_leads_registry: {
+        Row: {
+          lead_id: string
+          lead_id_text: string
+          client_name: string
+          phone: string
+          country_code: string
+          /** Первые 3 цифры национального номера +996 — код оператора */
+          phone_prefix: string | null
+          status: Database["public"]["Enums"]["lead_status"]
+          status_text: string
+          instagram: string | null
+          comment: string | null
+          created_by: string
+          assigned_to: string | null
+          seller_phone: string | null
+          linked_at: string | null
+          cancel_reason: string | null
+          cancelled_at: string | null
+          cancel_reason_code: string | null
+          meeting_at: string | null
+          next_contact_at: string | null
+          postponed_until: string | null
+          trial_until: string | null
+          point_name: string | null
+          owner_name: string | null
+          address: string | null
+          preferred_plan_id: string | null
+          created_at: string
+          updated_at: string
+          /** Дата текущего статуса: встреча, звонок, возврат или конец пробного периода */
+          next_step_at: string | null
+          assigned_name: string | null
+          assigned_full_name: string | null
+          assigned_role: Database["public"]["Enums"]["user_role"] | null
+          assigned_color: string | null
+          created_name: string | null
+          created_full_name: string | null
+          created_role: Database["public"]["Enums"]["user_role"] | null
+          created_color: string | null
+        }
+        Relationships: []
+      }
       employees: {
         Row: {
           auth_id: string | null

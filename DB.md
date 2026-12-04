@@ -3298,3 +3298,22 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
   * право `payouts.calculate` из каталога (ничего не защищало; строки в `role_permissions` безвредны и уходят при следующем сохранении роли — `lib/services/roles.ts` отбрасывает неизвестные ключи);
   * компоненты `MaintenanceBillingModal`, `EmployeePayslipTab`, `CuratorSelectDropdown` и методы `api.connections.updateAccrual/deleteAccrual/runMaintenance`, `api.payouts.calculate/getUnpaidAccruals/updateStatus`.
 * Без `DROP`/`DELETE`/`TRUNCATE` — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.
+
+## 59. Спецификация Миграции 069 (`069_leads_registry_view.sql`)
+
+* **Зачем.** Пакет 10 «Серверный режим таблиц»: реестр лидов больше не загружается в браузер целиком — страницу, поиск, фильтры колонок и уровни сортировки считает база. Для этого нужен один источник строк, в котором уже есть все, что таблица показывает и по чему сортирует.
+* **Представление `public.crm_leads_registry`** (`WITH (security_invoker = true)`) — строка `leads` и вычисляемые колонки:
+  * все колонки лида (статус, даты статусов, анкета, привязка, причина отмены, даты создания и правки);
+  * `lead_id_text`, `status_text` — текст идентификатора и статуса для поиска подстроки (`ilike` по `uuid` и enum не работает);
+  * `phone_prefix` — код оператора: первые 3 цифры национального номера без ведущего 0, только при `country_code = '996'` (иначе `NULL` — «Не определен»);
+  * `next_step_at` — срок следующего шага текущего статуса: «Встреча» — `meeting_at`, «Перезвонить» — `next_contact_at`, «Отложен» — `postponed_until`, «Пробный период» — `trial_until`, иначе `NULL` (вкладка «На сегодня» и сортировка «Следующий шаг»);
+  * `assigned_name` / `created_name` — короткое имя сотрудника (`short_name`, 057) или ФИО (сортировка и поиск по ответственному), `assigned_full_name/role/color` и `created_full_name/role/color` — данные для значков;
+  * `LEFT JOIN users` дважды (ответственный и автор).
+  * Сортировка по `status` идет в порядке значений enum `lead_status`, то есть по воронке (`LEAD_STATUSES`).
+* **Права.** `REVOKE ALL ... FROM PUBLIC, anon, authenticated`, `GRANT SELECT ... TO service_role`. Читает только сервер (`lib/services/leads-registry.ts`) сервисным клиентом после `requirePermission('leads.menu')`; без `leads.view_all` выборка ограничивается своими лидами (`assigned_to` или `created_by` — сотрудник) в коде.
+* **Индексы.** `CREATE EXTENSION IF NOT EXISTS pg_trgm` и триграммные GIN-индексы `IF NOT EXISTS` для поиска подстроки: `idx_leads_comment_trgm`, `idx_leads_instagram_trgm`, `idx_leads_point_name_trgm`, `idx_leads_owner_name_trgm`, `idx_leads_address_trgm` (имя клиента и номер индексировались раньше).
+* **Код вне базы (тот же выпуск).**
+  * `GET /api/v1/leads` — одна страница: `page`, `limit` (до 500), `search`, `sort` («поле:asc|desc» через запятую, до 4 уровней), `filters` (JSON: по колонке `search`, `selectedValues` — `""` значит «не указано», `rangeMin`/`rangeMax`, даты «ГГГГ-ММ-ДД» по Бишкеку), `tab` (статус или `today`), `assigned_to` (идентификатор или `unassigned`); прежние `status`, `sort_by`, `sort_order` принимаются. В строке — `duplicate_count` (сколько еще лидов с тем же номером видит сотрудник). Страница за концом списка — пустая страница и общий итог (PostgREST `PGRST103` не превращается в ошибку).
+  * Описание колонок и белый список полей — `lib/leads/registry.ts` (`LEADS_REGISTRY_SPEC`); разбор параметров — `lib/registry/query.ts`, применение к выборке — `lib/registry/server.ts`. Неизвестные поля и недопустимые значения (не uuid, не статус) в базу не уходят.
+  * Фильтр «Оператор» — `phone_prefix` по кодам из `mobile_operator_prefixes` (060) или кодам по умолчанию.
+* Без `DROP`/`DELETE`/`TRUNCATE` — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.

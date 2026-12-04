@@ -1,6 +1,7 @@
 /** Типы журнала: колонки, фильтры, вкладки, свойства DataJournal (часть DataJournal) */
 import * as React from 'react';
 import type { KanbanConfig } from '@/components/ui/KanbanBoard';
+import type { RegistryQuery } from '@/lib/registry/query';
 
 export type FilterOperator = 'equals' | 'contains' | 'gt' | 'lt' | 'neq';
 
@@ -147,6 +148,26 @@ export interface DataJournalProps<T extends Record<string, any>> {
   renderBulkActions?: (selectedIds: string[], clearSelection: () => void) => React.ReactNode;
   /** Вид «Канбан»: колонки по значениям группировки, карточки переносятся перетаскиванием */
   kanban?: KanbanConfig<T>;
+  /**
+   * Серверный режим: в data — одна страница, которую уже отобрал и отсортировал сервер. Журнал не фильтрует
+   * и не режет строки сам, а сообщает запрос (страница, размер, поиск, сортировка, фильтры колонок)
+   * через onQueryChange; итог и число страниц — по total.
+   */
+  remote?: DataJournalRemote;
 }
+
+export interface DataJournalRemote {
+  /** Всего записей по текущему запросу (вкладка, фильтры страницы и колонок, поиск) */
+  total: number;
+  /** Запрос изменился (вызывается с задержкой, повторы одного запроса не передаются) */
+  onQueryChange: (query: RegistryQuery) => void;
+  /**
+   * Отбор страницы вне таблицы (вкладка, ответственный из ссылки): его смена тоже вызывает onQueryChange,
+   * даже если страница, поиск, сортировка и фильтры колонок не изменились
+   */
+  scopeKey?: string;
+}
+
+export type { RegistryQuery };
 
 export type JournalViewMode = 'table' | 'cards' | 'kanban';

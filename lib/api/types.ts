@@ -1,6 +1,7 @@
 /** Типы ответов и тел запросов REST API v1 (общие для модулей клиента и страниц) */
 import type { SalesCatalog } from '@/lib/sales/catalog';
 import type { LeadEventDto } from '@/lib/leads/history';
+import type { LeadStatus } from '@/types/database.types';
 
 /** Разрез аналитики по сотрудникам за период */
 export interface AnalyticsEmployeeRow {
@@ -224,4 +225,67 @@ export interface RoleInput {
   description?: string | null;
   base_role?: 'admin' | 'supervisor' | 'consultant' | 'smm';
   permissions?: string[];
+}
+
+/** Лид реестра и карточки: строка GET /api/v1/leads и ответ GET /api/v1/leads/[id] */
+export interface LeadItem {
+  lead_id: string;
+  created_at: string;
+  client_name: string;
+  phone: string;
+  country_code: string;
+  status: LeadStatus;
+  instagram: string | null;
+  comment: string | null;
+  created_by: string;
+  assigned_to: string | null;
+  seller_phone: string | null;
+  linked_at: string | null;
+  updated_at: string;
+  cancel_reason?: string | null;
+  cancelled_at?: string | null;
+  /** Причина отмены из списка (051) */
+  cancel_reason_code?: string | null;
+  /** Дата встречи — статус «Встреча» (051) */
+  meeting_at?: string | null;
+  /** Дата следующего контакта — статус «Перезвонить» (051) */
+  next_contact_at?: string | null;
+  /** Окончание пробного периода — статус «Пробный период» (055) */
+  trial_until?: string | null;
+  /** Когда вернуться к клиенту — статус «Отложен» (059) */
+  postponed_until?: string | null;
+  /** Оператор по номеру (beeline | o | mega, '' — не определен): вычисляется в браузере для метки; фильтр — на сервере */
+  operator?: string;
+  /** Сколько еще лидов с тем же номером видит сотрудник (считает GET /api/v1/leads) */
+  duplicate_count?: number;
+  /** Анкета лида (052): название точки, владелец, адрес, желаемый тариф из справочника plans */
+  point_name?: string | null;
+  owner_name?: string | null;
+  address?: string | null;
+  preferred_plan_id?: string | null;
+  assigned_user?: {
+    user_id: string;
+    full_name: string;
+    role: string;
+    color?: string;
+  } | null;
+  created_user?: {
+    user_id: string;
+    full_name: string;
+    role: string;
+    color?: string;
+  } | null;
+}
+
+/** Страница реестра лидов (серверный режим таблицы) */
+export interface LeadsPageDto {
+  items: LeadItem[];
+  /** Всего лидов по запросу: вкладка, ответственный, поиск и фильтры колонок */
+  total: number;
+  page: number;
+  limit: number;
+  status_schema_ready: boolean;
+  profile_schema_ready: boolean;
+  trial_schema_ready: boolean;
+  postponed_schema_ready: boolean;
 }

@@ -26,10 +26,9 @@ import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { LeadStatusDialog, type LeadStatusDialogResult, type LeadStatusDialogState } from '@/components/leads/LeadStatusDialog';
 import { CancelReasonPicker } from '@/components/leads/CancelReasonPicker';
 import { PhoneDuplicateNotice, hasDuplicates, usePhoneDuplicates } from '@/components/leads/PhoneDuplicateNotice';
-import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
 import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
-import { dueTodayCount, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
+import { dueTodayCount, type LeadStatusCounts } from '@/lib/leads/stats';
 import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '@/lib/leads/client-name';
 import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
@@ -57,10 +56,6 @@ import {
 
 /** Колонка канбана «Без ответственного» (раскладка по ответственным) */
 const UNASSIGNED_COLUMN = '__unassigned__';
-/** Размер страницы загрузки реестра (сервер отдает до 500) */
-const LEADS_PAGE_SIZE = 500;
-/** После правки до стольких лидов обновляются точечно, больше — перезагрузка реестра */
-const POINT_REFRESH_LIMIT = 25;
 
 const SalesScriptsSheet = dynamic(
   () => import('@/components/leads/SalesScriptsSheet').then((m) => m.SalesScriptsSheet),
@@ -87,7 +82,7 @@ import type { LeadCommentsTarget } from '@/components/leads/LeadCommentsModal';
 import { Button } from '@/components/ui/Button';
 import type { LeadCommentDto } from '@/lib/api/client';
 import { api } from '@/lib/api/client';
-import { loadAllPages } from '@/lib/api/load-pages';
+import { registryQueryParams, type RegistryQuery } from '@/lib/registry/query';
 import {
   getConsultantsList,
   getLeadsStats,
@@ -324,7 +319,7 @@ function LeadsContent() {
       if (modalState.selectedLead?.lead_id === leadToDelete.lead_id) {
         setModalState({ isOpen: false, mode: 'view', selectedLead: null });
       }
-      getLeadsStats().then(setStats, () => setStats(null));
+      void refreshLeads([]);
     } catch (err: any) {
       showToast(err.message || 'Ошибка удаления лида', 'error');
     } finally {
@@ -353,106 +348,101 @@ function LeadsContent() {
     }
   };
 
-  // Загрузка начальных данных и профиля (bypassCache — принудительное обновление из тулбара)
-  // Номер загрузки: результат устаревшей (запущенной до новой) не перезаписывает свежие данные
-  const loadSeqRef = React.useRef(0);
-  const fetchInitialData = React.useCallback(async (opts?: { bypassCache?: boolean }) => {
-    const bypassCache = Boolean(opts?.bypassCache);
-    const seq = ++loadSeqRef.current;
-    const isCurrent = () => seq === loadSeqRef.current;
-    setIsLoading(true);
-    try {
-      const [leadsRes, statsRes, consultantsRes, plansRes] = await Promise.all([
-        api.leads.getAll({ page: 1, limit: LEADS_PAGE_SIZE, bypassCache }),
-        // Счетчики вкладок не ломают загрузку реестра: при ошибке вкладки без чисел
-        getLeadsStats().catch(() => null),
-        getConsultantsList(),
-        // Справочник тарифов нужен только для поля «Желаемый тариф» — его ошибка не ломает реестр
-        api.leads.getPlanOptions().catch(() => ({ items: [] as LeadPlanOption[] })),
-      ]);
-      if (!isCurrent()) return;
-
-      setStatusSchemaReady(leadsRes.status_schema_ready !== false);
-      setTrialSchemaReady(leadsRes.trial_schema_ready !== false);
-      setPostponedSchemaReady(leadsRes.postponed_schema_ready !== false);
-      setProfileSchemaReady(leadsRes.profile_schema_ready !== false);
-      setPlanOptions(plansRes.items || []);
-      setStats(statsRes);
-      setConsultants(consultantsRes);
-
-      // Весь реестр: вкладки и фильтры работают на клиенте. Первая страница — сразу на экран,
-      // остальные — параллельно (lib/api/load-pages.ts)
-      const { items, total } = await loadAllPages<LeadItem>({
-        pageSize: LEADS_PAGE_SIZE,
-        first: leadsRes,
-        fetchPage: (page) => api.leads.getAll({ page, limit: LEADS_PAGE_SIZE, bypassCache }),
-        keyOf: (lead) => lead.lead_id,
-        onFirstPage: (firstItems, firstTotal) => {
-          if (!isCurrent()) return;
-          setLeads(firstItems);
-          setTotalCount(firstTotal);
-          setIsLoading(false);
-        },
-      });
-      if (!isCurrent()) return;
-      setLeads(items);
-      setTotalCount(total);
-    } catch (err) {
-      console.error(err);
-      if (isCurrent()) showToast('Ошибка при загрузке лидов', 'error');
-    } finally {
-      if (isCurrent()) setIsLoading(false);
-    }
-  }, [showToast]);
+  // Справочники и счетчики вкладок: консультанты, тарифы анкеты, числа по статусам
+  const fetchInitialData = React.useCallback(async () => {
+    const [statsRes, consultantsRes, plansRes] = await Promise.all([
+      // Счетчики вкладок не ломают загрузку реестра: при ошибке вкладки без чисел
+      getLeadsStats().catch(() => null),
+      getConsultantsList(),
+      // Справочник тарифов нужен только для поля «Желаемый тариф» — его ошибка не ломает реестр
+      api.leads.getPlanOptions().catch(() => ({ items: [] as LeadPlanOption[] })),
+    ]);
+    setPlanOptions(plansRes.items || []);
+    setStats(statsRes);
+    setConsultants(consultantsRes);
+  }, []);
 
   /**
-   * После правки обновляются только затронутые строки (и открытая карточка) плюс счетчики вкладок —
-   * без повторной загрузки всего реестра. Большой пакет или сбой — полная перезагрузка.
-   * Лид, который сотрудник больше не видит (403/404), из списка убирается.
+   * Серверный режим реестра: одна страница по запросу таблицы (страница, поиск, сортировка, фильтры колонок)
+   * плюс вкладка и ответственный страницы. Номер загрузки: ответ устаревшего запроса не перезаписывает свежий.
+   */
+  const registryQueryRef = React.useRef<RegistryQuery | null>(null);
+  const pageFiltersRef = React.useRef({ status: filterStatus, assigned: filterConsultant });
+  pageFiltersRef.current = { status: filterStatus, assigned: filterConsultant };
+  const loadSeqRef = React.useRef(0);
+  const loadLeadsPage = React.useCallback(
+    async (opts?: { bypassCache?: boolean }) => {
+      const registryQuery = registryQueryRef.current;
+      if (!registryQuery) return;
+      const seq = ++loadSeqRef.current;
+      const isCurrent = () => seq === loadSeqRef.current;
+      const { status, assigned } = pageFiltersRef.current;
+      setIsLoading(true);
+      try {
+        const res = await api.leads.getAll({
+          ...registryQueryParams(registryQuery),
+          tab: status,
+          ...(assigned !== 'all' ? { assigned_to: assigned } : {}),
+          bypassCache: opts?.bypassCache,
+        });
+        if (!isCurrent()) return;
+        setStatusSchemaReady(res.status_schema_ready !== false);
+        setTrialSchemaReady(res.trial_schema_ready !== false);
+        setPostponedSchemaReady(res.postponed_schema_ready !== false);
+        setProfileSchemaReady(res.profile_schema_ready !== false);
+        setLeads(res.items || []);
+        setTotalCount(res.total || 0);
+      } catch (err: any) {
+        console.error(err);
+        if (isCurrent()) showToast(err?.message || 'Ошибка при загрузке лидов', 'error');
+      } finally {
+        if (isCurrent()) setIsLoading(false);
+      }
+    },
+    [showToast]
+  );
+  const handleRegistryQuery = React.useCallback(
+    (registryQuery: RegistryQuery) => {
+      registryQueryRef.current = registryQuery;
+      void loadLeadsPage();
+    },
+    [loadLeadsPage]
+  );
+
+  // Открытая карточка: после правки ее данные перечитываются отдельно (лида может не быть на текущей странице)
+  const openLeadIdRef = React.useRef<string | null>(null);
+  openLeadIdRef.current = modalState.isOpen ? modalState.selectedLead?.lead_id ?? null : null;
+
+  /**
+   * После правки: текущая страница реестра (строка могла уйти из вкладки или фильтра), счетчики вкладок
+   * и открытая карточка, если правка ее касается. Лид, который сотрудник больше не видит (403/404), закрывается.
    */
   const refreshLeads = React.useCallback(
     async (ids: string[]) => {
-      const unique = Array.from(new Set(ids.filter(Boolean)));
-      if (unique.length === 0) return;
-      if (unique.length > POINT_REFRESH_LIMIT) {
-        await fetchInitialData();
-        return;
-      }
-      try {
-        const fresh = await Promise.all(
-          unique.map((id) =>
-            api.leads.getById(id, { bypassCache: true }).then(
-              (lead) => ({ id, lead: lead as LeadItem }),
-              (err: any) => {
-                if (err?.status === 403 || err?.status === 404) return { id, lead: null };
-                throw err;
-              }
-            )
+      const openId = openLeadIdRef.current;
+      const tasks: Promise<unknown>[] = [
+        loadLeadsPage({ bypassCache: true }),
+        getLeadsStats().then(setStats, () => setStats(null)),
+      ];
+      if (openId && ids.includes(openId)) {
+        tasks.push(
+          api.leads.getById(openId, { bypassCache: true }).then(
+            (lead) =>
+              setModalState((prev) =>
+                prev.selectedLead?.lead_id === openId ? { ...prev, selectedLead: { ...prev.selectedLead!, ...(lead as LeadItem) } } : prev
+              ),
+            (err: any) => {
+              if (err?.status !== 403 && err?.status !== 404) return;
+              setModalState((prev) =>
+                prev.selectedLead?.lead_id === openId ? { isOpen: false, mode: 'view', selectedLead: null } : prev
+              );
+            }
           )
         );
-        const updated = new Map(fresh.filter((f) => f.lead).map((f) => [f.id, f.lead as LeadItem]));
-        const removed = new Set(fresh.filter((f) => !f.lead).map((f) => f.id));
-        setLeads((prev) => {
-          const known = new Set(prev.map((l) => l.lead_id));
-          const added = Array.from(updated.values()).filter((l) => !known.has(l.lead_id));
-          const next = prev
-            .filter((l) => !removed.has(l.lead_id))
-            .map((l) => (updated.has(l.lead_id) ? { ...l, ...updated.get(l.lead_id)! } : l));
-          return added.length > 0 ? [...added, ...next] : next;
-        });
-        setModalState((prev) => {
-          const id = prev.selectedLead?.lead_id;
-          if (!id) return prev;
-          if (removed.has(id)) return { isOpen: false, mode: 'view', selectedLead: null };
-          const lead = updated.get(id);
-          return lead ? { ...prev, selectedLead: { ...prev.selectedLead!, ...lead } } : prev;
-        });
-        getLeadsStats().then(setStats, () => setStats(null));
-      } catch {
-        await fetchInitialData();
       }
+      await Promise.all(tasks);
     },
-    [fetchInitialData]
+    [loadLeadsPage]
   );
 
   const leadActor = React.useMemo(() => ({ userId: currentUserId, permissions: perms }), [currentUserId, perms]);
@@ -467,11 +457,13 @@ function LeadsContent() {
   }, [user]);
 
   React.useEffect(() => {
-    fetchInitialData();
-  }, [fetchInitialData]);
+    fetchInitialData().catch(() => showToast('Не удалось загрузить список сотрудников', 'error'));
+  }, [fetchInitialData, showToast]);
 
-  // Стандартная кнопка «Обновить список» тулбара DataJournal
-  const handleRefresh = React.useCallback(() => fetchInitialData({ bypassCache: true }), [fetchInitialData]);
+  // Стандартная кнопка «Обновить список» тулбара DataJournal: страница реестра и счетчики вкладок
+  const handleRefresh = React.useCallback(async () => {
+    await Promise.all([loadLeadsPage({ bypassCache: true }), getLeadsStats().then(setStats, () => setStats(null))]);
+  }, [loadLeadsPage]);
 
   // Автоматический расчет ответственного консультанта по умолчанию
   const defaultConsultantId = React.useMemo(() => {
@@ -530,15 +522,8 @@ function LeadsContent() {
     }
   }, [searchParams, defaultConsultantId, canCreateLeads]);
 
-  // Дубли номера среди видимых лидов: янтарная подсветка строки и метка «Дубль»
-  const phoneCounts = React.useMemo(() => countPhoneKeys(leads), [leads]);
-  const duplicateCount = React.useCallback(
-    (row: Pick<LeadItem, 'phone' | 'country_code'>) => {
-      const key = leadPhoneKey(row.phone, row.country_code);
-      return key ? (phoneCounts.get(key) || 0) - 1 : 0;
-    },
-    [phoneCounts]
-  );
+  // Дубли номера среди лидов, которые видит сотрудник (считает сервер): янтарная подсветка строки и метка «Дубль»
+  const duplicateCount = React.useCallback((row: Pick<LeadItem, 'duplicate_count'>) => row.duplicate_count || 0, []);
   const getLeadRowTone = React.useCallback(
     (row: LeadItem): RowTone | null => {
       const others = duplicateCount(row);
@@ -655,7 +640,8 @@ function LeadsContent() {
         label: 'Оператор',
         width: 120,
         minWidth: 100,
-        sortable: true,
+        // Оператор вычисляется по номеру: фильтр — на сервере по коду номера, сортировки нет
+        sortable: false,
         filterable: true,
         groupable: true,
         filterType: 'select',
@@ -825,6 +811,7 @@ function LeadsContent() {
         key: 'created_at',
         label: 'Поступил',
         type: 'datetime',
+        filterType: 'dateRange',
         width: 170,
         minWidth: 150,
         sortable: true,
@@ -849,7 +836,7 @@ function LeadsContent() {
         ),
       },
     ],
-    [canAssignLeads, consultants, fetchInitialData, showToast, duplicateCount, profileSchemaReady, planOptions, planById, nameOf]
+    [canAssignLeads, consultants, refreshLeads, showToast, duplicateCount, profileSchemaReady, planOptions, planById, nameOf]
   );
 
   // Конфигурация полей EntityModal (мемоизирована для предотвращения сброса формы при ререндере)
@@ -1293,9 +1280,8 @@ function LeadsContent() {
         assigned_to: assignedConsultant,
         ...(profileSchemaReady ? leadProfilePayload(newLeadData) : {}),
       });
-      // Новый лид встает в начало списка; без идентификатора в ответе — перезагрузка реестра
-      if (created?.lead_id) await refreshLeads([created.lead_id]);
-      else await fetchInitialData();
+      // Новый лид появится на странице, если подходит под вкладку и фильтры
+      await refreshLeads(created?.lead_id ? [created.lead_id] : []);
     } catch (err: any) {
       throw new Error(err.message || 'Ошибка создания лида');
     }
@@ -1406,8 +1392,8 @@ function LeadsContent() {
       }
       dialog.onDone?.();
       setStatusDialog(null);
-      if (single) getLeadsStats().then(setStats, () => setStats(null));
-      else await refreshLeads(dialog.leadIds);
+      // Лид мог уйти из вкладки или фильтра: страница и счетчики перечитываются (карточка уже обновлена)
+      await refreshLeads(single ? [] : dialog.leadIds);
     } catch (err: any) {
       showToast(err.message || 'Не удалось сменить статус', 'error');
     }
@@ -1597,7 +1583,7 @@ function LeadsContent() {
       );
       const name = assigneeColumns.find((c) => c.id === columnId)?.label;
       showToast(assignedTo ? `Ответственный: ${name}` : 'Ответственный снят', 'success');
-      getLeadsStats().then(setStats, () => setStats(null));
+      void refreshLeads([row.lead_id]);
     };
 
     return {
@@ -1680,9 +1666,9 @@ function LeadsContent() {
         );
       },
     };
-  }, [consultants, leads, leadActor, canLinkSeller, changeLeadStatus, showToast, duplicateCount, statusAvailable, nameOf]);
+  }, [consultants, leads, leadActor, canLinkSeller, changeLeadStatus, showToast, duplicateCount, statusAvailable, nameOf, refreshLeads]);
 
-  // Фильтрация лидов по статусу и консультанту
+  // Вкладка, ответственный, поиск, фильтры и сортировку применяет сервер (GET /api/v1/leads)
   // Оператор по номеру — для колонки и фильтра «Оператор»; пересчет после загрузки или правки кодов
   const { version: operatorsVersion } = useOperatorPrefixes();
   const leadRows = React.useMemo(
@@ -1690,22 +1676,6 @@ function LeadsContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- operatorsVersion: коды операторов сменились
     [leads, operatorsVersion]
   );
-
-  const filteredLeads = React.useMemo(() => {
-    const rows = leadRows.filter((lead) => {
-      if (filterStatus === 'today') {
-        if (!isDueToday(lead)) return false;
-      } else if (filterStatus !== 'all' && lead.status !== filterStatus) return false;
-      if (filterConsultant !== 'all') {
-        if (filterConsultant === 'unassigned' && lead.assigned_to) return false;
-        if (filterConsultant !== 'unassigned' && lead.assigned_to !== filterConsultant) return false;
-      }
-      return true;
-    });
-    // «На сегодня» — по сроку: сначала самые давние просроченные; своя сортировка в таблице важнее
-    if (filterStatus === 'today') rows.sort((a, b) => (nextStepTime(a) ?? Infinity) - (nextStepTime(b) ?? Infinity));
-    return rows;
-  }, [leadRows, filterStatus, filterConsultant]);
 
   // Контекстные действия тулбара реестра Лидов (ЯРУС 3)
   const leadActions = (
@@ -1843,6 +1813,13 @@ function LeadsContent() {
   // Имя для подстановки {менеджер} в скрипты (заглушка профиля — не имя)
   const scriptManagerName = userName && userName !== 'Сотрудник CRM' ? userName : null;
 
+  // Серверный режим таблицы: всего записей по запросу и загрузка страницы при смене запроса
+  // scopeKey — вкладка и ответственный страницы: их смена перезапрашивает страницу, даже если таблица уже на первой
+  const leadsRemote = React.useMemo(
+    () => ({ total: totalCount, onQueryChange: handleRegistryQuery, scopeKey: `${filterStatus}|${filterConsultant}` }),
+    [totalCount, handleRegistryQuery, filterStatus, filterConsultant]
+  );
+
   // Вкладки воронки продаж для DataJournal
   const leadTabs: DataJournalTab[] = React.useMemo(() => {
     // До миграций 050/051 вкладок новых статусов и «На сегодня» нет
@@ -1896,7 +1873,8 @@ function LeadsContent() {
 
         {/* Реестр заявок DataJournal с интегрированными табами воронки */}
         <DataJournal<LeadItem>
-          data={filteredLeads}
+          data={leadRows}
+          remote={leadsRemote}
           columns={columns}
           keyField="lead_id"
           storageKey="leads_live"
@@ -1977,7 +1955,6 @@ function LeadsContent() {
           onRowClick={handleRowClick}
           onStatusChange={handleStatusChangeInJournal}
           getStatusOptions={getLeadStatusOptions}
-          totalCount={filteredLeads.length}
           kanban={leadsKanban}
         />
 
@@ -2021,8 +1998,15 @@ function LeadsContent() {
                   loading={phoneDuplicates.loading}
                   onOpenLead={(leadId) => {
                     const found = leads.find((l) => l.lead_id === leadId);
-                    if (found) handleRowClick(found);
-                    else showToast('Лид не найден в текущем списке', 'info');
+                    if (found) {
+                      handleRowClick(found);
+                      return;
+                    }
+                    // Лида нет на текущей странице реестра — карточка загружается отдельно
+                    api.leads.getById(leadId, { bypassCache: true }).then(
+                      (lead) => handleRowClick(lead as LeadItem),
+                      () => showToast('Лид не найден или недоступен', 'info')
+                    );
                   }}
                 />
               ) : null
@@ -2192,8 +2176,7 @@ function LeadsContent() {
             employees={consultants.map((c) => ({ user_id: c.user_id, full_name: c.full_name, login: c.login, role: c.role, color: c.color ?? null }))}
             onSuccess={async () => {
               setModalState((prev) => ({ ...prev, isOpen: false }));
-              if (mappingModal.lead?.lead_id) await refreshLeads([mappingModal.lead.lead_id]);
-              else await fetchInitialData();
+              await refreshLeads(mappingModal.lead?.lead_id ? [mappingModal.lead.lead_id] : []);
             }}
           />
         )}

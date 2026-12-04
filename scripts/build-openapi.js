@@ -271,34 +271,47 @@ const openapi = {
     "/api/v1/leads": {
       get: {
         tags: ["Leads"],
-        summary: "Реестр лидов с фильтрацией, поиском и пагинацией",
+        summary: "Страница реестра лидов: поиск, фильтры колонок и сортировка на сервере",
+        description: "Серверный режим таблицы (миграция 069, представление crm_leads_registry). Право leads.menu; без leads.view_all — только лиды, где сотрудник ответственный или автор. Неизвестные поля сортировки и фильтров пропускаются. Страница за концом списка — пустой items и общий total.",
         parameters: [
-          { name: "page", in: "query", schema: { type: "integer", default: 1 } },
-          { name: "pageSize", in: "query", schema: { type: "integer", default: 50 } },
-          { name: "search", in: "query", schema: { type: "string" } },
-          { name: "status", in: "query", schema: { type: "string", enum: ["all", "Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Отложен", "Пробный период", "Подписан", "Отмена"] } },
-          { name: "assignedTo", in: "query", schema: { type: "string" } },
-          { name: "sortBy", in: "query", schema: { type: "string", default: "created_at" } },
-          { name: "sortOrder", in: "query", schema: { type: "string", enum: ["asc", "desc"], default: "desc" } }
+          { name: "page", in: "query", schema: { type: "integer", default: 1, minimum: 1 } },
+          { name: "limit", in: "query", schema: { type: "integer", default: 50, minimum: 1, maximum: 500 } },
+          { name: "search", in: "query", schema: { type: "string", maxLength: 200 }, description: "Подстрока в имени, номере, Instagram, комментарии, анкете, статусе, ответственном; номер — в любой записи (+996…, 0…, без кода)" },
+          { name: "tab", in: "query", schema: { type: "string", enum: ["all", "today", "Открыт", "Нет ответа", "Обработан", "Назначен", "Встреча", "Перезвонить", "Отложен", "Пробный период", "Подписан", "Отмена"] }, description: "Вкладка: статус или today — срок следующего шага наступил (до конца дня по Бишкеку). Прежнее имя параметра — status" },
+          { name: "assigned_to", in: "query", schema: { type: "string" }, description: "Идентификатор ответственного, unassigned — без ответственного, all — все" },
+          { name: "sort", in: "query", schema: { type: "string", example: "status:asc,created_at:desc" }, description: "Уровни сортировки «поле:asc|desc» через запятую (до 4): lead_id, client_name, point_name, instagram, phone, status (порядок воронки), next_step, assigned_to (по имени), owner_name, address, created_at. Пустые значения — в конце. По умолчанию — created_at:desc, у today — next_step:asc. Прежние sort_by / sort_order принимаются" },
+          { name: "filters", in: "query", schema: { type: "string", example: '{"status":{"selectedValues":["Встреча","Перезвонить"]},"created_at":{"rangeMin":"2026-12-01"}}' }, description: "JSON: ключ колонки → { search, selectedValues ('' — не указано), rangeMin, rangeMax (даты ГГГГ-ММ-ДД по Бишкеку) }. Колонки — как в sort, плюс preferred_plan_id, comment и operator (beeline, o, mega, '' — не определен)" }
         ],
         responses: {
           200: {
-            description: "Список лидов с пагинацией",
+            description: "Страница лидов",
             content: {
               "application/json": {
                 schema: {
                   type: "object",
                   properties: {
-                    items: { type: "array", items: { $ref: "#/components/schemas/LeadItem" } },
-                    total: { type: "integer" },
+                    items: {
+                      type: "array",
+                      items: {
+                        allOf: [
+                          { $ref: "#/components/schemas/LeadItem" },
+                          { type: "object", properties: { duplicate_count: { type: "integer", description: "Сколько еще лидов с тем же номером видит сотрудник" } } }
+                        ]
+                      }
+                    },
+                    total: { type: "integer", description: "Всего лидов в отборе" },
                     page: { type: "integer" },
-                    pageSize: { type: "integer" },
-                    status_schema_ready: { type: "boolean", description: "false — миграции 050/051 не применены: новые статусы и даты недоступны" }
+                    limit: { type: "integer" },
+                    status_schema_ready: { type: "boolean", description: "Всегда true (оставлено для совместимости)" },
+                    profile_schema_ready: { type: "boolean" },
+                    trial_schema_ready: { type: "boolean" },
+                    postponed_schema_ready: { type: "boolean" }
                   }
                 }
               }
             }
-          }
+          },
+          400: { description: "Неверный идентификатор ответственного", content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         }
       },
       post: {

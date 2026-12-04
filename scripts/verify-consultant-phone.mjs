@@ -24,6 +24,7 @@ import {
 } from '../lib/leads/stats.ts';
 import { phoneQueryDigits, phoneSearchForms, rowMatchesSearch, searchableText } from '../lib/utils/table-search.ts';
 import { NETWORK_ERROR_MESSAGE, httpStatusMessage, humanizeErrorMessage, isNetworkFailure } from '../lib/api/network-errors.ts';
+import { defaultLeadsSort } from '../lib/leads/registry.ts';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -144,7 +145,10 @@ const iso = (ms) => new Date(ms).toISOString();
   const leadsPage = read('app/leads/page.tsx');
   assert.ok(leadsPage.includes('dueTodayCount(stats)'), 'вкладка «На сегодня» считает прошедшие встречи');
   assert.ok(leadsPage.includes('sortValue: (row) => nextStepTime(row)'), 'колонка «Следующий шаг» сортируется по сроку');
-  assert.match(leadsPage, /filterStatus === 'today'\) rows\.sort/, '«На сегодня» — по сроку');
+  // Серверный режим реестра (пакет 10): «На сегодня» без своей сортировки — по сроку шага, самые давние первыми
+  assert.deepEqual(defaultLeadsSort('today'), [{ field: 'next_step', order: 'asc' }], '«На сегодня» — по сроку');
+  assert.deepEqual(defaultLeadsSort('all'), [{ field: 'created_at', order: 'desc' }]);
+  assert.match(read('lib/services/leads-registry.ts'), /defaultLeadsSort\(tab\)/);
   assert.ok(leadsPage.includes('<LeadNextStepInline'), 'срок шага в строке списка на телефоне');
   assert.ok(!leadsPage.includes('На сегодня: встречи и звонки'), 'подпись фильтра без «встречи и звонки»');
 

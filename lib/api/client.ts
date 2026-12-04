@@ -10,6 +10,25 @@ import type { SalesCatalog } from '@/lib/sales/catalog';
 import type { LeadEventDto } from '@/lib/leads/history';
 import type { OperatorPrefixLists } from '@/lib/utils/phone';
 import type { OperatorPrefixesDto } from '@/lib/services/operator-prefixes';
+import type { TodayCountersDto } from '@/lib/dashboard/today';
+
+/** Разрез аналитики по сотрудникам за период */
+export interface AnalyticsEmployeeRow {
+  employee_id: string;
+  name: string;
+  role: string;
+  color: string | null;
+  total_leads: number;
+  signed_leads: number;
+  conversion_rate: number;
+  /** Подтвержденные подключения за период (участник — целиком) */
+  connections: number;
+}
+
+export interface AnalyticsEmployeesDto {
+  leaderboard: AnalyticsEmployeeRow[];
+  period: { start_date: string | null; end_date: string | null };
+}
 
 /** Журнал изменений лида */
 export interface LeadHistoryDto {
@@ -78,9 +97,15 @@ export function invalidateCache(pattern?: string | RegExp): void {
   }
 }
 
+/** Событие окна после мутации: счетчики меню и «Мои дела на сегодня» перечитываются (TodayCountersProvider) */
+export const DATA_CHANGED_EVENT = 'sotka:data-changed';
+
 function invalidateNamespaces(...namespaces: string[]): void {
   for (const ns of namespaces) {
     invalidateCache(ns);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail: { namespaces } }));
   }
 }
 
@@ -398,6 +423,12 @@ export const api = {
       }),
     getActivity: (options?: { bypassCache?: boolean }) =>
       request<any>('/api/v1/dashboard/activity', {
+        method: 'GET',
+        bypassCache: options?.bypassCache,
+      }),
+    /** «Мои дела на сегодня» и счетчики меню (пункты — по правам роли) */
+    getToday: (options?: { bypassCache?: boolean }) =>
+      request<TodayCountersDto>('/api/v1/dashboard/today', {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
@@ -1246,19 +1277,21 @@ export const api = {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
-    getEmployees: (options?: { bypassCache?: boolean }) =>
-      request<any>('/api/v1/analytics/employees', {
+    /** Разрез по сотрудникам за период (даты «ГГГГ-ММ-ДД», включительно) */
+    getEmployees: (startDate?: string, endDate?: string, options?: { bypassCache?: boolean }) =>
+      request<AnalyticsEmployeesDto>(`/api/v1/analytics/employees${buildQuery({ startDate, endDate })}`, {
         method: 'GET',
         bypassCache: options?.bypassCache,
       }),
-    exportData: async () => {
-      const blob = await request<Blob>('/api/v1/analytics/export', {
+    /** Выгрузка лидов, созданных за период, в CSV */
+    exportData: async (startDate?: string, endDate?: string) => {
+      const blob = await request<Blob>(`/api/v1/analytics/export${buildQuery({ startDate, endDate })}`, {
         method: 'POST',
       });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'sotkacrm_export.csv';
+      a.download = startDate || endDate ? `sotkacrm_leads_${startDate || 'начало'}_${endDate || 'сегодня'}.csv` : 'sotkacrm_leads_все.csv';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1463,20 +1496,20 @@ export const api = {
     getAll: (params?: { status?: string; assigned_to?: string }) =>
       request<{ items: TaskItem[]; total: number }>(`/api/v1/tasks${buildQuery(params)}`, { method: 'GET', bypassCache: true }),
     create: (data: TaskInput) => {
-      invalidateCache('/api/v1/tasks');
+      invalidateNamespaces('/api/v1/tasks');
       return request<TaskItem>('/api/v1/tasks', { method: 'POST', body: JSON.stringify(data) });
     },
     update: (id: string, data: Partial<TaskInput> & { status?: string; result_note?: string | null }) => {
-      invalidateCache('/api/v1/tasks');
+      invalidateNamespaces('/api/v1/tasks');
       return request<TaskItem>(`/api/v1/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(data) });
     },
     delete: (id: string) => {
-      invalidateCache('/api/v1/tasks');
+      invalidateNamespaces('/api/v1/tasks');
       return request<{ success: boolean }>(`/api/v1/tasks/${id}`, { method: 'DELETE' });
     },
     /** Массовые действия: change_status, change_assigned, delete (права проверяются по каждой задаче) */
     batch: (data: { action: 'change_status' | 'change_assigned' | 'delete'; ids: string[]; status?: string; assigned_to?: string | null }) => {
-      invalidateCache('/api/v1/tasks');
+      invalidateNamespaces('/api/v1/tasks');
       return request<{ success: boolean; affected: number; skipped: { task_id: string; reason: string }[] }>('/api/v1/tasks/batch', {
         method: 'POST',
         body: JSON.stringify(data),

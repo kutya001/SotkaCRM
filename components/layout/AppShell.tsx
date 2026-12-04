@@ -12,6 +12,7 @@ import { useToast } from '@/components/ui/Toast';
 import { useUser } from '@/components/auth/AuthProvider';
 import { EmployeeNamesProvider } from '@/components/employees/EmployeeNamesProvider';
 import { GuideProvider } from '@/components/onboarding/GuideProvider';
+import { TodayCountersProvider } from '@/components/dashboard/TodayCountersProvider';
 
 /**
  * Постоянная оболочка приложения: сайдбар, шапки, область контента и нижняя панель
@@ -121,6 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <AppShellContext.Provider value={contextValue}>
       <EmployeeNamesProvider>
       <OperatorPrefixesProvider>
+      <TodayCountersProvider>
       <GuideProvider>
       <div className="min-h-screen bg-zinc-100 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-white dark:selection:text-zinc-900">
         {/* ДЕСКТОПНЫЙ СЛОЙ (экран >= 1024px) */}
@@ -164,6 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NetworkStatusBanner />
       </div>
       </GuideProvider>
+      </TodayCountersProvider>
       </OperatorPrefixesProvider>
       </EmployeeNamesProvider>
     </AppShellContext.Provider>

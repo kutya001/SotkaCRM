@@ -152,6 +152,36 @@ const openapi = {
         }
       }
     },
+    "/api/v1/dashboard/today": {
+      get: {
+        tags: ["Dashboard"],
+        summary: "Мои дела на сегодня и значки меню",
+        description: "Пункты по правам сотрудника; нет права — нет ключа, сбой счетчика — null. leads_due — лиды со сроком на сегодня (leads.menu), leads_new — в статусе «Открыт» (leads.assign), connections_pending — ожидают подтверждения (connections.confirm), tasks_due — мои открытые задачи со сроком сегодня или раньше (tasks.menu), payroll_to_pay — остаток к выплате за текущий месяц (payouts.create и все выплаты).",
+        responses: {
+          200: {
+            description: "Счетчики",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    leads_due: { type: "integer", nullable: true },
+                    leads_new: { type: "integer", nullable: true },
+                    connections_pending: { type: "integer", nullable: true },
+                    tasks_due: { type: "integer", nullable: true },
+                    payroll_to_pay: {
+                      type: "object",
+                      nullable: true,
+                      properties: { employees: { type: "integer" }, amount: { type: "number" }, month: { type: "string", example: "2026-12" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dashboard/kpi": {
       get: {
         tags: ["Dashboard"],
@@ -1572,30 +1602,31 @@ const openapi = {
     "/api/v1/analytics/employees": {
       get: {
         tags: ["Analytics"],
-        summary: "KPI и результативность работы сотрудников",
-        responses: { 200: { description: "Аналитика по консультантам и SMM" } }
+        summary: "Разрез по консультантам за период",
+        description: "Право analytics.employees. По каждому активному консультанту: назначенные лиды, созданные в периоде (всего, подписано, конверсия), и подключения, подтвержденные в периоде (участник получает подключение целиком). Даты включительно, по Бишкеку; без дат — за все время.",
+        parameters: [
+          { name: "startDate", in: "query", schema: { type: "string", format: "date" } },
+          { name: "endDate", in: "query", schema: { type: "string", format: "date" } }
+        ],
+        responses: {
+          200: { description: "{ leaderboard: [{ employee_id, name, role, color, total_leads, signed_leads, conversion_rate, connections }], period: { start_date, end_date } }" },
+          400: { description: "Неверный период" }
+        }
       }
     },
     "/api/v1/analytics/export": {
       post: {
         tags: ["Analytics"],
-        summary: "Экспорт данных аналитики в CSV / Excel",
-        requestBody: {
-          required: true,
-          content: {
-            "application/json": {
-              schema: {
-                type: "object",
-                required: ["entity"],
-                properties: {
-                  entity: { type: "string", enum: ["leads", "sellers", "connections", "payouts"] },
-                  format: { type: "string", enum: ["csv", "json"], default: "csv" }
-                }
-              }
-            }
-          }
-        },
-        responses: { 200: { description: "Экспортированные данные" } }
+        summary: "Выгрузка лидов периода в CSV для Excel",
+        description: "Право analytics.export. Лиды, созданные в периоде: ID, клиент, телефон, статус, ответственный, причина отмены, дата создания, продавец. Без leads.view_all — только свои. Разделитель «;», кодировка UTF-8 с BOM.",
+        parameters: [
+          { name: "startDate", in: "query", schema: { type: "string", format: "date" } },
+          { name: "endDate", in: "query", schema: { type: "string", format: "date" } }
+        ],
+        responses: {
+          200: { description: "Файл CSV", content: { "text/csv": { schema: { type: "string" } } } },
+          400: { description: "Неверный период" }
+        }
       }
     },
 

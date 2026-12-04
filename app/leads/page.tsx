@@ -54,7 +54,7 @@ import {
   statusDateField,
 } from '@/lib/leads/status-rules';
 
-/** Колонка канбана «Не назначен» (раскладка по ответственным) */
+/** Колонка канбана «Без ответственного» (раскладка по ответственным) */
 const UNASSIGNED_COLUMN = '__unassigned__';
 /** Размер страницы загрузки реестра (сервер отдает до 500) */
 const LEADS_PAGE_SIZE = 500;
@@ -706,7 +706,7 @@ function LeadsContent() {
         groupable: true,
         filterType: 'select',
         filterOptions: [
-          { value: '', label: '— Не назначен —' },
+          { value: '', label: '— Без ответственного —' },
           ...consultants.map((c) => ({ value: c.user_id, label: nameOf(c.user_id, c.full_name) })),
         ],
         renderCell: (row) => {
@@ -720,13 +720,13 @@ function LeadsContent() {
                   size="sm"
                 />
                 <select
-                  title={currentConsultant?.full_name || 'Не назначен'}
+                  title={currentConsultant?.full_name || 'Без ответственного'}
                   value={row.assigned_to || ''}
                   onChange={async (e) => {
                     const newConsultantId = e.target.value || null;
                     try {
                       await api.leads.updateAssigned(row.lead_id, newConsultantId);
-                      showToast(newConsultantId ? 'Консультант назначен' : 'Назначение отменено', 'success');
+                      showToast(newConsultantId ? 'Ответственный назначен' : 'Ответственный снят', 'success');
                       refreshLeads([row.lead_id]);
                     } catch (err: any) {
                       showToast(err.message || 'Ошибка при назначении консультанта', 'error');
@@ -738,7 +738,7 @@ function LeadsContent() {
                       : 'bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 focus:ring-1 focus:ring-blue-500'
                   }`}
                 >
-                  <option value="">— Не назначен —</option>
+                  <option value="">— Без ответственного —</option>
                   {consultants.map((c) => (
                     <option key={c.user_id} value={c.user_id}>
                       ● {nameOf(c.user_id, c.full_name)}
@@ -751,7 +751,7 @@ function LeadsContent() {
           if (!row.assigned_user) {
             return (
               <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 px-2 py-0.5 rounded-md">
-                — Не назначен —
+                — Без ответственного —
               </span>
             );
           }
@@ -884,9 +884,9 @@ function LeadsContent() {
           ? 'Назначение из «Открыт»/«Обработан» переводит лид в «Назначен»'
           : currentUserRole === 'consultant'
           ? 'Лид закреплен за вами'
-          : 'Консультанта назначает сотрудник с правом назначения',
+          : 'Ответственного назначает сотрудник с правом назначения',
         options: [
-          { value: '', label: '— Не назначен —' },
+          { value: '', label: '— Без ответственного —' },
           ...consultants.map((c) => ({
             value: c.user_id,
             label: `● ${nameOf(c.user_id, c.full_name)} (${c.role === 'admin' ? 'Администратор' : 'Консультант'})`,
@@ -897,7 +897,7 @@ function LeadsContent() {
           lead.assigned_user ? (
             <EmployeeBadge name={lead.assigned_user.full_name} userId={lead.assigned_user.user_id} color={lead.assigned_user.color} size="sm" />
           ) : (
-            <span className="text-zinc-500 dark:text-zinc-400">— Не назначен —</span>
+            <span className="text-zinc-500 dark:text-zinc-400">— Без ответственного —</span>
           ),
       },
       {
@@ -1161,7 +1161,7 @@ function LeadsContent() {
         action: 'change_assigned',
         assigned_to: assignedTo,
       });
-      showToast(`Консультант назначен для ${selectedLeadIds.length} лидов`, 'success');
+      showToast(`Ответственный назначен для ${selectedLeadIds.length} лидов`, 'success');
       clearSelection();
       await refreshLeads(selectedLeadIds);
     } catch (err: any) {
@@ -1483,15 +1483,15 @@ function LeadsContent() {
 
       <div>
         <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 block mb-1.5">
-          Ответственный консультант
+          Ответственный
         </label>
         <select
           value={filterConsultant}
           onChange={(e) => setFilterConsultant(e.target.value)}
           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
         >
-          <option value="all">Все консультанты</option>
-          <option value="unassigned">— Без консультанта —</option>
+          <option value="all">Все</option>
+          <option value="unassigned">— Без ответственного —</option>
           {consultantFilterOptions.map((c) => (
             <option key={c.user_id} value={c.user_id}>
               ● {c.name}
@@ -1535,9 +1535,9 @@ function LeadsContent() {
       return { id: status, label: status, icon: opt?.icon, colorClass: opt?.colorClass, dotColor: opt?.dotColor };
     });
 
-    // Ответственные: «Не назначен», консультанты и сотрудники, которые уже ведут лиды, но не в списке
+    // Ответственные: «Без ответственного», консультанты и сотрудники, которые уже ведут лиды, но не в списке
     const assigneeColumns: KanbanColumn[] = [
-      { id: UNASSIGNED_COLUMN, label: 'Не назначен', icon: UserX, colorClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30' },
+      { id: UNASSIGNED_COLUMN, label: 'Без ответственного', icon: UserX, colorClass: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30' },
       ...consultants.map((c) => ({
         id: c.user_id,
         label: nameOf(c.user_id, c.full_name),
@@ -1642,7 +1642,7 @@ function LeadsContent() {
                   row.assigned_user ? (
                     <EmployeeBadge name={row.assigned_user.full_name} userId={row.assigned_user.user_id} color={row.assigned_user.color} size="xs" />
                   ) : (
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400">Не назначен</span>
+                    <span className="text-[11px] text-amber-600 dark:text-amber-400">Без ответственного</span>
                   )
                 ) : (
                   statusOpt && (
@@ -1767,7 +1767,7 @@ function LeadsContent() {
           {canLinkRow && (
             <JournalMenuItem
               icon={Link2}
-              label="Связать с продавцом"
+              label="Привязать к продавцу"
               tone="purple"
               title="Быстро связать с продавцом платформы"
               onClick={() => handleLinkSeller(row)}
@@ -1946,7 +1946,7 @@ function LeadsContent() {
                 className="h-8 px-2.5 rounded-xl bg-white/10 border border-white/20 text-xs text-white focus:outline-none focus:ring-1 focus:ring-blue-400 cursor-pointer max-w-[150px] truncate"
               >
                 <option value="" disabled className="text-zinc-900 bg-white">Назначить...</option>
-                <option value="null" className="text-zinc-900 bg-white">Без консультанта</option>
+                <option value="null" className="text-zinc-900 bg-white">Без ответственного</option>
                 {consultants.map((c) => (
                   <option key={c.user_id} value={c.user_id} className="text-zinc-900 bg-white">
                     {nameOf(c.user_id, c.full_name)}

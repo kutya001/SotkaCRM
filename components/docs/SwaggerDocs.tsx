@@ -66,7 +66,7 @@ export function SwaggerDocs({ url = '/openapi.json' }: SwaggerDocsProps) {
                 </span>
               </div>
               <p className="text-[11px] text-zinc-500 dark:text-zinc-400 hidden sm:block">
-                Шлюз синхронизации и контракты интеграции с Sotka HQ
+                Шлюз синхронизации и контракты интеграции с Sotka
               </p>
             </div>
           </div>

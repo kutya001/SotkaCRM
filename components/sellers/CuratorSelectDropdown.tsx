@@ -179,7 +179,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
             className="truncate font-medium"
             style={selectedManager?.color ? { color: selectedManager.color } : undefined}
           >
-            {selectedManager ? selectedManager.full_name : '— Не назначен —'}
+            {selectedManager ? selectedManager.full_name : '— Без консультанта —'}
           </span>
         </div>
         <ChevronDown
@@ -235,7 +235,7 @@ export const CuratorSelectDropdown: React.FC<CuratorSelectDropdownProps> = ({
             >
               <div className="flex items-center gap-2 truncate">
                 <UserMinus className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400 shrink-0" />
-                <span className="truncate italic">Не назначен</span>
+                <span className="truncate italic">Без консультанта</span>
               </div>
               {isUnassigned && <Check className="w-3.5 h-3.5 text-zinc-500 shrink-0 ml-1" />}
             </button>

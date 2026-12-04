@@ -183,7 +183,7 @@ export async function POST(req: NextRequest) {
       seller_name: (body.seller_name || 'Без имени').trim(),
       store: (body.store || 'Без названия').trim(),
       balance: Number(body.balance) || 0,
-      plan_name: body.plan_name || 'Базовый',
+      plan_name: body.plan_name || '',
       plan_id: body.plan_id || null,
       moderation: body.moderation || 'pending',
       is_active: body.is_active ?? true,

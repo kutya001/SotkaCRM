@@ -40,7 +40,7 @@ export async function GET(
         organization_id: null,
         seller_phone: seller.seller_phone,
         transactions: emptyTransactions,
-        message: 'Организация не синхронизирована с Sotka HQ (отсутствует organization_id)',
+        message: 'Организация не синхронизирована с Sotka (отсутствует organization_id)',
       });
     }
 
@@ -79,12 +79,12 @@ export async function GET(
         transactions,
       });
     } catch (sotkaErr: any) {
-      console.warn('[Seller Transactions] Sotka HQ API недоступен:', sotkaErr?.message);
+      console.warn('[Seller Transactions] Sotka API недоступен:', sotkaErr?.message);
       return apiSuccess({
         organization_id: seller.organization_id,
         seller_phone: seller.seller_phone,
         transactions: emptyTransactions,
-        warning: sotkaErr?.message || 'Не удалось получить данные из Sotka HQ API',
+        warning: sotkaErr?.message || 'Не удалось получить данные из Sotka',
       });
     } finally {
       if (token) await logoutSotkaSession(token);

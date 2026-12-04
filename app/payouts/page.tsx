@@ -187,6 +187,10 @@ export default function PayoutsPage() {
   // Состояние модальных окон
   const [isPayrollSheetOpen, setIsPayrollSheetOpen] = React.useState(false);
   const [isRegisterOpen, setIsRegisterOpen] = React.useState(false);
+  // ?register=1 («К выплате» в «Моих делах на сегодня» на главной) сразу открывает ведомость
+  React.useEffect(() => {
+    if (isPrivileged && new URLSearchParams(window.location.search).get('register') === '1') setIsRegisterOpen(true);
+  }, [isPrivileged]);
   const [isCreateOpen, setIsCreateOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [selectedPayout, setSelectedPayout] = React.useState<PayoutItem | null>(null);
@@ -892,10 +896,10 @@ export default function PayoutsPage() {
         type="button"
         onClick={() => setIsPayrollSheetOpen(true)}
         className="h-9 md:h-11 px-3 md:px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-sm active:scale-95 cursor-pointer"
-        title="Открыть расчётный лист"
+        title="Открыть расчетный лист сотрудника"
       >
         <FileSpreadsheet className="w-4 h-4" strokeWidth={1.75} />
-        <span className="hidden sm:inline">Расчётный лист</span>
+        <span className="hidden sm:inline">Расчетный лист</span>
       </button>
     </div>
   );
@@ -1155,7 +1159,7 @@ export default function PayoutsPage() {
                 </div>
                 {selectedPayout.connection_id && (
                   <div className="flex justify-between items-center">
-                    <span className="text-zinc-500 dark:text-zinc-400">Сделка (Подключение):</span>
+                    <span className="text-zinc-500 dark:text-zinc-400">Подключение:</span>
                     <Link
                       href={`/connections?search=${encodeURIComponent(selectedPayout.connection_id)}`}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-semibold text-xs transition-colors cursor-pointer"

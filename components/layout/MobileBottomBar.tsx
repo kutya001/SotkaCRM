@@ -6,6 +6,8 @@ import { usePathname } from 'next/navigation';
 import { UserCheck, LayoutDashboard, Store, User, Link2, ListTodo } from 'lucide-react';
 import type { UserRole } from '@/types/database.types';
 import { useUser } from '@/components/auth/AuthProvider';
+import { NavBadge } from '@/components/layout/NavBadge';
+import { useTodayCounters } from '@/components/dashboard/TodayCountersProvider';
 
 interface MobileBottomBarProps {
   userRole?: UserRole;
@@ -43,6 +45,7 @@ export function useBottomBarItems(): BottomNavItem[] {
 export function MobileBottomBar(_props: MobileBottomBarProps) {
   const pathname = usePathname();
   const items = useBottomBarItems();
+  const { badges } = useTodayCounters();
 
   const columnsClass =
     items.length >= 5 ? 'grid-cols-5' : items.length === 4 ? 'grid-cols-4' : items.length === 3 ? 'grid-cols-3' : items.length === 2 ? 'grid-cols-2' : 'grid-cols-1';
@@ -67,11 +70,12 @@ export function MobileBottomBar(_props: MobileBottomBarProps) {
             }`}
           >
             <div
-              className={`p-1 rounded-xl transition-colors ${
+              className={`relative p-1 rounded-xl transition-colors ${
                 isActive ? 'bg-blue-500/15 text-blue-600 dark:text-blue-400' : 'text-zinc-500 dark:text-zinc-400'
               }`}
             >
               <Icon className="w-5 h-5" strokeWidth={isActive ? 2.2 : 1.75} />
+              <NavBadge count={badges[item.href]} variant="corner" />
             </div>
             <span className="text-[11px] font-medium tracking-tight truncate max-w-full">{item.title}</span>
           </Link>

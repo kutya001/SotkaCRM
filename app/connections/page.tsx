@@ -506,6 +506,15 @@ export default function ConnectionsPage() {
 
   // Вкладка — чистый клиентский фильтр: данные не перезапрашиваются
   const tabTouchedRef = React.useRef(false);
+
+  // Ссылка с вкладкой (?tab=pending — «Мои дела на сегодня» на главной) выбирает ее сразу
+  React.useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (tab && ['all', 'pending', 'confirmed', 'rejected'].includes(tab)) {
+      tabTouchedRef.current = true;
+      setConfirmationTab(tab);
+    }
+  }, []);
   const handleConfirmationTabChange = (tabId: string) => {
     tabTouchedRef.current = true;
     setConfirmationTab(tabId);
@@ -931,7 +940,7 @@ export default function ConnectionsPage() {
           if (people.length === 0) {
             return (
               <span className="text-[11px] text-zinc-500 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 px-2 py-0.5 rounded-md">
-                Не назначен
+                Без участников
               </span>
             );
           }
@@ -1551,7 +1560,7 @@ export default function ConnectionsPage() {
                           : selectedConnection.manager_user
                           ? [selectedConnection.manager_user]
                           : [];
-                      if (people.length === 0) return <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">Не назначен</span>;
+                      if (people.length === 0) return <span className="text-xs text-zinc-500 dark:text-zinc-400 font-medium">Без участников</span>;
                       return people.map((p, i) => (
                         <div key={p.user_id} className="flex items-center gap-1.5 min-w-0">
                           <EmployeeBadge name={p.full_name} color={p.color} size="sm" />

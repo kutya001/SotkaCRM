@@ -145,7 +145,7 @@ export function LinkSellerLeadModal({
       <Modal
         open={isOpen && !staffOpen}
         onClose={onClose}
-        title="Связать продавца с лидом"
+        title="Привязать лид к продавцу"
         subtitle={hasConnection ? 'Лид привяжется к существующему подключению продавца' : 'Подключение продавца: участники и сопровождение'}
         icon={Link2}
         tone="info"
@@ -182,7 +182,7 @@ export function LinkSellerLeadModal({
               </div>
             </div>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 whitespace-nowrap">
-              {seller.plan_name || 'Базовый тариф'}
+              {seller.plan_name || 'Тариф не указан'}
             </span>
           </div>
 
@@ -233,7 +233,7 @@ export function LinkSellerLeadModal({
                         {lead.assigned_user ? (
                           <EmployeeBadge name={lead.assigned_user.full_name} color={lead.assigned_user.color} size="sm" />
                         ) : (
-                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">Не назначен</span>
+                          <span className="text-[11px] text-zinc-500 dark:text-zinc-400 italic">Без ответственного</span>
                         )}
                       </div>
                     </div>

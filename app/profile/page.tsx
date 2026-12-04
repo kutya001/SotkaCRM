@@ -662,7 +662,7 @@ export default function ProfilePage() {
                   </span>
                 </div>
                 <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Интерактивная спецификация эндпоинтов и шлюз синхронизации Sotka HQ
+                  Интерактивная спецификация эндпоинтов и шлюз синхронизации Sotka
                 </div>
               </div>
             </div>

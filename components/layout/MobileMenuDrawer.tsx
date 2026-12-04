@@ -12,6 +12,8 @@ import { ROLE_LABELS } from '@/lib/constants/roles';
 import { useBottomBarItems } from '@/components/layout/MobileBottomBar';
 import { useModalBehavior } from '@/components/ui/Modal';
 import { VersionBadge } from '@/components/onboarding/VersionBadge';
+import { NavBadge } from '@/components/layout/NavBadge';
+import { useTodayCounters } from '@/components/dashboard/TodayCountersProvider';
 
 interface MobileMenuDrawerProps {
   isOpen: boolean;
@@ -27,6 +29,7 @@ export function MobileMenuDrawer({ isOpen, onClose }: MobileMenuDrawerProps) {
   const user = useUser();
   const effectiveRole = user.role || 'consultant';
   const bottomBarItems = useBottomBarItems();
+  const { badges } = useTodayCounters();
 
   useModalBehavior(isOpen, onClose);
 
@@ -138,7 +141,7 @@ export function MobileMenuDrawer({ isOpen, onClose }: MobileMenuDrawerProps) {
                     key={item.href}
                     href={item.href}
                     onClick={onClose}
-                    className={`flex flex-col items-center justify-center gap-2 h-[84px] rounded-2xl border text-center px-2 transition-all active:scale-95 ${
+                    className={`relative flex flex-col items-center justify-center gap-2 h-[84px] rounded-2xl border text-center px-2 transition-all active:scale-95 ${
                       isActive
                         ? 'bg-zinc-900 text-white border-zinc-900 dark:bg-white dark:text-zinc-900 dark:border-white shadow-sm'
                         : 'bg-zinc-100/70 dark:bg-zinc-800/50 border-zinc-200/60 dark:border-zinc-700/40 text-zinc-700 dark:text-zinc-300'
@@ -146,6 +149,7 @@ export function MobileMenuDrawer({ isOpen, onClose }: MobileMenuDrawerProps) {
                   >
                     <Icon className="w-5 h-5" strokeWidth={isActive ? 2.2 : 1.75} />
                     <span className="text-[11px] font-semibold leading-tight line-clamp-2">{item.title}</span>
+                    <NavBadge count={badges[item.href]} className="absolute top-2 right-2" />
                   </Link>
                 );
               })}

@@ -46,7 +46,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
       setData(res);
     } catch (err: any) {
       console.error('Ошибка загрузки транзакций:', err);
-      setError(err.message || 'Не удалось загрузить транзакции из Sotka HQ');
+      setError(err.message || 'Не удалось загрузить транзакции из Sotka');
     } finally {
       setIsLoading(false);
     }
@@ -63,7 +63,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
       <div className="py-12 text-center space-y-3">
         <Loader2 className="w-6 h-6 animate-spin mx-auto text-blue-500" strokeWidth={2} />
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          Загрузка транзакций из Sotka HQ API...
+          Загрузка транзакций из Sotka...
         </p>
       </div>
     );
@@ -110,7 +110,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
             <Wallet className="w-4 h-4" strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
-            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Баланс Sotka HQ</div>
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Баланс Sotka</div>
             <div className="text-sm font-bold font-mono text-zinc-900 dark:text-zinc-100 truncate">
               {Number(tx.total_amount || 0).toLocaleString('ru-RU')} сом
             </div>
@@ -149,7 +149,7 @@ export function SellerTransactionsTab({ sellerPhoneOrId }: SellerTransactionsTab
         <div className="py-10 text-center rounded-2xl bg-zinc-50/50 dark:bg-zinc-800/30 border border-zinc-200/60 dark:border-zinc-700/60 space-y-2">
           <Receipt className="w-8 h-8 text-zinc-500 dark:text-zinc-400 mx-auto" strokeWidth={1.75} />
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Транзакции в системе Sotka HQ не найдены
+            Транзакции в системе Sotka не найдены
           </p>
         </div>
       ) : (

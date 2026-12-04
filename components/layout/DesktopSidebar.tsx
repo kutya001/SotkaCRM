@@ -8,6 +8,8 @@ import type { UserRole } from '@/types/database.types';
 import { NAV_ITEMS } from '@/lib/navigation';
 import { ROLE_LABELS } from '@/lib/constants/roles';
 import { VersionBadge } from '@/components/onboarding/VersionBadge';
+import { NavBadge } from '@/components/layout/NavBadge';
+import { useTodayCounters } from '@/components/dashboard/TodayCountersProvider';
 
 interface DesktopSidebarProps {
   collapsed: boolean;
@@ -30,6 +32,8 @@ export function DesktopSidebar({
 }: DesktopSidebarProps) {
   const pathname = usePathname();
   const user = useUser();
+  // Числа дел по разделам: лиды на сегодня, подключения на подтверждение, задачи на сегодня
+  const { badges } = useTodayCounters();
   const effectiveRole = userRole || user.role || 'consultant';
   const effectiveName = userName || user.userName || 'Сотрудник CRM';
 
@@ -120,8 +124,12 @@ export function DesktopSidebar({
               }`}
               title={collapsed ? item.title : undefined}
             >
-              <Icon className="w-5 h-5 flex-shrink-0" strokeWidth={1.75} />
-              <span className="sidebar-expanded-only">{item.title}</span>
+              <span className="relative flex-shrink-0">
+                <Icon className="w-5 h-5" strokeWidth={1.75} />
+                <NavBadge count={badges[item.href]} variant="corner" className="sidebar-collapsed-only" />
+              </span>
+              <span className="sidebar-expanded-only truncate">{item.title}</span>
+              <NavBadge count={badges[item.href]} className="sidebar-expanded-only" />
             </Link>
           );
         })}

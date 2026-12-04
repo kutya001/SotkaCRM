@@ -115,7 +115,7 @@ export function LeadSellerMappingModal({
     } else if (res?.confirmation_status === 'pending') {
       showToast(`Лид привязан к продавцу ${phoneLabel}. Подключение ожидает подтверждения администратора.`, 'info');
     } else {
-      showToast(`Сделка закрыта! Лид привязан к продавцу ${phoneLabel}.${fee > 0 ? ` Начислено ${fee.toLocaleString('ru-RU')} сом.` : ''}`, 'success');
+      showToast(`Лид привязан к продавцу ${phoneLabel}.${fee > 0 ? ` Начислено ${fee.toLocaleString('ru-RU')} сом.` : ''}`, 'success');
     }
     onSuccess();
     onClose();
@@ -173,7 +173,7 @@ export function LeadSellerMappingModal({
       <Modal
         open={isOpen && !staffOpen}
         onClose={onClose}
-        title={viaStatus ? 'Подписан: привяжите зарегистрированную организацию' : 'Связать лид с продавцом платформы'}
+        title={viaStatus ? 'Подписан: привяжите зарегистрированную организацию' : 'Привязать лид к продавцу'}
         subtitle={`Лид: ${lead.client_name} (${formatPhoneDisplay(lead.phone, lead.country_code)})`}
         icon={Store}
         tone="info"
@@ -201,7 +201,7 @@ export function LeadSellerMappingModal({
             <ModalCallout tone="info">
               Статус «Подписан» ставится привязкой к организации, которая зарегистрировалась на платформе. Найдите ее по номеру,
               названию магазина или имени и выберите — лид станет «Подписан». Нет в списке — организация еще не прошла модерацию или
-              не загрузилась из Sotka HQ.
+              не загрузилась из Sotka.
             </ModalCallout>
           )}
           {/* Основной участник нового подключения (администратор может выбрать другого) */}
@@ -210,7 +210,7 @@ export function LeadSellerMappingModal({
               <label className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <UserCheck className="w-3.5 h-3.5 text-blue-500" strokeWidth={2} />
-                  <span>Консультант подключения (основной участник):</span>
+                  <span>Основной участник подключения:</span>
                 </span>
                 {!lead.assigned_to && (
                   <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">

@@ -4,6 +4,7 @@
 // Запуск: node --experimental-strip-types scripts/verify-consultant-phone.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readApiClientSource } from './lib/api-client-source.mjs';
 import {
   describeNextStepWhen,
   nextStepIso,
@@ -170,7 +171,7 @@ const iso = (ms) => new Date(ms).toISOString();
   assert.ok(read('components/leads/LeadCommentsModal.tsx').includes('guardUnsaved'));
   assert.ok(read('components/leads/WhatsAppScriptModal.tsx').includes('data-discard-ignore'), 'поиск скрипта не считается вводом');
 
-  const client = read('lib/api/client.ts');
+  const client = readApiClientSource();
   assert.ok(client.includes("err.code = 'NETWORK_ERROR'"), 'клиент API: сбой сети — по-русски');
   assert.ok(client.includes('httpStatusMessage(response.status)'), 'страница ошибки шлюза — текст по коду');
   assert.ok(read('components/ui/Toast.tsx').includes('humanizeErrorMessage(message)'), 'уведомления переводят сбой сети');

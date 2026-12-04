@@ -45,8 +45,7 @@ export async function GET(
     }
 
     // 2. Детальная карточка продавца в Sotka HQ: GET /api/private/v1/admin/sellers-overview/{organization_id}/
-    // Право «sellers.transactions» и область видимости уже проверены выше, поэтому запрос идет напрямую,
-    // без серверного действия getSellerDetailFromSotka, требующего право «sellers.sync».
+    // Право «sellers.transactions» и область видимости уже проверены выше, поэтому запрос идет напрямую.
     let token = '';
     try {
       token = await authenticateSotkaAdmin();

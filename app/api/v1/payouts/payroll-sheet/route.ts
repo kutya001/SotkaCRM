@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { getPayrollSheetAction } from '@/app/payouts/actions';
+import { getPayrollSheet } from '@/lib/services/payouts';
 import { currentMonthISO } from '@/lib/utils/format';
 
 /** Расчетный лист: payouts.menu; чужой лист — payouts.view_all */
@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
       return apiError('Просмотр расчетного листка других сотрудников запрещен', 'FORBIDDEN', 403);
     }
 
-    const res = await getPayrollSheetAction(employeeId, month);
+    const res = await getPayrollSheet(employeeId, month);
     if (!res.success) {
       return apiError(res.error || 'Ошибка расчета расчетного листа', 'PAYROLL_ERROR', 400);
     }

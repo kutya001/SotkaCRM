@@ -8,15 +8,8 @@ import { FormattedDate } from '@/components/ui/FormattedDate';
 import { formatDateOnly, todayISODate } from '@/lib/utils/format';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api/client';
-import {
-  getPlanHistory,
-  getPlanPrices,
-  upsertPlanPrice,
-  deletePlanPrice,
-  type PlanItem,
-  type PlanHistoryItem,
-  type PlanPriceItem,
-} from './actions';
+import { getPlanHistory, getPlanPrices, upsertPlanPrice, deletePlanPrice, type PlanHistoryItem, type PlanPriceItem } from './actions';
+import type { PlanItem } from '@/lib/services/plans';
 import {
   Plus,
   History,

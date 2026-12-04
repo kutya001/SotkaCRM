@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requireAuth } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { changeUserPassword } from '@/app/profile/actions';
+import { changeUserPassword } from '@/lib/services/profile';
 
 export async function POST(req: NextRequest) {
   try {

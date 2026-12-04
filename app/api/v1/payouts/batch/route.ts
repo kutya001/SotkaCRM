@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { batchPayoutsAction } from '@/app/payouts/actions';
+import { batchPayouts } from '@/lib/services/payouts';
 
 /**
  * Массовые операции над операциями по ЗП (payouts.bulk + payouts.edit / payouts.delete):
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     await requirePermission('payouts.bulk');
     const body = await req.json();
 
-    const res = await batchPayoutsAction(body);
+    const res = await batchPayouts(body);
     if (!res.success) {
       if (res.error?.startsWith('Недостаточно прав')) {
         return apiError(res.error, 'FORBIDDEN', 403);

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { updateEmployee } from '@/app/employees/actions';
+import { updateEmployee } from '@/lib/services/employees';
 
 /** Смена цвета сотрудника: employees.edit */
 export async function PATCH(

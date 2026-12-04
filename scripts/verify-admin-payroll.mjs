@@ -3,6 +3,7 @@
 // Запуск: node --experimental-strip-types scripts/verify-admin-payroll.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readApiClientSource } from './lib/api-client-source.mjs';
 import {
   BALANCE_STATE_LABELS,
   balanceLabel,
@@ -223,7 +224,7 @@ const rows = parsePayrollRegister(raw);
   assert.ok(validations.includes('export const AccrualPreviewSchema'));
   assert.ok(validations.includes('export const ConfirmationPreviewSchema'));
 
-  const client = read('lib/api/client.ts');
+  const client = readApiClientSource();
   assert.ok(client.includes("'/api/v1/payouts/register"), 'клиент: ведомость');
   assert.ok(client.includes("'/api/v1/connections/accrual-preview'"));
   assert.ok(client.includes("'/api/v1/connections/confirmation-preview'"));

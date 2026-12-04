@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requireAuth } from '@/lib/auth/check-role';
 import { apiSuccess, handleApiError } from '@/lib/api/handler';
-import { getUserProfileAndKpi } from '@/app/profile/actions';
+import { getUserProfileAndKpi } from '@/lib/services/profile';
 
 export async function GET(req: NextRequest) {
   try {

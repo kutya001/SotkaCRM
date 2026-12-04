@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { getPlans, createPlan } from '@/app/plans/actions';
+import { getPlans, createPlan } from '@/lib/services/plans';
 
 /** Каталог тарифов: plans.menu или connections.menu */
 export async function GET(_req: NextRequest) {

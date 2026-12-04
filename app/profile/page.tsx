@@ -13,16 +13,8 @@ import { notifyEmployeeNamesChanged } from '@/components/employees/EmployeeNames
 import { PhoneInput, usePhoneParts } from '@/components/ui/PhoneInput';
 import { formatDateTime } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
-import {
-  getUserProfileAndKpi,
-  updateProfileData,
-  changeUserPassword,
-  getAllUsersForAdmin,
-  type UserProfileData,
-  type SmmKpiStats,
-  type ConsultantKpiStats,
-  type AdminKpiStats,
-} from './actions';
+import { getUserProfileAndKpi, updateProfileData, changeUserPassword, getAllUsersForAdmin } from './actions';
+import type { UserProfileData, SmmKpiStats, ConsultantKpiStats, AdminKpiStats } from '@/lib/services/profile';
 import { ColorPicker } from '@/components/ui/ColorPicker';
 import { Modal } from '@/components/ui/Modal';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';

@@ -3,7 +3,7 @@ import { requireAuth, requirePermission, PermissionError } from '@/lib/auth/chec
 import { PERMISSION_LABELS } from '@/lib/auth/permissions-catalog';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { assignSellerManager } from '@/app/sellers/actions';
+import { assignSellerManager } from '@/lib/services/seller-management';
 import { findSellerByKey, isSellerInScope } from '@/lib/services/sellers';
 import { deleteSellerConnections } from '@/lib/services/connections';
 

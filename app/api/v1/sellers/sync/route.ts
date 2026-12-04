@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { syncSellersFromSotka } from '@/app/sellers/actions';
+import { syncSellersFromSotka } from '@/lib/services/seller-management';
 
 // Полная синхронизация реестра может занять больше стандартного лимита функции
 export const maxDuration = 60;

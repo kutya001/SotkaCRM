@@ -4,6 +4,7 @@
 // Запуск: node --experimental-strip-types scripts/verify-dashboard-today.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readApiClientSource } from './lib/api-client-source.mjs';
 import { TODAY_LINKS, badgeLabel, hasTodayWork, navBadgeCounts, todayItems } from '../lib/dashboard/today.ts';
 import {
   DEFAULT_ANALYTICS_PRESET,
@@ -98,7 +99,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
   for (const f of ['components/layout/DesktopSidebar.tsx', 'components/layout/MobileBottomBar.tsx', 'components/layout/MobileMenuDrawer.tsx']) {
     assert.match(read(f), /<NavBadge/, `${f}: значок в меню`);
   }
-  assert.match(read('lib/api/client.ts'), /DATA_CHANGED_EVENT/, 'мутации сообщают меню об изменениях');
+  assert.match(readApiClientSource(), /DATA_CHANGED_EVENT/, 'мутации сообщают меню об изменениях');
   assert.match(read('components/dashboard/TodayCountersProvider.tsx'), /DATA_CHANGED_EVENT/);
 
   assert.match(read('app/connections/page.tsx'), /get\('tab'\)/, 'подключения открывают вкладку из ссылки');
@@ -162,7 +163,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
   assert.match(exportSrc, /\[=\+\\-@\]/, 'текст сотрудников не исполняется в Excel как формула');
   assert.match(exportSrc, /\\uFEFF|﻿/, 'BOM для кириллицы');
 
-  assert.match(read('app/analytics/actions.ts'), /validatePeriod\(|parsePeriod|periodTimestampBounds\(/);
+  assert.match(read('lib/services/analytics.ts'), /validatePeriod\(|parsePeriod|periodTimestampBounds\(/);
 }
 
 // --- Словарь терминов ---------------------------------------------------------------------------------------

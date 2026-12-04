@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { getPayouts, createPayout } from '@/app/payouts/actions';
+import { getPayouts, createPayout } from '@/lib/services/payouts';
 
 /** Реестр операций по ЗП: payouts.menu; payouts.view_all — все сотрудники, иначе только свои */
 export async function GET(req: NextRequest) {

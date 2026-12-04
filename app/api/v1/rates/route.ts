@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { getEmployeeRates, upsertEmployeeRate } from '@/app/rates/actions';
+import { getEmployeeRates, upsertEmployeeRate } from '@/lib/services/rates';
 
 /** Ставки сотрудников: rates.manage или employees.menu */
 export async function GET(_req: NextRequest) {

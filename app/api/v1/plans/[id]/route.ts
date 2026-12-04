@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { updatePlan, deletePlan } from '@/app/plans/actions';
+import { updatePlan, deletePlan } from '@/lib/services/plans';
 
 /** Обновление тарифа: plans.manage */
 export async function PATCH(

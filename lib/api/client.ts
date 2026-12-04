@@ -753,9 +753,9 @@ export const api = {
       invalidateNamespaces('sellers');
       return res;
     },
-    /** Без параметров синхронизирует весь реестр Sotka HQ, с limit — одну порцию */
+    /** Без параметров — реестр Sotka HQ с позиции курсора до конца или бюджета времени (done = false — не весь); с limit — одну порцию */
     syncSotka: async (params?: { offset?: number; limit?: number }) => {
-      const res = await request<{ synced_count: number; total_available: number; duration_ms: number }>(
+      const res = await request<{ synced_count: number; total_available: number; duration_ms: number; done?: boolean; next_offset?: number }>(
         '/api/v1/sellers/sync',
         {
           method: 'POST',

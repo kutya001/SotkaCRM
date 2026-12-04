@@ -10,7 +10,7 @@ export async function POST(req: NextRequest) {
   try {
     await requirePermission('sellers.sync');
 
-    // Без limit синхронизируется весь реестр Sotka HQ (постранично)
+    // Без limit — с позиции курсора до конца реестра или бюджета времени (lib/services/sotka-sync.ts)
     let offset = 0;
     let limit: number | undefined;
 
@@ -38,6 +38,9 @@ export async function POST(req: NextRequest) {
       synced_count: result.syncedCount,
       total_available: result.total,
       duration_ms: durationMs,
+      // Реестр не уложился в бюджет времени: следующий запуск продолжит с next_offset (курсор, 067)
+      done: result.done,
+      next_offset: result.nextOffset,
     });
   } catch (err) {
     return handleApiError(err);

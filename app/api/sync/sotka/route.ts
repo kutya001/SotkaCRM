@@ -2,21 +2,17 @@ import { NextResponse } from 'next/server';
 import { requirePermission, PermissionError } from '@/lib/auth/check-role';
 import { isCronRequestAuthorized } from '@/lib/auth/secret-compare';
 import { createAdminClient } from '@/lib/supabase/admin';
-import {
-  authenticateSotkaAdmin,
-  logoutSotkaSession,
-  fetchSellersOverview,
-  fetchTransactions,
-} from '@/lib/services/sotka-api';
+import { authenticateSotkaAdmin, logoutSotkaSession, fetchTransactions } from '@/lib/services/sotka-api';
+import { syncSotkaSellers } from '@/lib/services/sotka-sync';
 import { roundMoney } from '@/lib/utils/money';
-import {
-  parseDateToISO,
-  resolveSotkaPlan,
-  normalizeSotkaSeller,
-} from '@/lib/sotka';
+import { parseDateToISO } from '@/lib/sotka';
 import type { Database } from '@/types/database.types';
 
 export const dynamic = 'force-dynamic';
+// Как у POST /api/v1/sellers/sync: продавцы — до SELLERS_BUDGET_MS, платежи — до MAX_EXECUTION_MS
+export const maxDuration = 60;
+const SELLERS_BUDGET_MS = 20_000;
+const MAX_EXECUTION_MS = 40_000;
 
 async function handleSync(request: Request) {
   const startTime = Date.now();
@@ -81,176 +77,19 @@ async function handleSync(request: Request) {
     }
 
     const adminSupabase = createAdminClient();
+    const CHUNK_SIZE = 200;
 
     // 2. Авторизация во внешнем API
     token = await authenticateSotkaAdmin();
 
-    // 3. Выгрузка продавцов
-    // ИНВАРИАНТ: manager_id — локальное назначение CRM, в upsert не передается,
-    // поэтому ON CONFLICT DO UPDATE не затирает консультанта существующих продавцов
-
-    // Справочник тарифов для предотвращения нарушения foreign key sellers_plan_id_fkey
-    const { data: dbPlans } = await adminSupabase
-      .from('plans')
-      .select('plan_id, plan_name');
-
-    const dbPlansMap = new Map<string, string>();
-    const validPlanIds = new Set<string>();
-
-    if (dbPlans) {
-      for (const p of dbPlans) {
-        validPlanIds.add(p.plan_id);
-        dbPlansMap.set(p.plan_id.toLowerCase(), p.plan_id);
-        dbPlansMap.set(p.plan_name.toLowerCase(), p.plan_id);
-      }
-    }
-
-    let sellerOffset = 0;
-    const sellerLimit = 100;
-    let hasMoreSellers = true;
-    const CHUNK_SIZE = 200;
-    const MAX_EXECUTION_MS = 12000; // 12 секундный защитный барьер для Serverless (Vercel)
-
-    while (hasMoreSellers) {
-      if (Date.now() - startTime > MAX_EXECUTION_MS) {
-        warnings.push('Лимит времени Serverless (12 сек): синхронизация продавцов приостановлена.');
-        break;
-      }
-
-      const { items, total } = await fetchSellersOverview(token, sellerOffset, sellerLimit);
-
-      if (items.length === 0) {
-        hasMoreSellers = false;
-        break;
-      }
-
-      // 3.1. Пакетная предварительная регистрация новых/неизвестных тарифов
-      const plansToUpsertMap = new Map<string, Database['public']['Tables']['plans']['Insert']>();
-      for (const item of items) {
-        const rawPlan = item.plans?.[0];
-        if (
-          rawPlan &&
-          typeof rawPlan === 'string' &&
-          rawPlan.trim() &&
-          rawPlan.trim().toLowerCase() !== 'без тарифа'
-        ) {
-          const cleanName = rawPlan.trim();
-          const resolved = resolveSotkaPlan(cleanName, dbPlansMap, validPlanIds);
-          if (!resolved.planId || !validPlanIds.has(resolved.planId)) {
-            const cleanSlug = cleanName
-              .toUpperCase()
-              .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
-              .slice(0, 16);
-            const newPlanId = `PLN-${cleanSlug || 'CUSTOM'}`;
-            plansToUpsertMap.set(newPlanId, {
-              plan_id: newPlanId,
-              plan_name: cleanName,
-              price: 0, // цену задает администратор в «Тарифах»; до этого тариф не платный и бонус ждет (066)
-              billing_period: 'Месяц',
-              description: 'Автоматически зарегистрирован при синхронизации Sotka API: укажите цену',
-              is_active: true,
-              updated_at: new Date().toISOString(),
-            });
-            validPlanIds.add(newPlanId);
-            dbPlansMap.set(newPlanId.toLowerCase(), newPlanId);
-            dbPlansMap.set(cleanName.toLowerCase(), newPlanId);
-          }
-        }
-      }
-
-      if (plansToUpsertMap.size > 0) {
-        try {
-          const batchPlans = Array.from(plansToUpsertMap.values());
-          await adminSupabase.from('plans').upsert(batchPlans, { onConflict: 'plan_id' });
-        } catch (planErr) {
-          console.warn('[Sotka Sync] Не удалось пакетно создать тарифы:', planErr);
-        }
-      }
-
-      const normalizedSellers = items.map((item) =>
-        normalizeSotkaSeller(item, {
-          dbPlansMap,
-          validPlanIds,
-          preservedManagerId: null,
-        })
+    // 3. Продавцы — общий сервис с курсором (тот же путь, что кнопка «Синхронизировать»): если реестр
+    // не уложился в бюджет, следующий запуск продолжит с той же позиции
+    const sellersRes = await syncSotkaSellers({ token, startedAt: startTime, timeBudgetMs: SELLERS_BUDGET_MS });
+    syncedSellersCount = sellersRes.syncedCount;
+    if (!sellersRes.done) {
+      warnings.push(
+        `Продавцы синхронизированы частично (${sellersRes.nextOffset} из ${sellersRes.total}): следующий запуск продолжит с этой позиции.`
       );
-
-      const sellersToUpsert: Database['public']['Tables']['sellers']['Insert'][] =
-        normalizedSellers.map((s) => ({
-          seller_phone: s.seller_phone,
-          seller_name: s.seller_name,
-          store: s.store,
-          plan_id: s.plan_id,
-          plan_name: s.plan_name,
-          balance: s.balance,
-          moderation: s.moderation,
-          is_active: s.is_active,
-          registered_at: s.registered_at,
-          last_activity: s.last_activity,
-          employees_count: s.employees_count,
-          outlets_count: s.outlets_count,
-          brands: s.brands,
-          organization_id: s.organization_id || null,
-          synced_at: s.synced_at,
-        }));
-
-      // Гарантированная дедупликация по первичному ключу seller_phone
-      // исключает ошибку Postgres: ON CONFLICT DO UPDATE command cannot affect row a second time
-      const sellersMap = new Map<string, Database['public']['Tables']['sellers']['Insert']>();
-      for (const s of sellersToUpsert) {
-        if (!s.seller_phone) continue;
-        const existing = sellersMap.get(s.seller_phone);
-        if (existing) {
-          sellersMap.set(s.seller_phone, {
-            ...existing,
-            ...s,
-            is_active: Boolean(existing.is_active || s.is_active),
-            store: s.store || existing.store,
-            organization_id: s.organization_id || existing.organization_id || null,
-            brands: s.brands || existing.brands || null,
-          });
-        } else {
-          sellersMap.set(s.seller_phone, s);
-        }
-      }
-      const uniqueSellers = Array.from(sellersMap.values());
-
-      // 3.1.1. Если реестр не передал дату регистрации/активности, сохраняем уже известные значения
-      const { data: knownDates } = await adminSupabase
-        .from('sellers')
-        .select('seller_phone, registered_at, last_activity')
-        .in('seller_phone', uniqueSellers.map((s) => s.seller_phone));
-      const knownByPhone = new Map((knownDates || []).map((k) => [k.seller_phone, k]));
-      for (const s of uniqueSellers) {
-        const known = knownByPhone.get(s.seller_phone);
-        if (!s.registered_at && known?.registered_at) s.registered_at = known.registered_at;
-        if (!s.last_activity && known?.last_activity) s.last_activity = known.last_activity;
-      }
-
-      // 3.2. Чанкинг вставки продавцов порциями по 50 записей
-      const SYNC_CHUNK_SIZE = 50;
-      for (let i = 0; i < uniqueSellers.length; i += SYNC_CHUNK_SIZE) {
-        const chunk = uniqueSellers.slice(i, i + SYNC_CHUNK_SIZE);
-        const { error: sellersUpsertError } = await adminSupabase
-          .from('sellers')
-          .upsert(chunk, { onConflict: 'seller_phone', ignoreDuplicates: false });
-
-        if (sellersUpsertError) {
-          console.error('[Sotka Sync] Ошибка upsert продавцов:', sellersUpsertError);
-          throw new Error(`Ошибка сохранения продавцов: ${sellersUpsertError.message}`);
-        }
-      }
-
-      console.log(
-        `[Sotka API Sync] Батч: получено ${items.length}, уникальных ${uniqueSellers.length}, сохранено порциями по 50.`
-      );
-
-      syncedSellersCount += uniqueSellers.length;
-      sellerOffset += items.length;
-
-      if (sellerOffset >= total || items.length < sellerLimit) {
-        hasMoreSellers = false;
-      }
     }
 
     // 4. Выгрузка транзакций (изолирована в try/catch для предотвращения отката синхронизации продавцов)
@@ -261,7 +100,7 @@ async function handleSync(request: Request) {
 
       while (hasMoreTx) {
         if (Date.now() - startTime > MAX_EXECUTION_MS) {
-          warnings.push('Лимит времени Serverless (12 сек): синхронизация транзакций приостановлена.');
+          warnings.push('Лимит времени: синхронизация транзакций приостановлена.');
           break;
         }
 

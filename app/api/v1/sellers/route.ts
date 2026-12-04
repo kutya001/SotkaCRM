@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import type { SellerModerationStatus } from '@/types/database.types';
 import { applySellersOrder, sellersOwnScopeFilter } from '@/lib/services/sellers';
 import { ilikeAnyFilter } from '@/lib/api/search';
+import { formatSellerPhone } from '@/lib/sotka/normalizers';
 
 export async function GET(req: NextRequest) {
   try {
@@ -171,8 +172,9 @@ export async function POST(req: NextRequest) {
     const supabase = createAdminClient();
     const body = await req.json();
 
-    const cleanPhone = (body.seller_phone || '').replace(/\D/g, '');
-    if (!cleanPhone || cleanPhone.length < 6) {
+    // Ключ продавца — единый формат «+996XXXXXXXXX», как у синхронизации Sotka
+    const cleanPhone = formatSellerPhone(body.seller_phone || '');
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 6) {
       return apiError('Укажите корректный номер телефона продавца', 'INVALID_PHONE', 422);
     }
 

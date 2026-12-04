@@ -3262,3 +3262,21 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
 * **Права.** `crm_plan_is_paid`, `crm_connection_rates`, `crm_maintenance_staff`, `crm_accrue_connections` и три обертки: `REVOKE ALL ... FROM PUBLIC, anon, authenticated`, `GRANT EXECUTE ... TO service_role`. Причины пропуска в ответах маршрутов и окнах — `lib/payroll/accrual-skips.ts` (`parseAccrualSkips`, `accrualSkipNotes`).
 * **Код вне базы (тот же выпуск).** Цена «2500 по умолчанию» убрана: неизвестный или пробный тариф — 0 (`resolvePlanPriceAndRate`, `POST /api/v1/connections`, окно привязки лида); тариф, впервые пришедший из Sotka, создается с ценой 0 — цену задает администратор. Смена консультанта у подтвержденного подключения (`assignSellerToManager` → `transferConfirmedConnection`, правило 1-а) меняет только `sellers.manager_id` и сопровождение месяцев с текущего: `connections.manager_id`, участники, даты, подтверждение и начисления остаются, проверка выплат не нужна.
 * Только `CREATE OR REPLACE` и права — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.
+
+## 57. Спецификация Миграции 067 (`067_sotka_sync_cursor_and_phone.sql`)
+
+* **Зачем.** Синхронизация продавцов из Sotka HQ шла двумя разными кодами (кнопка и Vercel Cron), каждый раз с начала реестра: если реестр не укладывался в лимит времени функции Vercel, хвост не обновлялся никогда. Теперь оба пути вызывают один сервис `syncSotkaSellers` (`lib/services/sotka-sync.ts`), а место остановки хранится в базе. Заодно исправлен двойной «+» в номере продавца в сообщениях базы.
+* **Таблица `sotka_sync_state`** — курсор синхронизации:
+  * `key text PRIMARY KEY` — что синхронизируется (сейчас только `sellers`);
+  * `next_offset integer NOT NULL DEFAULT 0 CHECK (next_offset >= 0)` — смещение следующей страницы реестра `sellers-overview`; 0 — следующий запуск с начала;
+  * `total integer` — всего записей в Sotka на момент запуска;
+  * `last_run_at`, `last_done_at` (реестр пройден до конца), `last_full_at` (весь реестр за один проход с начала — по нему помечены удаленные в Sotka) — `timestamptz`;
+  * `last_error text` — ошибка последнего запуска (сохранения продавцов), пусто — без ошибки;
+  * `updated_at timestamptz NOT NULL DEFAULT now()`.
+* **Права.** RLS включена без политик; `REVOKE ALL ... FROM PUBLIC, anon, authenticated`, `GRANT ALL ... TO service_role`. Читает и пишет только сервер сервисным клиентом после проверки прав (`sellers.sync` или `CRON_SECRET`).
+* **Работа сервиса.** Страницы по 200 записей с `next_offset` до конца реестра или бюджета времени (20 с); после последней страницы курсор возвращается в 0. Курсор за концом реестра (реестр сократился) — один перезапуск с 0. Ошибка сохранения продавцов оставляет курсор на начале порции и пишет `last_error`. Продавцы, которых нет в Sotka, помечаются `is_deleted_from_source` только после прохода всего реестра за один запуск с начала. Таблица еще не создана — сервис синхронизирует с начала, как раньше. Вызов с `offset`/`limit` (порция по запросу) курсор не меняет.
+* **Функции (только `CREATE OR REPLACE`, права сохраняются):**
+  * `link_lead_to_seller(...)` — тело прежнее; номер в ошибках «Этот лид уже связан с продавцом +…» и «Продавец +… уже привязан к другому лиду» — `'+' || ltrim(phone, '+')`.
+  * `trg_telegram_on_participant_added()` — тело прежнее; строка «Телефон: +» — `ltrim(seller_phone, '+')`.
+* **Формат номера продавца (код того же выпуска).** Ключ `sellers.seller_phone` — `+996XXXXXXXXX` (`formatSellerPhone`); его же теперь пишут `POST /api/v1/sellers` и `POST /api/v1/connections` (раньше обрезали до цифр, и запись не связывалась с продавцом). Проверка «номер уже у продавца» при добавлении лида ищет продавца по всем вариантам записи (`sellerPhoneVariants`: `+996…`, `996…`, национальный). Поля продавца из Sotka в CRM только для чтения: `PATCH /api/v1/sellers/{id}` их отклоняет (422 `SOTKA_FIELDS_READ_ONLY`) и меняет только `manager_id`.
+* Без `DROP`/`DELETE`/`TRUNCATE` — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.

@@ -254,7 +254,9 @@
   },
 
   "normalization_rules": {
-    "phone_to_storage_format": "Номер в CRM (sellers, payments) хранится в формате: 996XXXXXXXXX (12 цифр без плюса). Если от API приходит 9 цифр, добавлять префикс '996'.",
+    "phone_to_storage_format": "Ключ продавца в CRM (sellers.seller_phone, connections.seller_phone, leads.seller_phone) — '+996XXXXXXXXX' (formatSellerPhone из lib/sotka/normalizers.ts): 9 цифр от API получают '+' и код страны из iso_code (по умолчанию 996), '0XXXXXXXXX' и '996XXXXXXXXX' приводятся к тому же виду. Все пути создания (синхронизация, POST /api/v1/sellers, POST /api/v1/connections) пишут этот формат. Номер в платежах (payments.user_phone) — 996XXXXXXXXX без плюса. Поиск продавца по номеру лида — по всем вариантам записи (sellerPhoneVariants из lib/leads/duplicates.ts).",
+    "sellers_sync_cursor": "Реестр sellers-overview выгружает один сервис syncSotkaSellers (lib/services/sotka-sync.ts) — и кнопка «Синхронизировать» (POST /api/v1/sellers/sync), и Vercel Cron (/api/sync/sotka). Страницы по 200 записей до конца реестра или бюджета времени (20 с); где остановились — в таблице sotka_sync_state (ключ sellers, next_offset, миграция 067), следующий запуск продолжает с этого места, после последней страницы курсор возвращается в 0. Продавцы, исчезнувшие из Sotka, помечаются is_deleted_from_source только после прохода всего реестра за один запуск с начала.",
+    "sotka_fields_read_only": "Поля продавца из Sotka (seller_name, store, plan_id, plan_name, balance, moderation, is_active, brands, outlets_count, employees_count, organization_id) в CRM только для чтения: PATCH /api/v1/sellers/{id} их отклоняет (422 SOTKA_FIELDS_READ_ONLY) и меняет только manager_id. Новый тариф из Sotka регистрируется в plans с ценой 0; цену существующего тарифа синхронизация не меняет.",
     "upsert_conflict_targets": {
       "sellers": "seller_phone",
       "payments": "payment_id"

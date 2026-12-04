@@ -18,7 +18,8 @@ import {
   leadActorFrom,
   statusDateField,
 } from '@/lib/leads/status-rules';
-import { EMPTY_LEAD_STATUS_COUNTS, countLeadStatuses, type LeadStatsRow, type LeadStatusCounts } from '@/lib/leads/stats';
+import type { LeadStatusCounts } from '@/lib/leads/stats';
+import { fetchLeadCounts } from '@/lib/services/counters';
 import {
   DEFAULT_COUNTRY_CODE,
   digitsOnly,
@@ -555,32 +556,22 @@ export async function getConsultantsList(): Promise<
 }
 
 /**
- * Сводная статистика по статусам воронки (вкладки и счетчики модуля «Лиды»):
- * все статусы, «Перезвонить сегодня» и встречи сегодня. До миграции 051 дат нет — считаются только статусы.
+ * Счетчики вкладок модуля «Лиды»: все статусы, «На сегодня» (звонки, встречи, отложенные, пробные).
+ * Считает база (`crm_lead_counts`, миграция 063) в области видимости сотрудника.
+ * null — не удалось посчитать: вкладки показываются без чисел, а не с нулями.
  */
-export async function getLeadsStats(): Promise<LeadStatusCounts> {
+export async function getLeadsStats(): Promise<LeadStatusCounts | null> {
   const authCtx = await requireAuth().catch(() => null);
-  if (!authCtx || !authCtx.can('leads.menu')) {
-    return { ...EMPTY_LEAD_STATUS_COUNTS };
+  if (!authCtx || !authCtx.can('leads.menu')) return null;
+  try {
+    const { counts } = await fetchLeadCounts({
+      userId: authCtx.canViewAll('leads') ? null : authCtx.profile.user_id,
+    });
+    return counts;
+  } catch (err) {
+    console.error('[leads] счетчики вкладок:', err);
+    return null;
   }
-  const { profile, canViewAll } = authCtx;
-  const scope = canViewAll('leads') ? null : `assigned_to.eq.${profile.user_id},created_by.eq.${profile.user_id}`;
-
-  const load = async (columns: string) => {
-    let query = createAdminClient().from('leads').select(columns);
-    if (scope) query = query.or(scope);
-    return query;
-  };
-
-  // До миграции 059 нет postponed_until, до 055 — trial_until, до 051 — дат встречи и звонка
-  let { data, error } = await load('status, meeting_at, next_contact_at, postponed_until, trial_until');
-  if (error) ({ data, error } = await load('status, meeting_at, next_contact_at, trial_until'));
-  if (error) ({ data, error } = await load('status, meeting_at, next_contact_at'));
-  if (error) ({ data, error } = await load('status'));
-  if (error || !data) {
-    return { ...EMPTY_LEAD_STATUS_COUNTS };
-  }
-  return countLeadStatuses(data as unknown as LeadStatsRow[]);
 }
 
 /**

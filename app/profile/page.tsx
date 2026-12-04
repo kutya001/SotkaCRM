@@ -837,7 +837,8 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {/* Карточка детальных начислений */}
+            {/* Карточка детальных начислений (из журнала «Операций по ЗП»; чужой профиль без права на операции — скрыта) */}
+            {consultantStats.monthTotalEarnings !== null && (
             <div className="p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-4">
               <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                 <Banknote className="w-4 h-4 text-emerald-500" strokeWidth={2} />
@@ -848,20 +849,23 @@ export default function ProfilePage() {
                 <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-1">
                   <span className="text-zinc-500 dark:text-zinc-400 block">Бонус за первичное подключение:</span>
                   <span className="font-mono font-bold text-base text-zinc-900 dark:text-zinc-100">
-                    +{consultantStats.monthConnectionBonus.toLocaleString('ru-RU')} сом
+                    +{(consultantStats.monthConnectionBonus ?? 0).toLocaleString('ru-RU')} сом
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-100 dark:border-zinc-800 space-y-1">
                   <span className="text-zinc-500 dark:text-zinc-400 block">Бонус за ежемесячное сопровождение:</span>
                   <span className="font-mono font-bold text-base text-purple-600 dark:text-purple-400">
-                    +{consultantStats.monthMaintenanceBonus.toLocaleString('ru-RU')} сом
+                    +{(consultantStats.monthMaintenanceBonus ?? 0).toLocaleString('ru-RU')} сом
                   </span>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/20 space-y-1">
-                  <span className="text-emerald-700 dark:text-emerald-300 font-semibold block">
-                    Итого начислено к выплате:
+                  <span
+                    className="text-emerald-700 dark:text-emerald-300 font-semibold block"
+                    title="Все начисления месяца в «Операциях по ЗП»: бонусы, оклад и прочие начисления"
+                  >
+                    Итого начислено за месяц:
                   </span>
                   <span className="font-mono font-bold text-lg text-emerald-600 dark:text-emerald-400">
                     +{consultantStats.monthTotalEarnings.toLocaleString('ru-RU')} сом
@@ -869,6 +873,7 @@ export default function ProfilePage() {
                 </div>
               </div>
             </div>
+            )}
           </div>
         )}
 

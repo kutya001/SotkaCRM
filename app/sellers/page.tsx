@@ -236,14 +236,8 @@ export default function SellersPage() {
   const [userName, setUserName] = React.useState(user.userName);
   const [userLogin, setUserLogin] = React.useState(user.userLogin);
 
-  // Статистика базы продавцов
-  const [stats, setStats] = React.useState<SellersStats>({
-    total: 0,
-    active: 0,
-    pendingModeration: 0,
-    totalBalance: 0,
-    assigned: 0,
-  });
+  // Статистика базы продавцов; null — не загружена или не посчиталась: в карточках «—», а не нули
+  const [stats, setStats] = React.useState<SellersStats | null>(null);
 
   // Список консультантов для фильтрации и назначения
   const [managers, setManagers] = React.useState<
@@ -353,7 +347,8 @@ export default function SellersPage() {
         const [sellersRes, leadsCheckRes, statsRes, managersRes] = await Promise.all([
           api.sellers.getAll({ page: 1, ...pageParams }),
           api.sellers.checkAvailableLeads({ bypassCache }).catch(() => ({ has_available_leads: false, available_count: 0 })),
-          getSellersStats(),
+          // Счетчики не ломают загрузку реестра: при ошибке в карточках «—»
+          getSellersStats().catch(() => null),
           getManagersList(),
         ]);
         if (!isCurrent()) return;
@@ -437,7 +432,7 @@ export default function SellersPage() {
           const seller = updated.get(phone);
           return seller ? { ...prev, selectedSeller: seller } : prev;
         });
-        getSellersStats().then(setStats).catch(() => {});
+        getSellersStats().then(setStats, () => setStats(null));
         api.sellers
           .checkAvailableLeads({ bypassCache: true })
           .then((res) => setHasAvailableLeads(Boolean(res.has_available_leads)))
@@ -1682,7 +1677,7 @@ export default function SellersPage() {
         </div>
         <div className="min-w-0">
           <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Всего продавцов</div>
-          <div className="text-base sm:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100">{stats.total}</div>
+          <div className="text-base sm:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100">{stats ? stats.total : '—'}</div>
         </div>
       </div>
 
@@ -1729,7 +1724,7 @@ export default function SellersPage() {
         </div>
         <div className="min-w-0">
           <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Активные</div>
-          <div className="text-base sm:text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">{stats.active}</div>
+          <div className="text-base sm:text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">{stats ? stats.active : '—'}</div>
         </div>
       </div>
 
@@ -1741,7 +1736,7 @@ export default function SellersPage() {
         <div className="min-w-0">
           <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Без консультанта</div>
           <div className="text-base sm:text-lg font-bold font-mono text-amber-600 dark:text-amber-400">
-            {Math.max(0, stats.total - stats.assigned)}
+            {stats ? Math.max(0, stats.total - stats.assigned) : '—'}
           </div>
         </div>
       </div>
@@ -1754,8 +1749,8 @@ export default function SellersPage() {
         <div className="min-w-0">
           <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">С консультантом</div>
           <div className="text-base sm:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100">
-            {stats.assigned}
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-normal"> / {stats.total}</span>
+            {stats ? stats.assigned : '—'}
+            {stats && <span className="text-[11px] text-zinc-500 dark:text-zinc-400 font-normal"> / {stats.total}</span>}
           </div>
         </div>
       </div>
@@ -1768,7 +1763,7 @@ export default function SellersPage() {
         <div className="min-w-0">
           <div className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Общий баланс</div>
           <div className="text-sm sm:text-base lg:text-lg font-bold font-mono text-zinc-900 dark:text-zinc-100 truncate">
-            {stats.totalBalance.toLocaleString('ru-RU')} сом
+            {stats ? `${stats.totalBalance.toLocaleString('ru-RU')} сом` : '—'}
           </div>
         </div>
       </div>

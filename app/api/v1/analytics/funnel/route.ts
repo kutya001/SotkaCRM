@@ -1,26 +1,17 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, handleApiError } from '@/lib/api/handler';
-import { createAdminClient } from '@/lib/supabase/admin';
 import { LEAD_STATUSES } from '@/lib/leads/status-rules';
-import { STATUS_COUNT_KEY, countLeadStatuses } from '@/lib/leads/stats';
+import { STATUS_COUNT_KEY } from '@/lib/leads/stats';
+import { fetchLeadCounts } from '@/lib/services/counters';
 
 /** Воронка лидов: analytics.menu; область лидов — leads.view_all либо свои (назначенные или созданные) */
 export async function GET(_req: NextRequest) {
   try {
     const ctx = await requirePermission('analytics.menu');
-    const { profile } = ctx;
 
-    let query = createAdminClient().from('leads').select('status, created_at');
-    if (!ctx.canViewAll('leads')) {
-      query = query.or(`assigned_to.eq.${profile.user_id},created_by.eq.${profile.user_id}`);
-    }
-
-    const { data: leads, error } = await query;
-    if (error) throw error;
-
-    const list = leads || [];
-    const counts = countLeadStatuses(list);
+    // Считает база (063), без потолка 1000 строк
+    const { counts } = await fetchLeadCounts({ userId: ctx.canViewAll('leads') ? null : ctx.profile.user_id });
     const total = counts.total;
     const calcPercent = (val: number) => (total > 0 ? Math.round((val / total) * 1000) / 10 : 0);
 

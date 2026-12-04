@@ -134,6 +134,8 @@ export default function PayoutsPage() {
   const isPrivileged = user.canViewAll('payouts');
 
   // Статистика
+  // statsFailed — итоги не посчитались: в карточках «—», а не нули
+  const [statsFailed, setStatsFailed] = React.useState(false);
   const [stats, setStats] = React.useState<PayoutsStats>({
     openingBalance: 0,
     totalAccrued: 0,
@@ -271,7 +273,8 @@ export default function PayoutsPage() {
       if (seq !== requestSeqRef.current) return;
       setPayouts(res.items || []);
       setTotalCount(res.total || 0);
-      setStats(statsRes);
+      if (statsRes) setStats(statsRes);
+      setStatsFailed(statsRes === null);
       setAccrualMonths(monthsRes);
       setEmployees(employeesRes);
     } catch (err: any) {
@@ -328,12 +331,12 @@ export default function PayoutsPage() {
   // Вкладки реестра: вид операции (клиентский фильтр, счётчики из сводки)
   const payoutTabs: DataJournalTab[] = React.useMemo(
     () => [
-      { id: 'all', label: 'Все операции', icon: ListChecks, count: stats.transactionsCount },
-      { id: 'accruals', label: 'Начисления (+)', icon: TrendingUp, count: stats.accrualsCount },
-      { id: 'deductions', label: 'Удержания (−)', icon: TrendingDown, count: stats.deductionsCount },
-      { id: 'payouts', label: 'Выплаты (−) • ЗП и аванс', icon: Wallet, count: stats.payoutsCount },
+      { id: 'all', label: 'Все операции', icon: ListChecks, count: statsFailed ? undefined : stats.transactionsCount },
+      { id: 'accruals', label: 'Начисления (+)', icon: TrendingUp, count: statsFailed ? undefined : stats.accrualsCount },
+      { id: 'deductions', label: 'Удержания (−)', icon: TrendingDown, count: statsFailed ? undefined : stats.deductionsCount },
+      { id: 'payouts', label: 'Выплаты (−) • ЗП и аванс', icon: Wallet, count: statsFailed ? undefined : stats.payoutsCount },
     ],
-    [stats.transactionsCount, stats.accrualsCount, stats.deductionsCount, stats.payoutsCount]
+    [statsFailed, stats.transactionsCount, stats.accrualsCount, stats.deductionsCount, stats.payoutsCount]
   );
 
   // Автоматическая загрузка расчетного листка при выборе сотрудника в форме создания
@@ -910,6 +913,11 @@ export default function PayoutsPage() {
   // Сводка: остаток на начало → начислено / удержано / выплачено → остаток на конец
   const statsBlock = (
     <div className="space-y-2">
+      {statsFailed && (
+        <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-400 px-1">
+          Итоги не загрузились — обновите страницу. Список операций ниже актуален.
+        </p>
+      )}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
         <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-1">
           <span className="text-[11px] sm:text-[11px] text-zinc-500 dark:text-zinc-400 font-medium flex items-center gap-1 truncate">
@@ -917,7 +925,7 @@ export default function PayoutsPage() {
             <span className="truncate">Остаток на начало</span>
           </span>
           <p className={`text-sm sm:text-xl font-bold font-mono truncate ${stats.openingBalance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
-            {formatSom(stats.openingBalance)}
+            {statsFailed ? '—' : formatSom(stats.openingBalance)}
           </p>
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
             {selectedMonth !== 'all' ? `на 01.${selectedMonth.slice(5, 7)}.${selectedMonth.slice(0, 4)}` : 'период не выбран'}
@@ -930,10 +938,10 @@ export default function PayoutsPage() {
             <span className="truncate">Начислено (+)</span>
           </span>
           <p className="text-sm sm:text-xl font-bold text-emerald-700 dark:text-emerald-300 font-mono truncate">
-            +{formatSom(stats.totalAccrued)}
+            {statsFailed ? '—' : `+${formatSom(stats.totalAccrued)}`}
           </p>
           <p className="text-[11px] text-emerald-600/70 dark:text-emerald-400/70 truncate">
-            операций: {stats.accrualsCount}
+            операций: {statsFailed ? '—' : stats.accrualsCount}
           </p>
         </div>
 
@@ -943,10 +951,10 @@ export default function PayoutsPage() {
             <span className="truncate">Удержано (−)</span>
           </span>
           <p className="text-sm sm:text-xl font-bold text-amber-700 dark:text-amber-300 font-mono truncate">
-            −{formatSom(stats.totalDeductions)}
+            {statsFailed ? '—' : `−${formatSom(stats.totalDeductions)}`}
           </p>
           <p className="text-[11px] text-amber-700/70 dark:text-amber-400/70 truncate">
-            операций: {stats.deductionsCount}
+            операций: {statsFailed ? '—' : stats.deductionsCount}
           </p>
         </div>
 
@@ -956,10 +964,10 @@ export default function PayoutsPage() {
             <span className="truncate">Выплачено (−)</span>
           </span>
           <p className="text-sm sm:text-xl font-bold text-blue-700 dark:text-blue-300 font-mono truncate">
-            −{formatSom(stats.totalPaid)}
+            {statsFailed ? '—' : `−${formatSom(stats.totalPaid)}`}
           </p>
           <p className="text-[11px] text-blue-600/70 dark:text-blue-400/70 truncate">
-            в т.ч. аванс: {formatSom(stats.totalAdvances)}
+            в т.ч. аванс: {statsFailed ? '—' : formatSom(stats.totalAdvances)}
           </p>
         </div>
 
@@ -969,7 +977,7 @@ export default function PayoutsPage() {
             <span className="truncate">Остаток на конец</span>
           </span>
           <p className={`text-sm sm:text-xl font-bold font-mono truncate ${stats.closingBalance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-zinc-900 dark:text-zinc-100'}`}>
-            {formatSom(stats.closingBalance)}
+            {statsFailed ? '—' : formatSom(stats.closingBalance)}
           </p>
           <p className={`text-[11px] truncate ${stats.closingBalance < 0 ? 'text-rose-500' : 'text-zinc-500 dark:text-zinc-400'}`}>
             {stats.closingBalance < 0 ? 'переплата сотрудникам' : 'к выплате сотрудникам'}

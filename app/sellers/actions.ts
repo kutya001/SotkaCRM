@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { headers } from 'next/headers';
+import { fetchSellerCounts } from '@/lib/services/counters';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth, requirePermission, type AuthContext } from '@/lib/auth/check-role';
 import type { Database, UserRole, SellerModerationStatus, ConnectionConfirmationStatus } from '@/types/database.types';
@@ -366,74 +367,24 @@ export async function checkAvailableLeadsExist(): Promise<boolean> {
 /**
  * Получение агрегированной статистики по базе продавцов с учетом роли
  */
-export async function getSellersStats(): Promise<SellersStats> {
+export async function getSellersStats(): Promise<SellersStats | null> {
   const authCtx = await requireAuth().catch(() => null);
-  if (!authCtx || !authCtx.can('sellers.menu')) {
-    return {
-      total: 0,
-      active: 0,
-      pendingModeration: 0,
-      totalBalance: 0,
-      assigned: 0,
-    };
-  }
-  const { supabase, profile } = authCtx;
-
-  // Вызов SQL-агрегата get_sellers_kpi_stats (изолированный расчет по auth.uid() — клиент пользователя)
+  if (!authCtx || !authCtx.can('sellers.menu')) return null;
+  // Считает база (crm_seller_counts, 063) в области реестра: без sellers.view_all — свои и свободные одобренные.
+  // null — не посчиталось: в карточках «—», а не нули
   try {
-    const { data: rpcStats, error: rpcError } = await supabase.rpc('get_sellers_kpi_stats');
-    if (!rpcError && rpcStats) {
-      const stats = rpcStats as Record<string, any>;
-      return {
-        total: Number(stats.total) || 0,
-        active: Number(stats.active) || 0,
-        pendingModeration: Number(stats.pendingModeration) || 0,
-        totalBalance: Number(stats.totalBalance) || 0,
-        assigned: Number(stats.assigned) || 0,
-      };
-    }
-  } catch (rpcErr) {
-    console.warn('RPC get_sellers_kpi_stats недоступен, fallback на агрегацию:', rpcErr);
-  }
-
-  // Резервная агрегация: сервисный клиент с явным фильтром области видимости
-  let fallbackQuery = createAdminClient()
-    .from('sellers')
-    .select('is_active, moderation, balance, manager_id');
-  if (!authCtx.canViewAll('sellers')) {
-    fallbackQuery = fallbackQuery.or(sellersOwnScopeFilter(profile.user_id));
-  }
-  const { data, error } = await fallbackQuery;
-
-  if (error || !data) {
+    const counts = await fetchSellerCounts(authCtx.canViewAll('sellers') ? null : authCtx.profile.user_id, 'registry');
     return {
-      total: 0,
-      active: 0,
-      pendingModeration: 0,
-      totalBalance: 0,
-      assigned: 0,
+      total: counts.total,
+      active: counts.active,
+      pendingModeration: counts.pendingModeration,
+      totalBalance: counts.totalBalance,
+      assigned: counts.assigned,
     };
+  } catch (err) {
+    console.error('[sellers] счетчики:', err);
+    return null;
   }
-
-  let active = 0;
-  let pendingModeration = 0;
-  let totalBalance = 0;
-  let assigned = 0;
-
-  for (const s of data) {
-    if (s.is_active) active++;
-    if (s.moderation === 'pending') pendingModeration++;
-    if (s.balance) totalBalance += Number(s.balance);
-    if (s.manager_id) assigned++;
-  }
-
-  return {
-    total: data.length,
-    active,
-    pendingModeration,
-    totalBalance,
-    assigned,
-  };
 }
 
 /**

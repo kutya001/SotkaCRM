@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchPlanFacts } from '@/lib/services/counters';
 import { planProgressStatus, periodElapsedShare, type PlanPeriodKind } from '@/lib/plans/periods';
 import { todayISODate } from '@/lib/utils/format';
 
@@ -29,41 +30,33 @@ export interface PlanUserRef {
 }
 
 /**
- * Факт по планам: подтвержденные подключения (connections.confirmation_status = confirmed)
- * по дате назначения консультанта внутри периода; персональные — по manager_id, общие — все.
+ * Факт по планам (решение 6.2-а): подтвержденные подключения по дате подтверждения (Бишкек) внутри периода.
+ * Персональный план засчитывает подключение целиком каждому участнику (основному и остальным),
+ * общий план — каждое подключение один раз. Считает база (`crm_plan_facts`, миграция 063).
  */
 export async function withPlanProgress(plans: PlanRow[]) {
   const admin = createAdminClient() as unknown as SupabaseClient<any>;
   const today = todayISODate();
 
   const userIds = Array.from(new Set(plans.map((p) => p.user_id).filter((id): id is string => Boolean(id))));
-  const { data: users } = userIds.length
-    ? await admin.from('users').select('user_id, full_name, login, role, color, is_active').in('user_id', userIds)
-    : { data: [] as PlanUserRef[] };
+  const [{ data: users, error: usersError }, facts] = await Promise.all([
+    userIds.length
+      ? admin.from('users').select('user_id, full_name, login, role, color, is_active').in('user_id', userIds)
+      : Promise.resolve({ data: [] as PlanUserRef[], error: null }),
+    fetchPlanFacts(
+      plans.map((p) => ({
+        plan_id: p.plan_id,
+        user_id: p.scope === 'team' ? null : p.user_id,
+        period_start: p.period_start,
+        period_end: p.period_end,
+      }))
+    ),
+  ]);
+  if (usersError) throw usersError;
   const usersMap = new Map<string, PlanUserRef>(((users || []) as PlanUserRef[]).map((u) => [u.user_id, u]));
 
-  let connections: { manager_id: string | null; assigned_at: string }[] = [];
-  if (plans.length > 0) {
-    const minStart = plans.reduce((m, p) => (p.period_start < m ? p.period_start : m), plans[0].period_start);
-    const maxEnd = plans.reduce((m, p) => (p.period_end > m ? p.period_end : m), plans[0].period_end);
-    const { data } = await admin
-      .from('connections')
-      .select('manager_id, assigned_at')
-      .eq('confirmation_status', 'confirmed')
-      .not('manager_id', 'is', null)
-      .gte('assigned_at', `${minStart}T00:00:00+06:00`)
-      .lt('assigned_at', `${maxEnd}T00:00:00+06:00`);
-    connections = (data || []) as typeof connections;
-  }
-
-  // Дата подключения в поясе Бишкека как «ГГГГ-ММ-ДД»
-  const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bishkek', year: 'numeric', month: '2-digit', day: '2-digit' });
-  const dated = connections.map((c) => ({ manager_id: c.manager_id, day: fmt.format(new Date(c.assigned_at)) }));
-
   return plans.map((p) => {
-    const actual = dated.filter(
-      (c) => c.day >= p.period_start && c.day < p.period_end && (p.scope === 'team' || c.manager_id === p.user_id)
-    ).length;
+    const actual = facts.get(p.plan_id) ?? 0;
     const status = planProgressStatus(actual, p.target_count, p.period_start, p.period_end, today);
     const percent = p.target_count > 0 ? Math.min(999, Math.round((actual / p.target_count) * 100)) : 0;
     return {

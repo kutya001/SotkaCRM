@@ -46,7 +46,8 @@ const emptyCounts = (statuses: readonly string[]) => Object.fromEntries(statuses
  * «Без ответственного» — последней, если такие лиды есть. Порядок — по числу лидов, затем по имени.
  */
 export function buildLeadStatusMatrix(
-  leads: { assigned_to: string | null; status: string }[],
+  /** Лиды или готовые ячейки: `count` — сколько лидов в ячейке (SQL-счетчик `crm_lead_matrix`), по умолчанию 1 */
+  leads: { assigned_to: string | null; status: string; count?: number }[],
   employees: MatrixEmployee[],
   statuses: readonly string[] = LEAD_STATUSES
 ): LeadStatusMatrix {
@@ -76,6 +77,8 @@ export function buildLeadStatusMatrix(
   let inWork = 0;
 
   for (const lead of leads) {
+    const n = lead.count === undefined ? 1 : Math.max(0, Math.trunc(Number(lead.count) || 0));
+    if (n === 0) continue;
     let row: LeadMatrixRow;
     if (!lead.assigned_to) {
       row = unassigned;
@@ -97,14 +100,14 @@ export function buildLeadStatusMatrix(
       }
     }
     if (lead.status in row.counts) {
-      row.counts[lead.status] += 1;
-      totals[lead.status] += 1;
+      row.counts[lead.status] += n;
+      totals[lead.status] += n;
     }
-    row.total += 1;
-    total += 1;
+    row.total += n;
+    total += n;
     if (!CLOSED_STATUSES.has(lead.status)) {
-      row.in_work += 1;
-      inWork += 1;
+      row.in_work += n;
+      inWork += n;
     }
   }
 

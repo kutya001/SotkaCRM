@@ -17,14 +17,14 @@ node scripts/build-openapi.js   # пересобрать public/openapi.json п�
 
 ```bash
 node --experimental-strip-types scripts/verify-lead-status-rules.mjs
-for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel registry-speed; do
+for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel registry-speed aggregates; do
   node --experimental-strip-types "scripts/verify-$s.mjs" || echo "FAIL $s"
 done
 ```
 
 Флаг `--experimental-strip-types` нужен: скрипты импортируют `.ts`-модули из `lib/`, поэтому относительные импорты внутри таких модулей пишутся с расширением `.ts`. Часть скриптов проверяет код текстом (наличие вызовов, токенов в миграциях) — при переименовании функций обновляйте и их.
 
-Без базы и сети работают двенадцать скриптов из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
+Без базы и сети работают тринадцать скриптов из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
 
 ESLint не настроен: `npm run lint` запросит интерактивную настройку.
 
@@ -36,6 +36,7 @@ ESLint не настроен: `npm run lint` запросит интеракти
 - **Реестры** лидов, продавцов и подключений грузятся целиком (фильтры и сортировка — на клиенте) через `loadAllPages` (`lib/api/load-pages.ts`): первая страница показывается сразу, остальные — параллельно; у сервера порядок страниц стабильный (вторичная сортировка по ключу), размер страницы ограничен (лиды 500, подключения 200 — длина URL при `.in`-обогащении). После правки одной записи лиды и продавцы перечитывают только ее (`refreshLeads` / `refreshSellers`), а не весь реестр; загрузки защищены счетчиком последовательности от перезаписи устаревшим ответом.
 - **REST API** `app/api/v1/**/route.ts`. Типовой обработчик: `requirePermission('<модуль>.<действие>')` → валидация zod → вызов сервиса → `apiSuccess` / `apiError` / `handleApiError` из `lib/api/handler.ts`. Часть операций дублируется серверными действиями в `app/<модуль>/actions.ts`.
 - **Сервисы** `lib/services/*` — бизнес-логика, общая для маршрутов и серверных действий. Пишут сервисным клиентом `createAdminClient()` (`lib/supabase/admin.ts`) уже после проверки прав в коде; RLS остается страховкой для прямых запросов. Многие RPC в базе выданы только `service_role`.
+- **Счетчики** (вкладки, карточки, главная, аналитика, профиль, месяцы ЗП, факт планов) считает база: SQL-функции `crm_*` (063) вызываются только через `lib/services/counters.ts` после проверки прав, область — параметром (`null` — все); EXECUTE только у `service_role`. Не считайте записи выборкой в Node — PostgREST отдает не больше 1000 строк. Сбой счетчика — `null` и «—» на странице, а не нули.
 - Идентификаторы в zod проверяйте `PG_UUID_REGEX` из `@/lib/validations`, а не `.uuid()`: у части учетных записей UUID не по RFC.
 
 ### Права (RBAC)

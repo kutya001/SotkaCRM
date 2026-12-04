@@ -28,7 +28,7 @@ import { PhoneDuplicateNotice, hasDuplicates, usePhoneDuplicates } from '@/compo
 import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
 import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
-import { EMPTY_LEAD_STATUS_COUNTS, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
+import { isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
 import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '@/lib/leads/client-name';
 import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
@@ -180,7 +180,8 @@ function LeadsContent() {
   const [userLogin, setUserLogin] = React.useState(user.userLogin);
 
   // Статистика воронки
-  const [stats, setStats] = React.useState<LeadStatusCounts>(EMPTY_LEAD_STATUS_COUNTS);
+  // null — счетчики еще не загружены или не посчитались: вкладки без чисел, а не с нулями
+  const [stats, setStats] = React.useState<LeadStatusCounts | null>(null);
   // Миграции 050/051 применены: новые статусы и даты доступны (до них — скрыты, данные не теряются)
   const [statusSchemaReady, setStatusSchemaReady] = React.useState(true);
   // Миграции 054/055 применены: статус «Пробный период» доступен
@@ -319,7 +320,7 @@ function LeadsContent() {
       if (modalState.selectedLead?.lead_id === leadToDelete.lead_id) {
         setModalState({ isOpen: false, mode: 'view', selectedLead: null });
       }
-      getLeadsStats().then(setStats);
+      getLeadsStats().then(setStats, () => setStats(null));
     } catch (err: any) {
       showToast(err.message || 'Ошибка удаления лида', 'error');
     } finally {
@@ -359,7 +360,8 @@ function LeadsContent() {
     try {
       const [leadsRes, statsRes, consultantsRes, plansRes] = await Promise.all([
         api.leads.getAll({ page: 1, limit: LEADS_PAGE_SIZE, bypassCache }),
-        getLeadsStats(),
+        // Счетчики вкладок не ломают загрузку реестра: при ошибке вкладки без чисел
+        getLeadsStats().catch(() => null),
         getConsultantsList(),
         // Справочник тарифов нужен только для поля «Желаемый тариф» — его ошибка не ломает реестр
         api.leads.getPlanOptions().catch(() => ({ items: [] as LeadPlanOption[] })),
@@ -441,7 +443,7 @@ function LeadsContent() {
           const lead = updated.get(id);
           return lead ? { ...prev, selectedLead: { ...prev.selectedLead!, ...lead } } : prev;
         });
-        getLeadsStats().then(setStats).catch(() => {});
+        getLeadsStats().then(setStats, () => setStats(null));
       } catch {
         await fetchInitialData();
       }
@@ -1401,7 +1403,7 @@ function LeadsContent() {
       }
       dialog.onDone?.();
       setStatusDialog(null);
-      if (single) getLeadsStats().then(setStats);
+      if (single) getLeadsStats().then(setStats, () => setStats(null));
       else await refreshLeads(dialog.leadIds);
     } catch (err: any) {
       showToast(err.message || 'Не удалось сменить статус', 'error');
@@ -1592,7 +1594,7 @@ function LeadsContent() {
       );
       const name = assigneeColumns.find((c) => c.id === columnId)?.label;
       showToast(assignedTo ? `Ответственный: ${name}` : 'Ответственный снят', 'success');
-      getLeadsStats().then(setStats);
+      getLeadsStats().then(setStats, () => setStats(null));
     };
 
     return {
@@ -1838,31 +1840,31 @@ function LeadsContent() {
     const ready = (tabs: DataJournalTab[]) => tabs.filter((t) => statusSchemaReady || (t.id !== 'today' && statusAvailable(t.id)));
     if (!canViewAllLeads && currentUserRole === 'consultant') {
       return ready([
-        { id: 'all', label: 'Все в работе', count: stats.total, icon: LayoutList },
-        { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue, icon: BellRing },
-        { id: 'Назначен', label: 'Назначен', count: stats.assigned, icon: UserCheck },
-        { id: 'Встреча', label: 'Встреча', count: stats.meeting, icon: CalendarClock },
-        { id: 'Перезвонить', label: 'Перезвонить', count: stats.callback, icon: PhoneCall },
-        { id: 'Отложен', label: 'Отложен', count: stats.postponed, icon: PauseCircle },
-        { id: 'Пробный период', label: 'Пробный период', count: stats.trial, icon: Hourglass },
-        { id: 'Нет ответа', label: 'Нет ответа', count: stats.noAnswer, icon: PhoneOff },
-        { id: 'Подписан', label: 'Подписан', count: stats.signed, icon: BadgeCheck },
-        { id: 'Отмена', label: 'Отмена', count: stats.cancelled, icon: XCircle },
+        { id: 'all', label: 'Все в работе', count: stats?.total, icon: LayoutList },
+        { id: 'today', label: 'На сегодня', count: stats ? stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue : undefined, icon: BellRing },
+        { id: 'Назначен', label: 'Назначен', count: stats?.assigned, icon: UserCheck },
+        { id: 'Встреча', label: 'Встреча', count: stats?.meeting, icon: CalendarClock },
+        { id: 'Перезвонить', label: 'Перезвонить', count: stats?.callback, icon: PhoneCall },
+        { id: 'Отложен', label: 'Отложен', count: stats?.postponed, icon: PauseCircle },
+        { id: 'Пробный период', label: 'Пробный период', count: stats?.trial, icon: Hourglass },
+        { id: 'Нет ответа', label: 'Нет ответа', count: stats?.noAnswer, icon: PhoneOff },
+        { id: 'Подписан', label: 'Подписан', count: stats?.signed, icon: BadgeCheck },
+        { id: 'Отмена', label: 'Отмена', count: stats?.cancelled, icon: XCircle },
       ]);
     }
     return ready([
-      { id: 'all', label: 'Все', count: stats.total, icon: LayoutList },
-      { id: 'today', label: 'На сегодня', count: stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue, icon: BellRing },
-      { id: 'Открыт', label: 'Открыт', count: stats.open, icon: Inbox },
-      { id: 'Нет ответа', label: 'Нет ответа', count: stats.noAnswer, icon: PhoneOff },
-      { id: 'Обработан', label: 'Обработан', count: stats.processed, icon: CheckCircle2 },
-      { id: 'Назначен', label: 'Назначен', count: stats.assigned, icon: UserCheck },
-      { id: 'Встреча', label: 'Встреча', count: stats.meeting, icon: CalendarClock },
-      { id: 'Перезвонить', label: 'Перезвонить', count: stats.callback, icon: PhoneCall },
-      { id: 'Отложен', label: 'Отложен', count: stats.postponed, icon: PauseCircle },
-      { id: 'Пробный период', label: 'Пробный период', count: stats.trial, icon: Hourglass },
-      { id: 'Подписан', label: 'Подписан', count: stats.signed, icon: BadgeCheck },
-      { id: 'Отмена', label: 'Отмена', count: stats.cancelled, icon: XCircle },
+      { id: 'all', label: 'Все', count: stats?.total, icon: LayoutList },
+      { id: 'today', label: 'На сегодня', count: stats ? stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue : undefined, icon: BellRing },
+      { id: 'Открыт', label: 'Открыт', count: stats?.open, icon: Inbox },
+      { id: 'Нет ответа', label: 'Нет ответа', count: stats?.noAnswer, icon: PhoneOff },
+      { id: 'Обработан', label: 'Обработан', count: stats?.processed, icon: CheckCircle2 },
+      { id: 'Назначен', label: 'Назначен', count: stats?.assigned, icon: UserCheck },
+      { id: 'Встреча', label: 'Встреча', count: stats?.meeting, icon: CalendarClock },
+      { id: 'Перезвонить', label: 'Перезвонить', count: stats?.callback, icon: PhoneCall },
+      { id: 'Отложен', label: 'Отложен', count: stats?.postponed, icon: PauseCircle },
+      { id: 'Пробный период', label: 'Пробный период', count: stats?.trial, icon: Hourglass },
+      { id: 'Подписан', label: 'Подписан', count: stats?.signed, icon: BadgeCheck },
+      { id: 'Отмена', label: 'Отмена', count: stats?.cancelled, icon: XCircle },
     ]);
   }, [currentUserRole, canViewAllLeads, stats, statusSchemaReady, statusAvailable]);
 

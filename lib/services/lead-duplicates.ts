@@ -6,7 +6,7 @@
 import { createAdminClient } from '@/lib/supabase/admin';
 import { DEFAULT_COUNTRY_CODE, digitsOnly, normalizeNational, toFullDigits } from '@/lib/utils/phone';
 import { isLeadInScope, type LeadActor } from '@/lib/leads/status-rules';
-import { leadPhoneKey } from '@/lib/leads/duplicates';
+import { leadPhoneKey, sellerPhoneVariants } from '@/lib/leads/duplicates';
 
 export interface DuplicateLead {
   lead_id: string;
@@ -55,11 +55,11 @@ export async function findPhoneDuplicates(
       .in('phone', Array.from(new Set([national, key])))
       .order('created_at', { ascending: false })
       .limit(20),
-    // Продавцы платформы хранят национальный номер (9 цифр для Кыргызстана)
+    // Продавцы хранят номер как «+996XXXXXXXXX» (formatSellerPhone); прежние записи — без «+» или 9 цифр
     admin
       .from('sellers')
       .select('seller_phone, seller_name, moderation, manager_id')
-      .in('seller_phone', Array.from(new Set([national, key])))
+      .in('seller_phone', sellerPhoneVariants(key, national))
       .eq('is_deleted_from_source', false)
       .limit(1),
   ]);

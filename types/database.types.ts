@@ -951,6 +951,40 @@ export type Database = {
         Relationships: []
       }
       /** Комментарии к лидам с историей (миграция 048) */
+      sotka_sync_state: {
+        Row: {
+          /** sellers — курсор реестра продавцов (067) */
+          key: string
+          next_offset: number
+          total: number | null
+          last_run_at: string | null
+          last_done_at: string | null
+          last_full_at: string | null
+          last_error: string | null
+          updated_at: string
+        }
+        Insert: {
+          key: string
+          next_offset?: number
+          total?: number | null
+          last_run_at?: string | null
+          last_done_at?: string | null
+          last_full_at?: string | null
+          last_error?: string | null
+          updated_at?: string
+        }
+        Update: {
+          key?: string
+          next_offset?: number
+          total?: number | null
+          last_run_at?: string | null
+          last_done_at?: string | null
+          last_full_at?: string | null
+          last_error?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       mobile_operator_prefixes: {
         Row: {
           /** beeline | o | mega (060) */

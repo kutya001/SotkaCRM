@@ -335,7 +335,7 @@ export async function notifyMaintenanceAccruals(options: MaintenanceNotifyOption
     const userId = p.employee_id || p.user_id;
     if (!userId) continue;
     const seller = p.seller_phone ? sellerMap.get(p.seller_phone) : null;
-    const name = seller?.seller_name || seller?.store || (p.seller_phone ? `+${p.seller_phone}` : 'продавец');
+    const name = seller?.seller_name || seller?.store || (p.seller_phone ? `+${String(p.seller_phone).replace(/^\+/, '')}` : 'продавец');
     const label = seller?.store && seller.store !== name ? `${name} (${seller.store})` : name;
     const month = p.settlement_month || p.accrual_month || '';
     const key = `${userId}:${month}`;

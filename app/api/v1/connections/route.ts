@@ -6,6 +6,7 @@ import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { connectionOwnScopeFilter, loadMaintenanceAssignments, loadParticipants } from '@/lib/services/connections';
 import { currentMonthISO, nextMonthISO } from '@/lib/utils/format';
 import { ilikeAnyFilter } from '@/lib/api/search';
+import { formatSellerPhone } from '@/lib/sotka/normalizers';
 
 export async function GET(req: NextRequest) {
   try {
@@ -178,7 +179,8 @@ export async function POST(req: NextRequest) {
     const supabase = createAdminClient();
     const body = await req.json();
 
-    const sellerPhone = (body.seller_phone || '').replace(/\D/g, '');
+    // Номер продавца — в формате ключа sellers («+996XXXXXXXXX»), иначе подключение не свяжется с продавцом
+    const sellerPhone = formatSellerPhone(body.seller_phone || '');
     if (!sellerPhone) {
       return apiError('Номер телефона продавца обязателен', 'MISSING_PHONE', 400);
     }

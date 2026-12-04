@@ -5,37 +5,18 @@ import { headers } from 'next/headers';
 import { fetchSellerCounts } from '@/lib/services/counters';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAuth, requirePermission, type AuthContext } from '@/lib/auth/check-role';
-import type { Database, UserRole, SellerModerationStatus, ConnectionConfirmationStatus } from '@/types/database.types';
-import {
-  authenticateSotkaAdmin,
-  fetchSellersOverview,
-  fetchSellerDetail,
-  logoutSotkaSession,
-} from '@/lib/services/sotka-api';
+import type { UserRole, SellerModerationStatus, ConnectionConfirmationStatus } from '@/types/database.types';
+import { authenticateSotkaAdmin, fetchSellerDetail, logoutSotkaSession } from '@/lib/services/sotka-api';
+import { syncSotkaSellers } from '@/lib/services/sotka-sync';
 import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
 import { assignSellerToManager, deleteSellerConnections } from '@/lib/services/connections';
 import { applySellersOrder, findSellerByKey, isSellerInScope, sellersOwnScopeFilter } from '@/lib/services/sellers';
-import { refreshSellersHqTotals } from '@/lib/services/hq-totals';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
-import {
-  normalizeSotkaSeller,
-  resolveSotkaPlan,
-  parseDateToISO,
-  extractSellerDetailRegisteredAt,
-  type NormalizedSotkaSeller,
-  type SotkaSellerDetail,
-  type SotkaSellerOverviewItem,
-  SotkaAuthError,
-} from '@/lib/sotka';
+import { type SotkaSellerDetail, SotkaAuthError } from '@/lib/sotka';
 import { ilikeAnyFilter } from '@/lib/api/search';
 
-/** Бюджет времени синхронизации (serverless-функция Vercel) */
+/** Бюджет времени синхронизации продавцов (serverless-функция Vercel, maxDuration маршрута — 60 с) */
 const SYNC_TIME_BUDGET_MS = 20_000;
-/** Сколько детальных карточек Sotka запрашивать за один запуск для дозаполнения даты регистрации */
-const DETAIL_BACKFILL_LIMIT = 40;
-const DETAIL_BACKFILL_CONCURRENCY = 5;
-/** Обновление итогов транзакций Sotka HQ: сначала давно не обновлявшиеся, в пределах бюджета времени */
-const HQ_TOTALS_REFRESH_LIMIT = 120;
 
 export interface LinkedLeadInfo {
   lead_id: string;
@@ -584,13 +565,9 @@ export async function linkSellerToLeadAction(
 }
 
 /**
- * Синхронизация реестра продавцов из внешнего Sotka HQ API
- * GET /api/private/v1/admin/sellers-overview/?offset={offset}&limit={limit}
- * Пакетный upsert в Supabase таблицу 'sellers' по seller_phone
- * с сохранением существующих привязок консультантов (manager_id).
- *
- * Без limit выгружает весь реестр постранично (по 200 — максимум API);
- * с limit — только одну порцию начиная с offset.
+ * Синхронизация реестра продавцов из Sotka HQ (кнопка «Синхронизировать»): общий сервис syncSotkaSellers
+ * (lib/services/sotka-sync.ts) — тот же путь, что и ночной Vercel Cron. Без limit — с позиции курсора до конца
+ * реестра или до бюджета времени (следующий запуск продолжит с того же места); с limit — одна порция с offset.
  */
 export async function syncSellersFromSotka(
   offset = 0,
@@ -598,335 +575,40 @@ export async function syncSellersFromSotka(
 ): Promise<{
   success: boolean;
   syncedCount: number;
-  sellers: NormalizedSotkaSeller[];
   total: number;
+  /** Реестр пройден до конца */
+  done: boolean;
+  /** С какой позиции продолжит следующий запуск */
+  nextOffset: number;
   error?: string;
   errorCode?: string;
 }> {
   let token = '';
   try {
     await requirePermission('sellers.sync');
-    // Запись в sellers/plans разрешена RLS только администратору — после проверки права пишем сервисным клиентом
-    const supabase = createAdminClient();
-    const startedAt = Date.now();
-
-    // 1. Авторизация во внешнем API Sotka
     token = await authenticateSotkaAdmin();
-
-    // 2. Выгрузка продавцов: одна порция (limit задан) или весь реестр постранично
-    const isPartialRequest = limit !== undefined;
-    const PAGE_LIMIT = isPartialRequest ? Math.min(Math.max(limit, 1), 200) : 200;
-    const items: SotkaSellerOverviewItem[] = [];
-    let total = 0;
-    let pageOffset = Math.max(offset, 0);
-    let fetchedAllPages = false;
-
-    for (;;) {
-      const page = await fetchSellersOverview(token, pageOffset, PAGE_LIMIT);
-      total = page.total || 0;
-      items.push(...page.items);
-      pageOffset += page.items.length;
-
-      if (page.items.length < PAGE_LIMIT || pageOffset >= total) {
-        fetchedAllPages = true;
-        break;
-      }
-      if (isPartialRequest || Date.now() - startedAt > SYNC_TIME_BUDGET_MS) break;
-    }
-
-    if (items.length === 0) {
-      return {
-        success: true,
-        syncedCount: 0,
-        sellers: [],
-        total,
-      };
-    }
-
-    // 3. manager_id — локальное назначение CRM: в upsert не передается,
-    // поэтому ON CONFLICT DO UPDATE не затирает консультанта существующих продавцов
-
-    // 4. Справочник тарифов (защита foreign key constraint sellers_plan_id_fkey)
-    const { data: dbPlans } = await supabase
-      .from('plans')
-      .select('plan_id, plan_name');
-
-    const dbPlansMap = new Map<string, string>();
-    const validPlanIds = new Set<string>();
-    if (dbPlans) {
-      for (const p of dbPlans) {
-        validPlanIds.add(p.plan_id);
-        dbPlansMap.set(p.plan_id.toLowerCase(), p.plan_id);
-        dbPlansMap.set(p.plan_name.toLowerCase(), p.plan_id);
-      }
-    }
-
-    // 4.1. Автоматическая предварительная регистрация новых тарифов
-    const plansToUpsertMap = new Map<string, Database['public']['Tables']['plans']['Insert']>();
-    for (const item of items) {
-      const rawPlan = item.plans?.[0];
-      if (
-        rawPlan &&
-        typeof rawPlan === 'string' &&
-        rawPlan.trim() &&
-        rawPlan.trim().toLowerCase() !== 'без тарифа'
-      ) {
-        const cleanName = rawPlan.trim();
-        const resolved = resolveSotkaPlan(cleanName, dbPlansMap, validPlanIds);
-        if (!resolved.planId || !validPlanIds.has(resolved.planId)) {
-          const cleanSlug = cleanName
-            .toUpperCase()
-            .replace(/[^A-Z0-9А-ЯЁ]/gi, '')
-            .slice(0, 16);
-          const newPlanId = `PLN-${cleanSlug || 'CUSTOM'}`;
-          plansToUpsertMap.set(newPlanId, {
-            plan_id: newPlanId,
-            plan_name: cleanName,
-            price: 0, // цену задает администратор в «Тарифах»; до этого тариф не платный и бонус ждет (066)
-            billing_period: 'Месяц',
-            description: 'Автоматически зарегистрирован при синхронизации Sotka API: укажите цену',
-            is_active: true,
-            updated_at: new Date().toISOString(),
-          });
-          validPlanIds.add(newPlanId);
-          dbPlansMap.set(newPlanId.toLowerCase(), newPlanId);
-          dbPlansMap.set(cleanName.toLowerCase(), newPlanId);
-        }
-      }
-    }
-
-    if (plansToUpsertMap.size > 0) {
-      try {
-        await supabase
-          .from('plans')
-          .upsert(Array.from(plansToUpsertMap.values()), { onConflict: 'plan_id' });
-      } catch (planErr) {
-        console.warn('[syncSellersFromSotka] Не удалось предварительно зарегистрировать тарифы:', planErr);
-      }
-    }
-
-    // 5. Нормализация полученных продавцов
-    const normalizedSellers: NormalizedSotkaSeller[] = items.map((item) =>
-      normalizeSotkaSeller(item, {
-        dbPlansMap,
-        validPlanIds,
-        preservedManagerId: null,
-      })
-    );
-
-    // 6. Гарантированная дедупликация по первичному ключу seller_phone
-    // во избежание ошибки Postgres: ON CONFLICT DO UPDATE command cannot affect row a second time
-    const dedupedByPhoneMap = new Map<string, Database['public']['Tables']['sellers']['Insert']>();
-    for (const s of normalizedSellers) {
-      if (!s.seller_phone) continue;
-      const row: Database['public']['Tables']['sellers']['Insert'] = {
-        seller_phone: s.seller_phone,
-        seller_name: s.seller_name,
-        store: s.store,
-        plan_id: s.plan_id,
-        plan_name: s.plan_name,
-        balance: s.balance,
-        moderation: s.moderation,
-        is_active: s.is_active,
-        registered_at: s.registered_at,
-        last_activity: s.last_activity,
-        employees_count: s.employees_count,
-        outlets_count: s.outlets_count,
-        brands: s.brands,
-        organization_id: s.organization_id || null,
-        synced_at: s.synced_at || new Date().toISOString(),
-        is_deleted_from_source: false,
-      };
-
-      const existing = dedupedByPhoneMap.get(s.seller_phone);
-      if (existing) {
-        // При наличии дубликатов по номеру объединяем свойства с приоритетом активности
-        dedupedByPhoneMap.set(s.seller_phone, {
-          ...existing,
-          ...row,
-          is_active: Boolean(existing.is_active || row.is_active),
-          store: row.store || existing.store,
-          organization_id: row.organization_id || existing.organization_id || null,
-          brands: row.brands || existing.brands || null,
-          registered_at: row.registered_at || existing.registered_at || null,
-          last_activity: row.last_activity || existing.last_activity || null,
-        });
-      } else {
-        dedupedByPhoneMap.set(s.seller_phone, row);
-      }
-    }
-
-    const uniqueSellers = Array.from(dedupedByPhoneMap.values());
-
-    // 6.1. Дата регистрации и последняя активность: если реестр Sotka их не передал,
-    // сохраняем уже известные значения (upsert иначе затер бы их пустыми)
-    const knownDates = new Map<string, { registered_at: string | null; last_activity: string | null }>();
-    const phones = uniqueSellers.map((s) => s.seller_phone);
-    for (let i = 0; i < phones.length; i += 200) {
-      const { data: known } = await supabase
-        .from('sellers')
-        .select('seller_phone, registered_at, last_activity')
-        .in('seller_phone', phones.slice(i, i + 200));
-      for (const k of known || []) {
-        knownDates.set(k.seller_phone, { registered_at: k.registered_at, last_activity: k.last_activity });
-      }
-    }
-    for (const s of uniqueSellers) {
-      const known = knownDates.get(s.seller_phone);
-      if (!s.registered_at && known?.registered_at) s.registered_at = known.registered_at;
-      if (!s.last_activity && known?.last_activity) s.last_activity = known.last_activity;
-    }
-
-    // 6.2. Нет даты регистрации ни в реестре, ни в CRM — берем из детальной карточки
-    // GET /api/private/v1/admin/sellers-overview/{organization_id}/ (platform.registered_at).
-    // Ограничено по количеству за один запуск: остальные дозаполнятся при следующих синхронизациях.
-    const missingRegistration = uniqueSellers
-      .filter((s) => !s.registered_at && s.organization_id)
-      .slice(0, DETAIL_BACKFILL_LIMIT);
-    for (let i = 0; i < missingRegistration.length; i += DETAIL_BACKFILL_CONCURRENCY) {
-      if (Date.now() - startedAt > SYNC_TIME_BUDGET_MS) break;
-      await Promise.all(
-        missingRegistration.slice(i, i + DETAIL_BACKFILL_CONCURRENCY).map(async (s) => {
-          try {
-            const detail = await fetchSellerDetail(token, s.organization_id as string);
-            s.registered_at = extractSellerDetailRegisteredAt(detail);
-            if (!s.last_activity) {
-              s.last_activity = parseDateToISO(detail?.platform?.last_activity);
-            }
-          } catch (detailErr: any) {
-            console.warn(
-              `[syncSellersFromSotka] Детальная карточка организации ${s.organization_id} недоступна:`,
-              detailErr?.message
-            );
-          }
-        })
-      );
-    }
-
-    // 7. Сохранение пакетами (чанками) по 50 записей для предотвращения лимита параметров Postgres
-    const CHUNK_SIZE = 50;
-    let savedCount = 0;
-    let hasDeletedFromSourceCol = true;
-
-    for (let i = 0; i < uniqueSellers.length; i += CHUNK_SIZE) {
-      let chunk = uniqueSellers.slice(i, i + CHUNK_SIZE);
-      if (!hasDeletedFromSourceCol) {
-        chunk = chunk.map(({ is_deleted_from_source, ...rest }: any) => rest);
-      }
-
-      let { error: chunkUpsertErr } = await supabase
-        .from('sellers')
-        .upsert(chunk, { onConflict: 'seller_phone', ignoreDuplicates: false });
-
-      // Грациозный fallback: если колонка is_deleted_from_source еще не создана в БД
-      if (chunkUpsertErr && chunkUpsertErr.message?.includes('is_deleted_from_source')) {
-        console.warn(
-          `[syncSellersFromSotka] Колонка is_deleted_from_source отсутствует в схеме БД. Повторяем сохранение без нее...`
-        );
-        hasDeletedFromSourceCol = false;
-        const sanitizedChunk = chunk.map(({ is_deleted_from_source, ...rest }: any) => rest);
-        const retryRes = await supabase
-          .from('sellers')
-          .upsert(sanitizedChunk, { onConflict: 'seller_phone', ignoreDuplicates: false });
-        chunkUpsertErr = retryRes.error;
-      }
-
-      if (chunkUpsertErr) {
-        console.error(
-          `[syncSellersFromSotka] Ошибка при сохранении чанка [${i}..${i + chunk.length}]:`,
-          chunkUpsertErr
-        );
-        throw new Error(`Ошибка сохранения продавцов в базу данных: ${chunkUpsertErr.message}`);
-      }
-      savedCount += chunk.length;
-    }
-
-    // 7.1. Итоги транзакций Sotka HQ (пополнения / списания по успешным операциям) из детальной
-    // карточки продавца: сначала без итогов, затем устаревшие — в пределах бюджета времени.
-    // Остальные дозаполняет реестр продавцов (POST /api/v1/sellers/hq-totals) и вкладка транзакций.
-    try {
-      const hq = await refreshSellersHqTotals({
-        token,
-        phones,
-        staleHours: 24,
-        limit: HQ_TOTALS_REFRESH_LIMIT,
-        timeBudgetMs: SYNC_TIME_BUDGET_MS,
-        startedAt,
-      });
-      console.log(`[Sellers Sync] Итоги транзакций Sotka HQ обновлены: ${hq.refreshed} из ${hq.queued}`);
-    } catch (hqErr: any) {
-      console.warn('[syncSellersFromSotka] Не удалось обновить итоги транзакций Sotka HQ:', hqErr?.message);
-    }
-
-    // 8. Выявление продавцов, удаленных во внешнем Sotka HQ API (Soft-delete).
-    // Только если выгружен весь список Sotka: при частичной синхронизации (offset/limit)
-    // все продавцы вне порции ошибочно помечались бы удаленными.
-    // Синхронизированные продавцы уже получили is_deleted_from_source = false в upsert.
-    const syncedOrgIds = items
-      .map((item) => (item.organization_id !== undefined && item.organization_id !== null ? String(item.organization_id) : ''))
-      .filter(Boolean);
-    const isFullPass = offset === 0 && fetchedAllPages && items.length >= (total || 0);
-
-    if (isFullPass && syncedOrgIds.length > 0 && hasDeletedFromSourceCol) {
-      try {
-        const syncedSet = new Set(syncedOrgIds);
-        const phonesToMarkDeleted: string[] = [];
-
-        // Постраничное чтение: PostgREST по умолчанию отдает не более 1000 строк
-        const PAGE_SIZE = 1000;
-        for (let from = 0; ; from += PAGE_SIZE) {
-          const { data: page, error: pageErr } = await supabase
-            .from('sellers')
-            .select('seller_phone, organization_id')
-            .not('organization_id', 'is', null)
-            .order('seller_phone')
-            .range(from, from + PAGE_SIZE - 1);
-
-          if (pageErr) throw pageErr;
-          for (const ls of page || []) {
-            if (ls.organization_id && !syncedSet.has(String(ls.organization_id))) {
-              phonesToMarkDeleted.push(ls.seller_phone);
-            }
-          }
-          if (!page || page.length < PAGE_SIZE) break;
-        }
-
-        const UPDATE_CHUNK = 200;
-        for (let i = 0; i < phonesToMarkDeleted.length; i += UPDATE_CHUNK) {
-          const { error: markErr } = await supabase
-            .from('sellers')
-            .update({ is_deleted_from_source: true })
-            .in('seller_phone', phonesToMarkDeleted.slice(i, i + UPDATE_CHUNK));
-          if (markErr) throw markErr;
-        }
-      } catch (softDelErr) {
-        console.warn('[syncSellersFromSotka] Ошибка при актуализации is_deleted_from_source:', softDelErr);
-      }
-    }
-
-    // Подробное серверное логирование
-    console.log(
-      `[Sellers Sync] Получено от API: ${items.length} из ${total}, уникальных после дедупликации: ${uniqueSellers.length}, успешно сохранено: ${savedCount}, без даты регистрации: ${uniqueSellers.filter((s) => !s.registered_at).length}`
-    );
+    const res = await syncSotkaSellers({
+      token,
+      offset: limit !== undefined ? offset : undefined,
+      limit,
+      startedAt: Date.now(),
+      timeBudgetMs: SYNC_TIME_BUDGET_MS,
+    });
 
     revalidatePath('/sellers');
     revalidatePath('/leads');
     revalidatePath('/analytics');
     revalidatePath('/');
 
-    return {
-      success: true,
-      syncedCount: uniqueSellers.length,
-      sellers: normalizedSellers,
-      total,
-    };
+    return { success: true, syncedCount: res.syncedCount, total: res.total, done: res.done, nextOffset: res.nextOffset };
   } catch (err: any) {
     console.error('[syncSellersFromSotka] Сбой синхронизации продавцов:', err);
     return {
       success: false,
       syncedCount: 0,
-      sellers: [],
       total: 0,
+      done: false,
+      nextOffset: 0,
       error: err.message || 'Ошибка синхронизации продавцов с Sotka API',
       errorCode: err instanceof SotkaAuthError ? err.code : undefined,
     };

@@ -11,6 +11,22 @@ import { deleteSellerConnections } from '@/lib/services/connections';
  * Продавец по номеру или organization_id. Два точных .eq() вместо строкового .or():
  * запятые и скобки в идентификаторе из адреса не меняют фильтр PostgREST.
  */
+/** Поля карточки продавца, которые синхронизирует Sotka HQ: в CRM они только для чтения */
+const SOTKA_SELLER_FIELDS = [
+  'seller_phone',
+  'seller_name',
+  'store',
+  'plan_id',
+  'plan_name',
+  'moderation',
+  'is_active',
+  'brands',
+  'outlets_count',
+  'employees_count',
+  'balance',
+  'organization_id',
+] as const;
+
 async function findSellerRow(supabase: ReturnType<typeof createAdminClient>, key: string) {
   for (const field of ['seller_phone', 'organization_id'] as const) {
     const { data, error } = await supabase.from('sellers').select('*').eq(field, key).limit(1);
@@ -57,35 +73,25 @@ export async function PATCH(
     const ctx = await requireAuth();
     const body = await req.json();
 
-    const allowedFields = [
-      'seller_name',
-      'store',
-      'plan_id',
-      'plan_name',
-      'moderation',
-      'is_active',
-      'manager_id',
-      'brands',
-      'outlets_count',
-      'employees_count',
-    ];
-
-    const updates: Record<string, any> = {};
-    for (const field of allowedFields) {
-      if (field !== 'manager_id' && body[field] !== undefined) {
-        updates[field] = body[field];
-      }
+    // Карточка продавца приходит из Sotka: эти поля меняет только синхронизация, иначе она их перезапишет.
+    // В CRM у продавца меняется только консультант (локальное назначение).
+    const sotkaFields = SOTKA_SELLER_FIELDS.filter((field) => body[field] !== undefined);
+    if (sotkaFields.length > 0) {
+      return apiError(
+        'Данные продавца приходят из Sotka и меняются только синхронизацией. В CRM можно сменить только консультанта.',
+        'SOTKA_FIELDS_READ_ONLY',
+        422
+      );
     }
 
     const changesManager = body.manager_id !== undefined;
-    const changesFields = Object.keys(updates).length > 0;
-
-    // Смена консультанта — право «sellers.assign»; остальные поля карточки — «sellers.edit»
-    if (changesManager && !ctx.can('sellers.assign')) {
-      throw new PermissionError(`Недостаточно прав. Требуется: ${PERMISSION_LABELS['sellers.assign']}.`);
+    if (!changesManager) {
+      return apiError('Нечего изменить: укажите консультанта (manager_id)', 'NOTHING_TO_UPDATE', 400);
     }
-    if ((changesFields || !changesManager) && !ctx.can('sellers.edit')) {
-      throw new PermissionError(`Недостаточно прав. Требуется: ${PERMISSION_LABELS['sellers.edit']}.`);
+
+    // Смена консультанта — право «sellers.assign»
+    if (!ctx.can('sellers.assign')) {
+      throw new PermissionError(`Недостаточно прав. Требуется: ${PERMISSION_LABELS['sellers.assign']}.`);
     }
 
     const supabase = createAdminClient();
@@ -100,23 +106,9 @@ export async function PATCH(
       return apiError('Продавец вне вашей области видимости', 'FORBIDDEN', 403);
     }
 
-    if (changesManager) {
-      const assignRes = await assignSellerManager(current.seller_phone, body.manager_id);
-      if (!assignRes.success) {
-        return apiError(assignRes.error || 'Ошибка назначения консультанта', 'ASSIGN_FAILED', 400);
-      }
-    }
-
-    if (changesFields) {
-      const { data: updated, error } = await supabase
-        .from('sellers')
-        .update(updates as any)
-        .eq('seller_phone', current.seller_phone)
-        .select('*')
-        .single();
-
-      if (error) throw error;
-      return apiSuccess(updated);
+    const assignRes = await assignSellerManager(current.seller_phone, body.manager_id);
+    if (!assignRes.success) {
+      return apiError(assignRes.error || 'Ошибка назначения консультанта', 'ASSIGN_FAILED', 400);
     }
 
     const { data: refreshed } = await supabase

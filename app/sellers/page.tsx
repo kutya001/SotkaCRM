@@ -553,7 +553,14 @@ export default function SellersPage() {
       try {
         localStorage.setItem('crm_last_sotka_sync', syncedAtIso);
       } catch {}
-      showToast(`Синхронизация завершена: ${data.synced_count} продавцов (всего ${data.total_available})`, 'success');
+      if (data.done === false) {
+        showToast(
+          `Синхронизировано ${data.synced_count} продавцов, пройдено ${data.next_offset ?? 0} из ${data.total_available}. Нажмите еще раз — синхронизация продолжится с этого места.`,
+          'info'
+        );
+      } else {
+        showToast(`Синхронизация завершена: ${data.synced_count} продавцов (всего ${data.total_available})`, 'success');
+      }
       await fetchSellersData(1, '', true);
     } catch (err: any) {
       showToast(err.message || 'Сбой при обращении к API Sotka', 'error');

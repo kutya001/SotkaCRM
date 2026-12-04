@@ -10,6 +10,16 @@ export function leadPhoneKey(phone: string | null | undefined, countryCode?: str
   return fullDigitsFrom(phone, countryCode || undefined);
 }
 
+/**
+ * Варианты записи номера продавца для поиска: ключ продавца «+996XXXXXXXXX» (formatSellerPhone, синхронизация
+ * Sotka), а также полный номер без «+» и национальный — как у записей, созданных до единого формата.
+ */
+export function sellerPhoneVariants(fullDigits: string, national?: string | null): string[] {
+  const digits = (fullDigits || '').replace(/\D/g, '');
+  if (!digits) return [];
+  return Array.from(new Set([`+${digits}`, digits, ...(national ? [national.replace(/\D/g, '')] : [])].filter(Boolean)));
+}
+
 /** Сколько лидов с каждым номером (в выборке, которую видит сотрудник) */
 export function countPhoneKeys(leads: { phone: string | null; country_code?: string | null }[]): Map<string, number> {
   const counts = new Map<string, number>();

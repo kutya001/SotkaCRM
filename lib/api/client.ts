@@ -4,6 +4,7 @@
  * In-Memory SWR-кэширования (0ms latency на cache hit) и автоматической инвалидации.
  */
 import type { LeadPlanOption } from '@/lib/leads/profile';
+import { NETWORK_ERROR_MESSAGE, httpStatusMessage } from '@/lib/api/network-errors';
 import type { LeadStatusMatrix } from '@/lib/leads/matrix';
 import type { SalesCatalog } from '@/lib/sales/catalog';
 import type { LeadEventDto } from '@/lib/leads/history';
@@ -93,10 +94,21 @@ async function executeFetch<T>(
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(endpoint, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      ...options,
+      headers,
+    });
+  } catch (fetchErr) {
+    // Отмена запроса — не ошибка сети
+    if ((fetchErr as { name?: string })?.name === 'AbortError') throw fetchErr;
+    // «Failed to fetch» / «Load failed»: запрос не дошел до сервера
+    const err = new Error(NETWORK_ERROR_MESSAGE) as Error & { code?: string; status: number };
+    err.code = 'NETWORK_ERROR';
+    err.status = 0;
+    throw err;
+  }
 
   const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
   let data: any = null;
@@ -120,14 +132,10 @@ async function executeFetch<T>(
   }
 
   if (!response.ok) {
-    let errorMsg = 'Ошибка сетевого запроса';
-    if (typeof data === 'object' && data !== null) {
-      errorMsg = data.error || data.message || response.statusText || errorMsg;
-    } else if (typeof data === 'string' && data.trim().length > 0) {
-      const cleanText = data.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
-      errorMsg = cleanText.length > 200 ? `${cleanText.slice(0, 200)}...` : (cleanText || response.statusText || errorMsg);
-    } else {
-      errorMsg = response.statusText || errorMsg;
+    // Сообщение сервера (JSON API) — как есть; HTML-страница ошибки шлюза или пустой ответ — понятный текст по коду
+    let errorMsg = httpStatusMessage(response.status);
+    if (typeof data === 'object' && data !== null && (data.error || data.message)) {
+      errorMsg = String(data.error || data.message);
     }
 
     const err = new Error(errorMsg) as Error & {

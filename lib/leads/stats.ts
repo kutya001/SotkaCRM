@@ -18,6 +18,8 @@ export interface LeadStatusCounts {
   callbackDue: number;
   /** «Встреча» сегодня */
   meetingsToday: number;
+  /** «Встреча» сегодня или уже прошедшая — итог встречи не внесен (входит в «На сегодня») */
+  meetingsDue: number;
   /** «Отложен» */
   postponed: number;
   /** «Отложен», дата возврата которого наступила (сегодня или раньше) */
@@ -40,6 +42,7 @@ export const EMPTY_LEAD_STATUS_COUNTS: LeadStatusCounts = {
   cancelled: 0,
   callbackDue: 0,
   meetingsToday: 0,
+  meetingsDue: 0,
   postponed: 0,
   postponedDue: 0,
   trial: 0,
@@ -101,6 +104,11 @@ export function isMeetingToday(row: LeadStatsRow, now: Date = new Date()): boole
   return t >= start && t < end;
 }
 
+/** Встреча сегодня или уже прошла, а статус все еще «Встреча»: пора внести итог */
+export function isMeetingDue(row: LeadStatsRow, now: Date = new Date()): boolean {
+  return row.status === 'Встреча' && Boolean(row.meeting_at) && Date.parse(row.meeting_at as string) < bishkekDayBounds(now).end;
+}
+
 /** Отложенный лид: дата возврата наступила (сегодня или раньше) */
 export function isPostponedDue(row: LeadStatsRow, now: Date = new Date()): boolean {
   return row.status === 'Отложен' && Boolean(row.postponed_until) && Date.parse(row.postponed_until as string) < bishkekDayBounds(now).end;
@@ -112,11 +120,16 @@ export function isTrialDue(row: LeadStatsRow, now: Date = new Date()): boolean {
 }
 
 /**
- * Вкладка «На сегодня»: встречи сегодня, звонки, срок которых наступил, отложенные лиды, к которым пора
- * вернуться, и заканчивающиеся пробные периоды
+ * Вкладка «На сегодня»: встречи сегодня и прошедшие без итога, звонки, срок которых наступил, отложенные лиды,
+ * к которым пора вернуться, и заканчивающиеся пробные периоды
  */
 export function isLeadDueToday(row: LeadStatsRow, now: Date = new Date()): boolean {
-  return isCallbackDue(row, now) || isMeetingToday(row, now) || isPostponedDue(row, now) || isTrialDue(row, now);
+  return isCallbackDue(row, now) || isMeetingDue(row, now) || isPostponedDue(row, now) || isTrialDue(row, now);
+}
+
+/** Число лидов вкладки «На сегодня» */
+export function dueTodayCount(counts: LeadStatusCounts): number {
+  return counts.callbackDue + counts.meetingsDue + counts.postponedDue + counts.trialDue;
 }
 
 export function countLeadStatuses(rows: LeadStatsRow[], now: Date = new Date()): LeadStatusCounts {
@@ -126,6 +139,7 @@ export function countLeadStatuses(rows: LeadStatsRow[], now: Date = new Date()):
     if (key) counts[key]++;
     if (isCallbackDue(row, now)) counts.callbackDue++;
     if (isMeetingToday(row, now)) counts.meetingsToday++;
+    if (isMeetingDue(row, now)) counts.meetingsDue++;
     if (isTrialDue(row, now)) counts.trialDue++;
     if (isPostponedDue(row, now)) counts.postponedDue++;
   }
@@ -172,6 +186,8 @@ export interface LeadCountsAggregate {
   by_status?: Record<string, number>;
   callback_due?: number;
   meetings_today?: number;
+  /** Встречи сегодня и прошедшие (миграция 064) */
+  meetings_due?: number;
   postponed_due?: number;
   trial_due?: number;
   created_today?: number;
@@ -199,6 +215,7 @@ export function leadCountsFromAggregate(raw: unknown): LeadStatusCounts {
   }
   counts.callbackDue = toCount(agg.callback_due);
   counts.meetingsToday = toCount(agg.meetings_today);
+  counts.meetingsDue = toCount(agg.meetings_due);
   counts.postponedDue = toCount(agg.postponed_due);
   counts.trialDue = toCount(agg.trial_due);
   return counts;

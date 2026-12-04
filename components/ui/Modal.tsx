@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils/cn';
  * Единая оболочка модальных окон CRM.
  *  - портал в document.body, блокировка прокрутки страницы, role="dialog"
  *  - Escape закрывает верхнее окно стека, клик по подложке — текущее
+ *  - окно с введенным текстом (guardUnsaved) перед закрытием подложкой, свайпом или Escape спрашивает «Отменить изменения?»
  *  - на ПК — центрированный островок, на мобильном — bottom sheet
  *  - шапка: тонированная иконка + заголовок + подзаголовок + крестик; прокручиваемое тело; липкий футер
  */
@@ -124,6 +125,21 @@ export interface ModalProps {
   /** Без кнопки-крестика (подтверждения) */
   hideClose?: boolean;
   className?: string;
+  /**
+   * Защита введенного: если в окне печатали, закрытие подложкой, свайпом вниз или Escape сначала спрашивает
+   * «Отменить изменения?». Крестик и кнопки окна закрывают сразу. По умолчанию — у форм (formId).
+   * Поля поиска и фильтров внутри окна помечайте `data-discard-ignore`.
+   */
+  guardUnsaved?: boolean;
+}
+
+/** Заполнено ли в окне хоть одно текстовое поле (кроме помеченных data-discard-ignore) */
+function hasFilledField(panel: HTMLElement | null): boolean {
+  if (!panel) return false;
+  const fields = panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+    'textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="file"])'
+  );
+  return Array.from(fields).some((el) => !el.closest('[data-discard-ignore]') && el.value.trim() !== '');
 }
 
 export function Modal({
@@ -150,11 +166,41 @@ export function Modal({
   onSubmit,
   hideClose = false,
   className,
+  guardUnsaved: guardUnsavedProp,
 }: ModalProps) {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
-  useModalBehavior(open, onClose, { closeOnEscape, busy });
   const closeOnOverlay = closeOnOverlayProp ?? !formId;
+  const guardUnsaved = guardUnsavedProp ?? Boolean(formId);
+
+  // Защита введенного: печатали ли в окне и открыт ли вопрос «Отменить изменения?»
+  const dirtyRef = React.useRef(false);
+  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
+  const confirmDiscardRef = React.useRef(false);
+  confirmDiscardRef.current = confirmDiscard;
+  React.useEffect(() => {
+    if (!open) return;
+    dirtyRef.current = false;
+    setConfirmDiscard(false);
+  }, [open]);
+  const markDirty = (e: React.FormEvent) => {
+    if (!(e.target as HTMLElement).closest?.('[data-discard-ignore]')) dirtyRef.current = true;
+  };
+  /** Есть что терять: в окне печатали, и текстовые поля не пусты (после отправки комментария поле очищается) */
+  const hasUnsaved = () => guardUnsaved && dirtyRef.current && hasFilledField(panelRef.current);
+  /** Мягкое закрытие (подложка, свайп, Escape): с введенным текстом — сначала вопрос; Escape при вопросе — остаться */
+  const requestClose = () => {
+    if (confirmDiscardRef.current) {
+      setConfirmDiscard(false);
+      return;
+    }
+    if (hasUnsaved()) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  };
+  useModalBehavior(open, requestClose, { closeOnEscape, busy });
 
   const titleId = React.useId();
   const overlayMouseDownTarget = React.useRef<EventTarget | null>(null);
@@ -180,7 +226,12 @@ export function Modal({
     swipe.current.active = false;
     const fast = dy > 40 && Date.now() - startAt < 250;
     const panel = panelRef.current;
-    if (dy > 110 || fast) {
+    if ((dy > 110 || fast) && hasUnsaved()) {
+      // Введенное не теряется: шторка возвращается, окно спрашивает
+      panel.style.transition = 'transform 0.2s ease-out';
+      panel.style.transform = '';
+      setConfirmDiscard(true);
+    } else if (dy > 110 || fast) {
       panel.style.transition = 'transform 0.18s ease-in';
       panel.style.transform = 'translateY(110%)';
       window.setTimeout(() => {
@@ -235,7 +286,7 @@ export function Modal({
   const handleOverlayClick = (e: React.MouseEvent) => {
     // Закрываем только если и нажатие, и отпускание были на подложке (а не выделение текста в окне)
     if (!closeOnOverlay || busy) return;
-    if (e.target === e.currentTarget && overlayMouseDownTarget.current === e.currentTarget) onClose();
+    if (e.target === e.currentTarget && overlayMouseDownTarget.current === e.currentTarget) requestClose();
   };
 
   const body = (
@@ -261,6 +312,7 @@ export function Modal({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         onKeyDown={handlePanelKeyDown}
+        onInput={guardUnsaved ? markDirty : undefined}
         className={cn(
           // dvh — высота видимой области (без панелей браузера на телефоне)
           'relative w-full max-h-[92vh] max-h-[92dvh] lg:max-h-[90vh] flex flex-col outline-none bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 shadow-2xl overflow-hidden animate-in duration-200',
@@ -331,6 +383,40 @@ export function Modal({
           </form>
         ) : (
           body
+        )}
+
+        {confirmDiscard && (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Отменить изменения?"
+            className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-sm animate-in fade-in duration-150"
+          >
+            <div className="w-full max-w-xs text-center space-y-3">
+              <p className="text-sm font-bold text-zinc-900 dark:text-zinc-100">Отменить изменения?</p>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">Введенный текст не сохранится.</p>
+              <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => setConfirmDiscard(false)}
+                  className="h-10 px-4 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 transition-opacity"
+                >
+                  Продолжить ввод
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDiscard(false);
+                    onClose();
+                  }}
+                  className="h-10 px-4 rounded-xl text-xs font-semibold bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/30 hover:bg-rose-500/15 transition-colors"
+                >
+                  Отменить изменения
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {footer && (

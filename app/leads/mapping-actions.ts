@@ -5,6 +5,10 @@ import { requireAuth } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
 import { ilikeAnyFilter } from '@/lib/api/search';
+import { phoneQueryDigits } from '@/lib/utils/table-search';
+
+/** Сколько продавцов показывает окно привязки за один поиск */
+const MAPPING_SELLERS_LIMIT = 50;
 
 export interface AvailableSellerItem {
   seller_phone: string;
@@ -42,7 +46,7 @@ export interface LinkLeadResult {
  */
 export async function getAvailableSellersForMapping(
   searchQuery = ''
-): Promise<{ sellers: AvailableSellerItem[]; error?: string }> {
+): Promise<{ sellers: AvailableSellerItem[]; error?: string; /** Найдено больше, чем показано — уточните поиск */ limited?: boolean }> {
   const ctx = await requireAuth().catch(() => null);
   if (!ctx) {
     return { sellers: [], error: 'Пользователь не аутентифицирован' };
@@ -112,14 +116,16 @@ export async function getAvailableSellersForMapping(
     query = query.not('seller_phone', 'in', `(${linkedPhones.map((p) => `"${p}"`).join(',')})`);
   }
 
-  // Поиск по ФИО, магазину или телефону
+  // Поиск по ФИО, магазину или телефону. Номер — по цифрам: «0700 123 456» и «+996 700…» находят «+996700123456»
   if (searchQuery.trim()) {
-    query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], searchQuery));
+    const digits = phoneQueryDigits(searchQuery);
+    const term = digits ? digits.replace(/^0+/, '') || digits : searchQuery;
+    query = query.or(ilikeAnyFilter(['seller_phone', 'seller_name', 'store'], term));
   }
 
   query = query
     .order('registered_at', { ascending: false, nullsFirst: false })
-    .limit(50);
+    .limit(MAPPING_SELLERS_LIMIT);
 
   const { data: sellersData, error: sellersError } = await query;
 
@@ -177,7 +183,7 @@ export async function getAvailableSellersForMapping(
     };
   });
 
-  return { sellers: enriched };
+  return { sellers: enriched, limited: enriched.length >= MAPPING_SELLERS_LIMIT };
 }
 
 /**

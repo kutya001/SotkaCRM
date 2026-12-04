@@ -689,6 +689,8 @@ export function EntityModal<T extends Record<string, any>>({
       tone={mode === 'create' ? 'info' : 'neutral'}
       size="2xl"
       busy={isSubmitting}
+      // Создание и правка: введенное не теряется от касания мимо окна или свайпа
+      guardUnsaved={mode !== 'view'}
       headerRight={
         mode === 'view' && Boolean(onSave) ? (
           <Button variant="secondary" size="sm" onClick={() => setMode('edit')} leftIcon={<Pencil className="w-3.5 h-3.5" strokeWidth={1.75} />} title="Редактировать запись">

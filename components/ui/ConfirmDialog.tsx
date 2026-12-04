@@ -76,6 +76,8 @@ export function ConfirmDialog({
       size="md"
       level={level}
       busy={isWorking}
+      // С полями (причина, комментарий, дата) — введенное не теряется от касания мимо окна
+      guardUnsaved={Boolean(children)}
       hideClose
       footer={
         <>

@@ -51,6 +51,8 @@ export function LeadSellerMappingModal({
 
   const [searchQuery, setSearchQuery] = React.useState('');
   const [sellers, setSellers] = React.useState<AvailableSellerItem[]>([]);
+  // Найдено больше, чем показано (первые 50)
+  const [limited, setLimited] = React.useState(false);
   const [selectedSeller, setSelectedSeller] = React.useState<AvailableSellerItem | null>(null);
   const [selectedManagerId, setSelectedManagerId] = React.useState<string>('');
   const [isLoading, setIsLoading] = React.useState(false);
@@ -65,7 +67,10 @@ export function LeadSellerMappingModal({
       try {
         const res = await getAvailableSellersForMapping(query);
         if (res.error) showToast(res.error, 'error');
-        else setSellers(res.sellers);
+        else {
+          setSellers(res.sellers);
+          setLimited(Boolean(res.limited));
+        }
       } catch {
         showToast('Не удалось загрузить доступных продавцов', 'error');
       } finally {
@@ -75,12 +80,17 @@ export function LeadSellerMappingModal({
     [showToast]
   );
 
+  // Номер лида — в поиске сразу: клиент обычно регистрируется в Sotka с тем же номером
+  const leadPhoneQuery = lead?.phone ? String(lead.phone).replace(/\D/g, '') : '';
+
   React.useEffect(() => {
     if (isOpen && lead) {
       setSelectedManagerId(lead.assigned_to || currentUserId || '');
-      loadAvailableSellers('');
       setSelectedSeller(null);
-      setSearchQuery('');
+      // Список загрузит эффект поиска ниже; до ответа — «Поиск продавцов…», а не «не найдены»
+      setSellers([]);
+      setIsLoading(true);
+      setSearchQuery(lead.phone ? String(lead.phone).replace(/\D/g, '') : '');
       setStaffOpen(false);
       setComment('');
     }
@@ -229,7 +239,8 @@ export function LeadSellerMappingModal({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Поиск по магазину, имени продавца или телефону..."
+              placeholder="Магазин, имя продавца или телефон"
+              aria-label="Поиск продавца"
               className="w-full h-10 pl-10 pr-4 text-xs bg-zinc-100/70 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700/60 rounded-xl text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100 transition-all"
             />
           </div>
@@ -243,10 +254,33 @@ export function LeadSellerMappingModal({
             ) : sellers.length === 0 ? (
               <div className="p-8 text-center rounded-2xl bg-zinc-50 dark:bg-zinc-800/30 border border-zinc-200/50 dark:border-zinc-800/50 text-xs text-zinc-500 dark:text-zinc-400 space-y-1">
                 <AlertCircle className="w-5 h-5 mx-auto text-zinc-500 dark:text-zinc-400 mb-2" strokeWidth={1.75} />
-                <p className="font-medium text-zinc-600 dark:text-zinc-300">Доступные продавцы не найдены</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                  Все продавцы уже привязаны к лидам, либо база еще не синхронизирована с Sotka API.
-                </p>
+                {searchQuery && searchQuery === leadPhoneQuery ? (
+                  <>
+                    <p className="font-medium text-zinc-600 dark:text-zinc-300">Продавца с номером лида нет среди доступных</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Возможно, клиент зарегистрировался в Sotka с другим номером. Найдите его по магазину или имени.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="mt-2 inline-flex items-center h-8 px-3 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
+                    >
+                      Показать всех продавцов
+                    </button>
+                  </>
+                ) : searchQuery ? (
+                  <>
+                    <p className="font-medium text-zinc-600 dark:text-zinc-300">Ничего не найдено</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Проверьте запрос или очистите поиск.</p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-medium text-zinc-600 dark:text-zinc-300">Доступные продавцы не найдены</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Все продавцы уже привязаны к лидам, либо база еще не синхронизирована с Sotka.
+                    </p>
+                  </>
+                )}
               </div>
             ) : (
               sellers.map((seller) => {
@@ -306,6 +340,9 @@ export function LeadSellerMappingModal({
               })
             )}
           </div>
+          {!isLoading && limited && (
+            <p className="-mt-2 text-[11px] text-zinc-500 dark:text-zinc-400">Показаны первые 50 продавцов — уточните поиск, чтобы найти нужного.</p>
+          )}
 
           {selectedSeller?.connection ? (
             <ModalCallout tone="warning">

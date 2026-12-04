@@ -52,6 +52,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import dynamic from 'next/dynamic';
 import type { KanbanBoard as KanbanBoardComponent, KanbanConfig } from '@/components/ui/KanbanBoard';
 import { mergeColumnOrder } from '@/lib/utils/column-order';
+import { phoneSearchForms, rowMatchesSearch, searchableText, type RowSearchEntry } from '@/lib/utils/table-search';
 import {
   DEFAULT_PAGE_SIZE,
   PAGE_SIZE_OPTIONS,
@@ -131,8 +132,10 @@ export interface ColumnDef<T> {
   technical?: boolean;
   /** Колонка — заголовок карточки в карточном режиме */
   cardTitle?: boolean;
-  /** Текстовое представление значения для заголовка карточки (если значение — объект) */
+  /** Текстовое представление значения для заголовка карточки и поиска (если значение — объект или вычисляется) */
   textValue?: (row: T) => string;
+  /** Значение для сортировки, если колонка вычисляемая (например, срок шага в миллисекундах); null — в конце */
+  sortValue?: (row: T) => unknown;
 }
 
 /** Версия сохраненной видимости колонок: с ней служебные колонки учитываются как явный выбор */
@@ -395,22 +398,6 @@ function useDebouncedSearch(value: string, delayMs = SEARCH_DEBOUNCE_MS): string
     return () => clearTimeout(timer);
   }, [value, delayMs]);
   return debounced;
-}
-
-/**
- * Текст строки для общего поиска (все значения в нижнем регистре): считается один раз на объект строки.
- * После перезагрузки или правки строка — новый объект, поэтому текст пересчитается сам.
- */
-const rowSearchText = new WeakMap<object, string>();
-function searchTextOf(item: Record<string, any>): string {
-  let text = rowSearchText.get(item);
-  if (text === undefined) {
-    text = Object.values(item)
-      .map((val) => String(val ?? '').toLowerCase())
-      .join('\u0001');
-    rowSearchText.set(item, text);
-  }
-  return text;
 }
 
 /** Пустой список вариантов для закрытых фильтров (одна ссылка — без лишних отрисовок) */
@@ -2682,11 +2669,47 @@ export function DataJournal<T extends Record<string, any>>({
 
   // Фильтрация по поиску — с задержкой 200 мс после ввода (поле ввода обновляется сразу)
   const debouncedSearch = useDebouncedSearch(effectiveSearch);
+  /**
+   * Текст строки для общего поиска: все значения (объекты — по имени), подписи вариантов колонок
+   * (имя сотрудника вместо идентификатора, подпись статуса) и номера телефонов в разных формах.
+   * Считается один раз на объект строки; после перезагрузки или правки строка — новый объект.
+   */
+  const searchEntryOf = React.useMemo(() => {
+    const cache = new WeakMap<object, RowSearchEntry>();
+    const phoneCols = initialColumns.filter((c) => c.type === 'phone');
+    const labelCols = initialColumns
+      .map((c) => ({
+        col: c,
+        labels: new Map<string, string>([
+          ...(c.statusOptions || []).map((o) => [o.value, o.label] as [string, string]),
+          ...(c.filterOptions || []).map((o) => [o.value, o.label] as [string, string]),
+        ]),
+      }))
+      .filter(({ col, labels }) => col.textValue || labels.size > 0);
+    return (item: T): RowSearchEntry => {
+      let entry = cache.get(item);
+      if (!entry) {
+        const parts = Object.values(item).map(searchableText);
+        for (const { col, labels } of labelCols) {
+          if (col.textValue) parts.push(col.textValue(item) || '');
+          const label = labels.get(String(item[col.key] ?? ''));
+          if (label) parts.push(label);
+        }
+        entry = {
+          text: parts.join('\u0001').toLowerCase(),
+          phones: phoneCols.map((c) => phoneSearchForms(c.phoneAccessor ? c.phoneAccessor(item) : item[c.key])).join(' '),
+        };
+        cache.set(item, entry);
+      }
+      return entry;
+    };
+  }, [initialColumns]);
+
   const filteredData = React.useMemo(() => {
-    const q = debouncedSearch.trim() ? debouncedSearch.toLowerCase() : '';
+    const q = debouncedSearch.trim();
     return data.filter((item) => {
-      // 1. Глобальный текстовый поиск по всем полям
-      if (q && !searchTextOf(item).includes(q)) return false;
+      // 1. Общий поиск: текст строки, имена связанных записей, номер в любой форме
+      if (q && !rowMatchesSearch(searchEntryOf(item), q)) return false;
 
       // 2. Индивидуальные фильтры колонок (th)
       for (const [colKey, f] of Object.entries(columnFilters)) {
@@ -2744,17 +2767,17 @@ export function DataJournal<T extends Record<string, any>>({
 
       return true;
     });
-  }, [data, debouncedSearch, columnFilters, initialColumns]);
+  }, [data, debouncedSearch, columnFilters, initialColumns, searchEntryOf]);
 
   const sortedData = React.useMemo(() => {
     if (sortRules.length === 0) return filteredData;
     // Значение колонки-объекта (сотрудник и т. п.) сортируется по имени
+    const byKey = new Map(initialColumns.map((c) => [c.key, c]));
     return sortRows(filteredData, sortRules, (row, field) => {
+      const col = byKey.get(field);
+      if (col?.sortValue) return col.sortValue(row);
       const val = row[field];
-      if (val && typeof val === 'object') {
-        const col = initialColumns.find((c) => c.key === field);
-        return col ? columnTextValue(col, row) : null;
-      }
+      if (val && typeof val === 'object') return col ? columnTextValue(col, row) : null;
       return val;
     });
   }, [filteredData, sortRules, initialColumns]);
@@ -2842,6 +2865,24 @@ export function DataJournal<T extends Record<string, any>>({
   }, [effectiveSearch, columnFilters, pageSize, groupByField, activeTab]);
 
   const hasActiveFilters = totalActiveFilterCount > 0;
+  // Загрузка: строк еще нет — каркас строк вместо «Записи не найдены» (иначе кажется, что данных нет)
+  const showSkeleton = refreshing && data.length === 0;
+  // Строки есть, но поиск или фильтры колонок скрыли все — сказать об этом и дать сбросить
+  const filteredOut = data.length > 0 && (hasActiveFilters || effectiveSearch.trim() !== '');
+  const emptyContent = filteredOut ? (
+    <span className="inline-flex flex-col items-center gap-2">
+      <span>Ничего не найдено по поиску или фильтрам</span>
+      <button
+        type="button"
+        onClick={resetAllFilters}
+        className="h-8 px-3 rounded-xl text-xs font-semibold bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:opacity-90 transition-opacity"
+      >
+        Сбросить фильтры
+      </button>
+    </span>
+  ) : (
+    emptyMessage
+  );
   // Вместе с фильтрами страницы (статус, ответственный): счетчик кнопки «Фильтры» и строка чипов
   const externalFilterCount = externalFilters?.length || 0;
   const filterBadgeCount = totalActiveFilterCount + externalFilterCount;
@@ -3884,7 +3925,7 @@ export function DataJournal<T extends Record<string, any>>({
           onRowClick={onRowClick ? onRowClickStable : undefined}
           onRowContextMenu={contextMenuCtrl.open}
           getCardText={kanbanCardText}
-          emptyMessage={emptyMessage}
+          emptyMessage={showSkeleton ? 'Загрузка…' : filteredOut ? 'Ничего не найдено по поиску или фильтрам' : emptyMessage}
         />
       ) : isClient && viewMode === 'table' ? (
         /* ТАБЛИЧНЫЙ ВИД (TABLE VIEW) */
@@ -4078,13 +4119,28 @@ export function DataJournal<T extends Record<string, any>>({
 
               {/* Тело таблицы */}
               <tbody className="text-xs text-zinc-800 dark:text-zinc-200">
-                {paginatedData.length === 0 ? (
+                {paginatedData.length === 0 && showSkeleton ? (
+                  Array.from({ length: 8 }, (_, i) => (
+                    <tr key={`skeleton-${i}`} aria-hidden="true" className="border-b border-zinc-100 dark:border-zinc-800/60">
+                      {enableSelection && <td className="w-10 px-3 py-3" />}
+                      {orderedColumns.map((col, j) => (
+                        <td key={col.key} className="px-3 py-3">
+                          <div
+                            className="h-3 rounded-md bg-zinc-200/80 dark:bg-zinc-800 animate-pulse"
+                            style={{ width: `${45 + ((i * 7 + j * 13) % 45)}%` }}
+                          />
+                        </td>
+                      ))}
+                      <td className="w-10" />
+                    </tr>
+                  ))
+                ) : paginatedData.length === 0 ? (
                   <tr>
                     <td
                       colSpan={orderedColumns.length + (enableSelection ? 1 : 0) + 1}
                       className="px-4 py-16 text-center text-zinc-500 dark:text-zinc-400"
                     >
-                      {emptyMessage}
+                      {emptyContent}
                     </td>
                   </tr>
                 ) : (
@@ -4330,9 +4386,17 @@ export function DataJournal<T extends Record<string, any>>({
             renderPhoneList(paginatedData)
           ) : (
           <div className={`relative z-10 ${CARD_GRID_CLASS}`}>
-            {paginatedData.length === 0 ? (
+            {paginatedData.length === 0 && showSkeleton ? (
+              Array.from({ length: 6 }, (_, i) => (
+                <div
+                  key={`skeleton-${i}`}
+                  aria-hidden="true"
+                  className="h-16 sm:h-28 rounded-2xl sm:rounded-3xl bg-zinc-200/60 dark:bg-zinc-800/60 animate-pulse"
+                />
+              ))
+            ) : paginatedData.length === 0 ? (
               <div className="col-span-full p-8 text-center rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 text-xs text-zinc-500 dark:text-zinc-400">
-                {emptyMessage}
+                {emptyContent}
               </div>
             ) : renderCard ? (
               paginatedData.map((row) => (

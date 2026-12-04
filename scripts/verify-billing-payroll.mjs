@@ -50,35 +50,27 @@ async function runTests() {
     console.log(`  Пример записи: ID=${first.id}, тип=${first.accrual_type}, сумма=${first.amount}, месяц=${first.settlement_month}, оплачено=${first.is_paid}`);
   }
 
-  // ТЕСТ 2: Тестирование RPC run_maintenance_billing
-  console.log('\n--- ТЕСТ 2: Тестирование RPC run_maintenance_billing ---');
+  // ТЕСТ 2: Предпросмотр движка начислений (crm_preview_accruals, 066): база выполняет движок и откатывает его,
+  // поэтому проверка ничего не записывает. Старый run_maintenance_billing выведен из работы (миграция 068).
+  console.log('\n--- ТЕСТ 2: Предпросмотр движка начислений crm_preview_accruals ---');
   const testMonth = '2026-09';
-  const { data: billingRes, error: billingErr } = await supabase.rpc('run_maintenance_billing', {
-    p_billing_month: testMonth,
+  const { data: previewRes, error: previewErr } = await supabase.rpc('crm_preview_accruals', {
+    p_mode: 'all',
+    p_month: testMonth,
+    p_connection_ids: null,
   });
-
-  if (billingErr) {
-    throw new Error('Ошибка вызова RPC run_maintenance_billing: ' + billingErr.message);
+  if (previewErr) {
+    throw new Error('Ошибка вызова RPC crm_preview_accruals: ' + previewErr.message);
   }
+  console.log('✓ Предпросмотр выполнен:', JSON.stringify(previewRes).slice(0, 300));
 
-  console.log('✓ RPC run_maintenance_billing успешно выполнена:');
-  console.log(`  Период: ${billingRes.billing_month}`);
-  console.log(`  Сформировано начислений абонплаты: ${billingRes.generated_accruals}`);
-  console.log(`  Сообщение: ${billingRes.message}`);
-
-  // ТЕСТ 3: Идемпотентность run_maintenance_billing
-  console.log('\n--- ТЕСТ 3: Проверка идемпотентности run_maintenance_billing ---');
-  const { data: billingRes2, error: billingErr2 } = await supabase.rpc('run_maintenance_billing', {
-    p_billing_month: testMonth,
-  });
-  if (billingErr2) {
-    throw new Error('Ошибка повторного запуска billing: ' + billingErr2.message);
+  // ТЕСТ 3: Старый биллинг недоступен ролям API
+  console.log('\n--- ТЕСТ 3: run_maintenance_billing выведен из работы ---');
+  const { error: legacyErr } = await supabase.rpc('run_maintenance_billing', { p_billing_month: testMonth });
+  if (!legacyErr) {
+    throw new Error('run_maintenance_billing все еще вызывается ролью service_role (миграция 068 не применена)');
   }
-  if (billingRes2.generated_accruals !== 0) {
-    console.warn(`! Внимание: повторный запуск создал ${billingRes2.generated_accruals} начислений.`);
-  } else {
-    console.log('✓ Идемпотентность соблюдена: повторный запуск создал 0 дубликатов начислений.');
-  }
+  console.log('✓ Вызов отклонен:', legacyErr.message);
 
   // ТЕСТ 4: Тестирование RPC get_employee_payroll_sheet
   console.log('\n--- ТЕСТ 4: Тестирование RPC get_employee_payroll_sheet ---');

@@ -1,9 +1,7 @@
 'use server';
 
-import { revalidatePath } from 'next/cache';
 import { requireAuth } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { linkLeadToSellerAtomic } from '@/lib/services/lead-linking';
 import { ilikeAnyFilter } from '@/lib/api/search';
 import { phoneQueryDigits } from '@/lib/utils/table-search';
 import { paidPlanPrice } from '@/lib/payroll/paid-plan';
@@ -30,15 +28,6 @@ export interface AvailableSellerItem {
     manager_name: string | null;
     confirmation_status: 'pending' | 'confirmed';
   } | null;
-}
-
-export interface LinkLeadResult {
-  success: boolean;
-  connectionId?: string;
-  connectionFeeAmount?: number;
-  /** pending — подключение ждет подтверждения администратором */
-  confirmationStatus?: 'pending' | 'confirmed';
-  error?: string;
 }
 
 /**
@@ -189,69 +178,3 @@ export async function getAvailableSellersForMapping(
   return { sellers: enriched, limited: enriched.length >= MAPPING_SELLERS_LIMIT };
 }
 
-/**
- * Получение персональной ставки комиссии консультанта за подключение.
- * Своя ставка доступна всегда; чужая — при праве «rates.manage» или «payouts.view_all».
- */
-export async function getConsultantRate(consultantId: string): Promise<number> {
-  const ctx = await requireAuth().catch(() => null);
-  if (!ctx) return 30.0;
-
-  const isSelf = consultantId === ctx.profile.user_id;
-  if (!isSelf && !ctx.can('rates.manage') && !ctx.canViewAll('payouts')) {
-    return 30.0; // Дефолтная ставка 30%
-  }
-
-  const { data } = await createAdminClient()
-    .from('employee_rates')
-    .select('connection_percent')
-    .eq('user_id', consultantId)
-    .order('effective_from', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (data && data.connection_percent !== null) {
-    return Number(data.connection_percent);
-  }
-
-  return 30.0; // Дефолтная ставка 30%
-}
-
-/**
- * Связывание лида с продавцом (046): лид — RPC link_lead_to_seller (продавец, «Подписан», ответственный);
- * подключение свободного продавца создает сервис (участники, сопровождение), подключенного — не меняется.
- */
-export async function linkLeadToSeller(params: {
-  leadId: string;
-  sellerPhone: string;
-  managerId?: string;
-  participants?: string[];
-  maintenance?: { month_index: number; user_ids: string[] }[];
-}): Promise<LinkLeadResult> {
-  try {
-    const ctx = await requireAuth();
-
-    if (!ctx.can('leads.link_seller')) {
-      return { success: false, error: 'Недостаточно прав для связывания лида с продавцом' };
-    }
-
-    const result = await linkLeadToSellerAtomic(ctx, { ...params, via: 'lead' });
-    if (!result.success) {
-      return { success: false, error: result.error };
-    }
-
-    revalidatePath('/leads');
-    revalidatePath('/sellers');
-    revalidatePath('/connections');
-    revalidatePath('/payouts');
-
-    return {
-      success: true,
-      connectionId: result.connectionId,
-      connectionFeeAmount: result.connectionFeeAmount,
-      confirmationStatus: result.confirmationStatus,
-    };
-  } catch (err: any) {
-    return { success: false, error: err.message || 'Ошибка связывания лида с продавцом' };
-  }
-}

@@ -152,25 +152,6 @@ export async function getEmployeeRatesHistory(
 }
 
 /**
- * Удаление конкретного периода ставки сотрудника (rates.manage)
- */
-export async function deleteEmployeeRatePeriod(
-  rateId: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    await requirePermission('rates.manage');
-    const { error } = await createAdminClient().from('employee_rates').delete().eq('rate_id', rateId);
-    if (error) return { success: false, error: error.message };
-    revalidateTag('rates');
-    revalidatePath('/rates');
-    revalidatePath('/connections');
-    return { success: true };
-  } catch (err: any) {
-    return { success: false, error: err.message };
-  }
-}
-
-/**
  * Установка или обновление персональной ставки на период (rates.manage)
  * Сохраняет историю периодов (UNIQUE по user_id, effective_from)
  */

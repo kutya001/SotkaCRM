@@ -246,7 +246,6 @@ const rows = parsePayrollRegister(raw);
   const sheet = read('components/payouts/PayrollSheetModal.tsx');
   assert.ok(sheet.includes('balanceLabel('), 'расчетный лист: «Долг сотрудника»');
   assert.ok(sheet.includes('в т.ч. аванс'), 'аванс — часть выплаченного, а не удержание');
-  assert.ok(read('components/profile/EmployeePayslipTab.tsx').includes('balanceLabel('));
 
   const accrueModal = read('components/connections/AccrueBonusesModal.tsx');
   assert.ok(accrueModal.includes('api.connections.previewAccrual('), 'окно «Начисления» — с предпросмотром');

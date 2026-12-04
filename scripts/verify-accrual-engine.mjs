@@ -3,7 +3,7 @@
 // уволенные без сопровождения (7-а), передача продавца без сброса подключения (1-а), причины пропуска.
 // Запуск: node --experimental-strip-types scripts/verify-accrual-engine.mjs
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { isPaidPlan, isTrialPlan, paidPlanPrice } from '../lib/payroll/paid-plan.ts';
 import { ACCRUAL_SKIP_KEYS, accrualSkipNotes, parseAccrualSkips } from '../lib/payroll/accrual-skips.ts';
 import { addMonthsISO } from '../lib/utils/format.ts';
@@ -125,6 +125,43 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
   const help = read('lib/module-help.ts');
   assert.ok(help.includes('платный тариф'), 'справка: бонус при платном тарифе');
   assert.ok(help.includes('сгорает'), 'справка: сгоревший месяц');
+}
+
+// --- Пакет 9: один путь начислений, старые пути удалены (миграция 068) ---------------------------------------
+{
+  const gone = [
+    'app/connections/maintenance-actions.ts',
+    'app/api/v1/connections/maintenance/billing/route.ts',
+    'app/api/v1/connections/maintenance/fk/route.ts',
+    'app/api/v1/payouts/calculate/route.ts',
+    'app/api/v1/payouts/[id]/status/route.ts',
+    'app/api/v1/connections/[id]/accruals/[accrualId]/route.ts',
+    'components/connections/MaintenanceBillingModal.tsx',
+  ];
+  for (const f of gone) assert.ok(!existsSync(new URL(`../${f}`, import.meta.url)), `${f}: старый путь начислений вернулся`);
+
+  // Код CRM не вызывает выведенные функции и не пишет в старую таблицу сопровождения
+  const walk = (dir) =>
+    readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true })
+      .filter((f) => /\.(ts|tsx)$/.test(f))
+      .map((f) => `${dir}/${f}`);
+  for (const f of [...walk('app'), ...walk('lib'), ...walk('components')]) {
+    const src = read(f);
+    assert.ok(!/rpc\(\s*'(run_maintenance_billing|calculate_payout_accruals|link_lead_to_seller_legacy_\w+)'/.test(src), `${f}: вызов выведенной функции`);
+    assert.ok(!/from\('client_maintenance'\)\s*\.(insert|update|upsert)\(/.test(src), `${f}: запись в client_maintenance`);
+  }
+
+  const sql = read('supabase/migrations/068_retire_legacy_functions.sql');
+  assert.doesNotMatch(sql, /\b(DROP|DELETE|TRUNCATE)\b/i, '068 применяется через MCP без ручного подтверждения');
+  for (const sig of [
+    'link_lead_to_seller_legacy_4args(uuid, character varying, uuid, uuid)',
+    'link_lead_to_seller_legacy_5args(uuid, character varying, uuid, uuid, uuid)',
+    'run_maintenance_billing(character varying)',
+  ]) {
+    assert.ok(sql.includes(sig), `068: ${sig}`);
+  }
+  assert.ok(sql.includes('FROM PUBLIC, anon, authenticated, service_role'), '068: право вызова отозвано и у service_role');
+  assert.ok(sql.trimEnd().endsWith("NOTIFY pgrst, 'reload schema';"));
 }
 
 console.log('verify-accrual-engine: OK');

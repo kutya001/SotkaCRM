@@ -72,11 +72,11 @@ async function runPerfSwrVerification() {
     throw new Error('Роут dashboard/kpi не ограничивает показатели областью данных сотрудника!');
   }
 
-  const payoutsCalcRoute = fs.readFileSync('app/api/v1/payouts/calculate/route.ts', 'utf8');
-  if (!payoutsCalcRoute.includes(".rpc('calculate_payout_accruals'")) {
-    throw new Error('Роут payouts/calculate не вызывает calculate_payout_accruals RPC!');
+  // Старый расчет начислений с запасным движком в TypeScript удален (пакет 9): начисляет только crm_accrue_connections
+  if (fs.existsSync('app/api/v1/payouts/calculate/route.ts')) {
+    throw new Error('Роут payouts/calculate с запасным расчетом в TypeScript вернулся!');
   }
-  console.log('✓ Все 4 целевых эндпоинта вызывают специализированные серверные RPC\n');
+  console.log('✓ Целевые эндпоинты вызывают специализированные серверные RPC\n');
 
   // --- ТЕСТ 4: Проверка SWR-кэширования и инвалидации в client.ts ---
   console.log('--- ТЕСТ 4: Проверка логики SWR-кэширования и инвалидации в lib/api/client.ts ---');

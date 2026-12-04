@@ -20,7 +20,8 @@ import { FormattedDate } from '@/components/ui/FormattedDate';
 import { ConfirmDialog, useConfirm } from '@/components/ui/ConfirmDialog';
 import { ModalCallout } from '@/components/ui/Modal';
 import { FormField, Textarea } from '@/components/ui/Field';
-import { LeadNextStep } from '@/components/leads/LeadNextStep';
+import { LeadNextStep, LeadNextStepInline } from '@/components/leads/LeadNextStep';
+import { nextStepIso, nextStepSummary, nextStepTime } from '@/lib/leads/next-step';
 import { OperatorBadge } from '@/components/ui/OperatorBadge';
 import { LeadStatusDialog, type LeadStatusDialogResult, type LeadStatusDialogState } from '@/components/leads/LeadStatusDialog';
 import { CancelReasonPicker } from '@/components/leads/CancelReasonPicker';
@@ -28,7 +29,7 @@ import { PhoneDuplicateNotice, hasDuplicates, usePhoneDuplicates } from '@/compo
 import { countPhoneKeys, leadPhoneKey } from '@/lib/leads/duplicates';
 import { buildCancelReason } from '@/lib/leads/cancel-reasons';
 import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
-import { isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
+import { dueTodayCount, isLeadDueToday as isDueToday, type LeadStatusCounts } from '@/lib/leads/stats';
 import { UNNAMED_CLIENT, clientNameOrDefault, isUnnamedClient } from '@/lib/leads/client-name';
 import { cn } from '@/lib/utils/cn';
 import { formatDateTime } from '@/lib/utils/format';
@@ -680,7 +681,10 @@ function LeadsContent() {
         label: 'Следующий шаг',
         width: 260,
         minWidth: 200,
-        sortable: false,
+        sortable: true,
+        // По дате шага: просроченные и ближайшие — сверху; без шага — в конце
+        sortValue: (row) => nextStepTime(row),
+        textValue: (row) => nextStepSummary(row)?.text || '',
         renderCell: (row) => (
           <LeadNextStep
             status={row.status}
@@ -1468,7 +1472,7 @@ function LeadsContent() {
           className="w-full h-10 px-3 rounded-xl bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none"
         >
           <option value="all">Все статусы воронки</option>
-          {statusSchemaReady && <option value="today">На сегодня: встречи и звонки</option>}
+          {statusSchemaReady && <option value="today">На сегодня: все сроки</option>}
           {LEAD_STATUSES.filter(statusAvailable).map((status) => (
             <option key={status} value={status}>
               ● {status}
@@ -1689,7 +1693,7 @@ function LeadsContent() {
   );
 
   const filteredLeads = React.useMemo(() => {
-    return leadRows.filter((lead) => {
+    const rows = leadRows.filter((lead) => {
       if (filterStatus === 'today') {
         if (!isDueToday(lead)) return false;
       } else if (filterStatus !== 'all' && lead.status !== filterStatus) return false;
@@ -1699,6 +1703,9 @@ function LeadsContent() {
       }
       return true;
     });
+    // «На сегодня» — по сроку: сначала самые давние просроченные; своя сортировка в таблице важнее
+    if (filterStatus === 'today') rows.sort((a, b) => (nextStepTime(a) ?? Infinity) - (nextStepTime(b) ?? Infinity));
+    return rows;
   }, [leadRows, filterStatus, filterConsultant]);
 
   // Контекстные действия тулбара реестра Лидов (ЯРУС 3)
@@ -1796,14 +1803,17 @@ function LeadsContent() {
       // Номер не обрезается: метка оператора — во второй строке
       primary: (row) => <span className="tabular-nums whitespace-nowrap">{formatPhoneDisplay(row.phone, row.country_code)}</span>,
       secondary: (row) => {
+        // Есть срок шага (встреча, звонок, возврат, пробный) — он вместо даты поступления, с цветом срока
+        const step = nextStepIso(row) ? <LeadNextStepInline {...row} /> : null;
         const created = row.created_at ? formatDateTime(row.created_at) : '';
         // «28.11 14:50» — день, месяц и время без года и секунд
-        const when = created && created !== '—' ? `${created.slice(0, 5)} ${created.slice(13, 18)}` : '';
+        const when = !step && created && created !== '—' ? `${created.slice(0, 5)} ${created.slice(13, 18)}` : '';
         return (
           <>
             <OperatorBadge phone={row.phone} countryCode={row.country_code} className="mr-1 py-0 px-1 text-[9px] leading-[14px] align-[1px]" />
+            {step}
             {when && <span className="tabular-nums">{when}</span>}
-            {when && ' · '}
+            {(step || when) && ' · '}
             <span className={isUnnamedClient(row.client_name) ? 'text-zinc-500 dark:text-zinc-400' : 'text-zinc-700 dark:text-zinc-300'}>
               {row.client_name || UNNAMED_CLIENT}
             </span>
@@ -1841,7 +1851,7 @@ function LeadsContent() {
     if (!canViewAllLeads && currentUserRole === 'consultant') {
       return ready([
         { id: 'all', label: 'Все в работе', count: stats?.total, icon: LayoutList },
-        { id: 'today', label: 'На сегодня', count: stats ? stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue : undefined, icon: BellRing },
+        { id: 'today', label: 'На сегодня', count: stats ? dueTodayCount(stats) : undefined, icon: BellRing },
         { id: 'Назначен', label: 'Назначен', count: stats?.assigned, icon: UserCheck },
         { id: 'Встреча', label: 'Встреча', count: stats?.meeting, icon: CalendarClock },
         { id: 'Перезвонить', label: 'Перезвонить', count: stats?.callback, icon: PhoneCall },
@@ -1854,7 +1864,7 @@ function LeadsContent() {
     }
     return ready([
       { id: 'all', label: 'Все', count: stats?.total, icon: LayoutList },
-      { id: 'today', label: 'На сегодня', count: stats ? stats.callbackDue + stats.meetingsToday + stats.postponedDue + stats.trialDue : undefined, icon: BellRing },
+      { id: 'today', label: 'На сегодня', count: stats ? dueTodayCount(stats) : undefined, icon: BellRing },
       { id: 'Открыт', label: 'Открыт', count: stats?.open, icon: Inbox },
       { id: 'Нет ответа', label: 'Нет ответа', count: stats?.noAnswer, icon: PhoneOff },
       { id: 'Обработан', label: 'Обработан', count: stats?.processed, icon: CheckCircle2 },

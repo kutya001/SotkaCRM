@@ -199,6 +199,7 @@ export function LeadCommentsModal({ target, onClose, onAdded }: LeadCommentsModa
       tone="info"
       icon={MessageSquareText}
       title="История и комментарии"
+      guardUnsaved
       subtitle={target.client_name || 'Лид'}
       footer={footer}
       bodyClassName="min-h-[40vh]"

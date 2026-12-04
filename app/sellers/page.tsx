@@ -37,7 +37,6 @@ import {
   Wallet,
   CheckCircle2,
   RefreshCw,
-  Loader2,
   RotateCcw,
   Link2,
   Trash2,
@@ -1781,19 +1780,15 @@ export default function SellersPage() {
     >
       <div className="space-y-4">
         {/* УНИВЕРСАЛЬНЫЙ РЕЕСТР DATAJOURNAL (ЯРУС 3) */}
-        {isLoading ? (
-          <div className="p-12 text-center rounded-3xl island-glass border border-white/20 dark:border-zinc-800/40 space-y-3">
-            <Loader2 className="w-6 h-6 animate-spin mx-auto text-zinc-500 dark:text-zinc-400" strokeWidth={1.75} />
-            <p className="text-xs text-zinc-500">Загрузка базы продавцов...</p>
-          </div>
-        ) : (
+        {/* Пока база грузится, таблица показывает каркас строк (refreshing без строк) */}
+        {(
           <DataJournal
             data={sellerRows}
             columns={columns}
             keyField="seller_phone"
             storageKey="sotka_sellers_journal"
             searchPlaceholder="Поиск по имени, телефону или магазину..."
-            emptyMessage={showOthers ? 'Продавцов, не прошедших модерацию, нет' : canSync ? 'Продавцы не найдены. Выполните синхронизацию с Sotka API.' : 'Продавцы не найдены'}
+            emptyMessage={showOthers ? 'Продавцов, не прошедших модерацию, нет' : canSync ? 'Продавцы не найдены. Выполните синхронизацию с Sotka.' : 'Продавцы не найдены'}
             totalCount={visibleSellers.length}
             externalSearchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -1846,7 +1841,7 @@ export default function SellersPage() {
             )}
             stats={sellersStats}
             onRefresh={handleRefresh}
-            refreshing={isRefreshing}
+            refreshing={isLoading || isRefreshing}
             customActions={sellerActions}
             customRowActions={renderCustomRowActions}
             onRowClick={(seller) => {

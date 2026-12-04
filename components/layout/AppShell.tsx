@@ -7,6 +7,7 @@ import { TopHeader } from '@/components/layout/TopHeader';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { MobileBottomBar } from '@/components/layout/MobileBottomBar';
 import { OperatorPrefixesProvider } from '@/components/phone/OperatorPrefixesProvider';
+import { NetworkStatusBanner } from '@/components/layout/NetworkStatusBanner';
 import { useToast } from '@/components/ui/Toast';
 import { useUser } from '@/components/auth/AuthProvider';
 import { EmployeeNamesProvider } from '@/components/employees/EmployeeNamesProvider';
@@ -158,6 +159,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Кнопка «+» — только в закрепленной панели таблицы модуля (DataJournal): отдельных плавающих кнопок нет */}
 
         <MobileBottomBar userRole={role} />
+
+        {/* Нет интернета — плашка сверху, пока связь не вернется */}
+        <NetworkStatusBanner />
       </div>
       </GuideProvider>
       </OperatorPrefixesProvider>

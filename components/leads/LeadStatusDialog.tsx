@@ -70,6 +70,26 @@ function at(daysFromToday: number, hours: number, minutes = 0): Date {
 /** Быстрые варианты даты встречи и звонка — завтра в эти часы; первый выбран по умолчанию */
 export const LEAD_DATE_PRESET_HOURS = [12, 15, 16, 18] as const;
 
+/** Варианты на сегодня: через 1 и 2 часа (с округлением вверх до 5 минут) и «Сегодня 18:00», пока не поздно */
+export const LEAD_SOON_PRESET_HOURS = [1, 2] as const;
+export const LEAD_TODAY_PRESET_HOUR = 18;
+
+/** Через столько часов, минуты — вверх до кратных 5 */
+function inHours(hours: number): Date {
+  const d = new Date(Date.now() + hours * 3_600_000);
+  d.setSeconds(0, 0);
+  d.setMinutes(Math.ceil(d.getMinutes() / 5) * 5);
+  return d;
+}
+
+/** «Через 1 ч», «Через 2 ч», «Сегодня 18:00» (если 18:00 еще не наступило) */
+function soonPresets(): { label: string; date: Date }[] {
+  const list = LEAD_SOON_PRESET_HOURS.map((h) => ({ label: `Через ${h} ч`, date: inHours(h) }));
+  const evening = at(0, LEAD_TODAY_PRESET_HOUR);
+  if (evening.getTime() > Date.now()) list.push({ label: `Сегодня ${LEAD_TODAY_PRESET_HOUR}:00`, date: evening });
+  return list;
+}
+
 /** Пробный период: окончание через 7 дней (по умолчанию), продление — на 3 или 14 дней */
 const TRIAL_PRESET_DAYS = [TRIAL_DAYS, 3, 14] as const;
 
@@ -94,7 +114,7 @@ function datePresets(status: string): { label: string; date: Date }[] {
     return TRIAL_PRESET_DAYS.map((days) => ({ label: `Через ${days} ${days === 3 ? 'дня' : 'дней'}`, date: at(days, 12) }));
   }
   if (status === 'Отложен') return postponePresets();
-  return LEAD_DATE_PRESET_HOURS.map((hour) => ({ label: `Завтра ${hour}:00`, date: at(1, hour) }));
+  return [...soonPresets(), ...LEAD_DATE_PRESET_HOURS.map((hour) => ({ label: `Завтра ${hour}:00`, date: at(1, hour) }))];
 }
 
 /** Дата по умолчанию: встреча и звонок — завтра в 12:00, пробный период — через 7 дней, отложенный — через месяц */
@@ -127,8 +147,10 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
   React.useEffect(() => {
     if (!state) return;
     // Новая встреча или звонок — завтра в 12:00, пробный период — через 7 дней, отложенный — через месяц;
-    // при переносе — текущая дата
-    setValue(toLocalInputValue(state.initial ? new Date(state.initial) : defaultDate(state.status)));
+    // при переносе — текущая дата, если она еще не прошла (прошедшую переносить некуда — ставится дата по умолчанию)
+    const current = state.initial ? new Date(state.initial) : null;
+    const keepCurrent = current && !Number.isNaN(current.getTime()) && current.getTime() > Date.now();
+    setValue(toLocalInputValue(keepCurrent ? current : defaultDate(state.status)));
     setComment('');
     // «Без имени» — пустое поле с подсказкой: имя вписывается сразу, без стирания заглушки
     const initialProfile = { ...EMPTY_PROFILE, ...(state.profile || {}) };
@@ -148,6 +170,8 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
   const quickNotes = STATUS_QUICK_NOTES[status] || [];
   const parsed = value ? new Date(value) : null;
   const dateValid = Boolean(parsed && !Number.isNaN(parsed.getTime()));
+  // Дата в прошлом не запрещена (итог могли внести задним числом), но лид сразу станет просроченным
+  const datePast = dated && dateValid && (parsed as Date).getTime() < Date.now();
   // Раздел уточнения — для встречи, звонка, отложенного лида и пробного периода (один лид)
   const canClarify = dated && !many && Boolean(state?.profile);
   // Имя клиента можно уточнить, но не очистить: пустое поле — имя остается прежним
@@ -254,6 +278,11 @@ export function LeadStatusDialog({ state, onClose, onConfirm, planOptions = [] }
             >
               <Input id="lead-status-date" type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
             </FormField>
+            {datePast && (
+              <p role="status" className="-mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                Эта дата уже прошла — лид сразу окажется во вкладке «На сегодня» как просроченный. Проверьте день и время.
+              </p>
+            )}
           </>
         )}
 

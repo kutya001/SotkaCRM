@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { humanizeErrorMessage } from '@/lib/api/network-errors';
 import { Check, AlertCircle, Info, X } from 'lucide-react';
 import {
   STALE_DEPLOYMENT_MESSAGE,
@@ -32,6 +33,8 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       message = STALE_DEPLOYMENT_MESSAGE;
       type = 'info';
     }
+    // «Failed to fetch», «Load failed» и т. п. из серверных действий и запросов — по-русски
+    if (type === 'error') message = humanizeErrorMessage(message);
 
     const id = Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { id, message, type }]);

@@ -194,6 +194,7 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
       tone="success"
       icon={MessageCircle}
       title="Написать в WhatsApp"
+      guardUnsaved
       subtitle={[target.clientName?.trim(), phoneDisplay, detectMobileOperator(target.phone, target.countryCode)?.name]
         .filter(Boolean)
         .join(' · ')}
@@ -272,6 +273,8 @@ export function WhatsAppScriptModal({ target, onClose, managerName }: WhatsAppSc
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Поиск: цена, ИП, рассрочка, дорого..."
+                aria-label="Поиск скрипта"
+                data-discard-ignore
                 className="w-full h-9 pl-9 pr-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 dark:focus:ring-zinc-100"
               />
               {query && (

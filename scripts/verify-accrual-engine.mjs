@@ -100,7 +100,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 // --- Код: цены, передача, пропуски ------------------------------------------------------------------------
 {
-  for (const f of ['lib/services/connections.ts', 'app/api/v1/connections/route.ts', 'app/leads/mapping-actions.ts', 'app/api/sync/sotka/route.ts', 'app/sellers/actions.ts']) {
+  for (const f of ['lib/services/connections.ts', 'app/api/v1/connections/route.ts', 'app/leads/mapping-actions.ts', 'app/api/sync/sotka/route.ts', 'app/sellers/actions.ts', 'lib/services/seller-management.ts']) {
     assert.ok(!/\b2500\b/.test(read(f)), `${f}: нет цены 2500 по умолчанию`);
   }
   const svc = read('lib/services/connections.ts');

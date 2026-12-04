@@ -1,5 +1,4 @@
-'use server';
-
+/** Сводка аналитики за период (маршрут GET /api/v1/analytics/summary) */
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
 import { fetchSalaryOperationsForSummary } from '@/lib/payroll/server';
@@ -37,7 +36,7 @@ export interface AnalyticsSummaryResult {
  * Лиды и продавцы считает база (SQL-функции миграции 063, без потолка 1000 строк), операции по ЗП —
  * по правилам реестра «Операций по ЗП» (lib/payroll). Ошибка любой части — ошибка сводки, а не нули.
  */
-export async function getAnalyticsSummaryAction(
+export async function getAnalyticsSummary(
   startDate?: string,
   endDate?: string
 ): Promise<{ success: boolean; data?: AnalyticsSummaryResult; error?: string }> {

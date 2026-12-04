@@ -4,7 +4,7 @@ import { revalidatePath, revalidateTag } from 'next/cache';
 import { requirePermission } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { deletePlan } from '@/app/plans/actions';
+import { deletePlan } from '@/lib/services/plans';
 
 /**
  * Массовые операции над тарифами (plans.manage):

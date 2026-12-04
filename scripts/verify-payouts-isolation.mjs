@@ -112,7 +112,7 @@ async function runVerification() {
     throw new Error('В route.ts не реализована проверка на запрос чужого userId для роли smm/consultant');
   }
 
-  const payoutsActions = fs.readFileSync('app/payouts/actions.ts', 'utf8');
+  const payoutsActions = fs.readFileSync('lib/services/payouts.ts', 'utf8');
   if (!payoutsActions.includes("p.status === 'paid'")) {
     throw new Error('В getPayouts отсутствует фильтрация по status === paid для не-админов');
   }

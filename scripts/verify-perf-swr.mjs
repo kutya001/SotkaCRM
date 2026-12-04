@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { readApiClientSource } from './lib/api-client-source.mjs';
 
 async function runPerfSwrVerification() {
   console.log('=== STARTING DEEP PERF, ATOMIC RPC & SWR CACHE VERIFICATION ===\n');
@@ -78,9 +79,9 @@ async function runPerfSwrVerification() {
   }
   console.log('✓ Целевые эндпоинты вызывают специализированные серверные RPC\n');
 
-  // --- ТЕСТ 4: Проверка SWR-кэширования и инвалидации в client.ts ---
-  console.log('--- ТЕСТ 4: Проверка логики SWR-кэширования и инвалидации в lib/api/client.ts ---');
-  const clientContent = fs.readFileSync('lib/api/client.ts', 'utf8');
+  // --- ТЕСТ 4: Проверка SWR-кэширования и инвалидации в клиенте API ---
+  console.log('--- ТЕСТ 4: Проверка логики SWR-кэширования и инвалидации в клиенте API (lib/api) ---');
+  const clientContent = readApiClientSource();
   const clientTokens = [
     'memoryCache',
     'DEFAULT_TTL = 30_000',
@@ -93,7 +94,7 @@ async function runPerfSwrVerification() {
 
   for (const token of clientTokens) {
     if (!clientContent.includes(token)) {
-      throw new Error(`В lib/api/client.ts отсутствует обязательный компонент: "${token}"`);
+      throw new Error(`В клиенте API (lib/api) отсутствует обязательный компонент: "${token}"`);
     }
   }
 
@@ -105,6 +106,23 @@ async function runPerfSwrVerification() {
     throw new Error('Отсутствует автоинвалидация при мутациях продавцов');
   }
   console.log('✓ In-Memory SWR-кэширование и автоматическая инвалидация реализованы корректно\n');
+
+  // Слои: client.ts — только точка входа, методы разделов — в lib/api/modules, маршруты не импортируют серверные действия
+  const clientEntry = fs.readFileSync('lib/api/client.ts', 'utf8');
+  if (clientEntry.includes('request<') || clientEntry.split('\n').length > 80) {
+    throw new Error('lib/api/client.ts должен только собирать api из lib/api/modules/*');
+  }
+  const walkRoutes = (dir) =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walkRoutes(`${dir}/${e.name}`) : e.name.endsWith('.ts') ? [`${dir}/${e.name}`] : []
+    );
+  for (const file of [...walkRoutes('app/api'), ...walkRoutes('lib')]) {
+    const src = fs.readFileSync(file, 'utf8');
+    if (/from '@\/app\/[^']*actions'/.test(src)) {
+      throw new Error(`${file}: импорт серверного действия — общую логику держите в lib/services`);
+    }
+  }
+  console.log('✓ Клиент API разбит на модули, маршруты и сервисы не зависят от серверных действий\n');
 
   // --- ТЕСТ 5: Проверка оптимизации рендера DataJournal.tsx ---
   console.log('--- ТЕСТ 5: Валидация мемоизации и изоляции DataJournal ---');

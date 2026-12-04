@@ -17,10 +17,8 @@ import { PhoneInput, usePhoneParts } from '@/components/ui/PhoneInput';
 import { formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { api } from '@/lib/api/client';
-import {
-  resetEmployeePassword,
-  type EmployeeItem,
-} from './actions';
+import { resetEmployeePassword } from './actions';
+import type { EmployeeItem } from '@/lib/services/employees';
 import {
   getEmployeeRatesHistory,
   type EmployeeRateHistoryItem,

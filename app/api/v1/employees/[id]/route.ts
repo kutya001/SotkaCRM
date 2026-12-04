@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { updateEmployee, toggleEmployeeActive } from '@/app/employees/actions';
+import { updateEmployee, toggleEmployeeActive } from '@/lib/services/employees';
 
 /** Редактирование сотрудника: employees.edit (смена активности — дополнительно employees.deactivate) */
 export async function PATCH(

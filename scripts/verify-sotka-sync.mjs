@@ -43,9 +43,9 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
   assert.ok(sync.includes('if (fullPass)'), 'удаленные в Sotka помечаются только после полного прохода');
   assert.ok(sync.includes('ignoreDuplicates: true'), 'существующий тариф и его цену синхронизация не трогает');
 
-  const action = read('app/sellers/actions.ts');
+  const action = read('lib/services/seller-management.ts');
   const cron = read('app/api/sync/sotka/route.ts');
-  for (const [name, src] of [['app/sellers/actions.ts', action], ['app/api/sync/sotka/route.ts', cron]]) {
+  for (const [name, src] of [['lib/services/seller-management.ts', action], ['app/api/sync/sotka/route.ts', cron]]) {
     assert.ok(src.includes('syncSotkaSellers('), `${name}: через общий сервис`);
     assert.ok(!src.includes('fetchSellersOverview('), `${name}: своей выгрузки реестра нет`);
     assert.ok(!src.includes("from('sellers')\n      .upsert") && !src.includes(".from('sellers').upsert"), `${name}: свой upsert продавцов не пишет`);

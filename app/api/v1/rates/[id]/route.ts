@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { upsertEmployeeRate, deleteEmployeeRate } from '@/app/rates/actions';
+import { upsertEmployeeRate, deleteEmployeeRate } from '@/lib/services/rates';
 import { todayISODate } from '@/lib/utils/format';
 
 /** Обновление ставки сотрудника: rates.manage */

@@ -16,13 +16,8 @@ import { formatMonth, todayISODate, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api/client';
-import {
-  getPayoutsStats,
-  getEmployeesList,
-  getPayoutMonthsList,
-  type PayoutItem,
-  type PayoutsStats,
-} from './actions';
+import { getPayoutsStats, getEmployeesList, getPayoutMonthsList, type PayoutsStats } from './actions';
+import type { PayoutItem } from '@/lib/services/payouts';
 import {
   Banknote,
   Plus,

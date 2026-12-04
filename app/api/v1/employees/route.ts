@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { getEmployees, createEmployee } from '@/app/employees/actions';
+import { getEmployees, createEmployee } from '@/lib/services/employees';
 
 /** Список сотрудников: employees.menu */
 export async function GET(req: NextRequest) {

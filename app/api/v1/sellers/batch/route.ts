@@ -2,7 +2,8 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { SellersBatchActionSchema } from '@/lib/validations';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
-import { assignSellerManager, deleteSellerPermanently } from '@/app/sellers/actions';
+import { deleteSellerPermanently } from '@/lib/services/seller-management';
+import { assignSellerManager } from '@/lib/services/seller-management';
 
 /** Право на конкретное массовое действие (в дополнение к «sellers.bulk») */
 const BATCH_ACTION_PERMISSION: Record<'change_manager' | 'delete', string> = {

@@ -5,7 +5,7 @@
  * Файл чистый: маршруты, страница аналитики и scripts/verify-status-dynamics.mjs.
  */
 import { LEAD_STATUSES } from '../leads/status-rules.ts';
-import { addDaysISO, isISODate } from './period.ts';
+import { addDaysISO, isISODate, presetDates, type PeriodDates } from './period.ts';
 
 export interface StatusDynamicsCell {
   /** День по Бишкеку, «ГГГГ-ММ-ДД» */
@@ -142,10 +142,13 @@ export function bucketCount(from: string, to: string, granularity: Granularity):
   return (y2 - y1) * 12 + (m2 - m1) + 1;
 }
 
-/** Шаг по умолчанию: до 3 месяцев — по дням, до 2 лет — по неделям, дальше — по месяцам */
-export function defaultGranularity(from: string, to: string): Granularity {
+/**
+ * Шаг по умолчанию: до 3 месяцев — по дням, до 2 лет — по неделям, дальше — по месяцам. На узком экране
+ * (narrow, телефон) дни — только до двух недель: иначе линии сливаются в «пилу».
+ */
+export function defaultGranularity(from: string, to: string, options: { narrow?: boolean } = {}): Granularity {
   const days = from <= to ? daysBetween(from, to) : 1;
-  if (days <= 93) return 'day';
+  if (days <= (options.narrow ? 14 : 93)) return 'day';
   if (days <= 730) return 'week';
   return 'month';
 }
@@ -194,17 +197,49 @@ export interface DynamicsBucket {
   total: number;
 }
 
-/** Фильтр ячеек: только сотрудник (undefined — все, null — без сотрудника) и только даты диапазона */
+/**
+ * Фильтр ячеек: только сотрудник (actorId: undefined — все, null — без сотрудника), только выбранные сотрудники
+ * (actorIds: пусто — все, null в списке — «Без сотрудника») и только даты диапазона
+ */
 export function filterCells(
   cells: readonly StatusDynamicsCell[],
-  options: { actorId?: string | null; from?: string | null; to?: string | null } = {}
+  options: { actorId?: string | null; actorIds?: readonly (string | null)[] | null; from?: string | null; to?: string | null } = {}
 ): StatusDynamicsCell[] {
+  const actors = options.actorIds && options.actorIds.length > 0 ? new Set(options.actorIds) : null;
   return cells.filter(
     (c) =>
       (options.actorId === undefined || c.actor_id === options.actorId) &&
+      (!actors || actors.has(c.actor_id)) &&
       (!options.from || c.day >= options.from) &&
       (!options.to || c.day <= options.to)
   );
+}
+
+// ---------- Период динамики на главной ----------
+
+export type DynamicsPeriodId = '7d' | '30d' | 'month' | 'prev_month' | 'quarter';
+
+/** Готовые периоды графика на главной (на странице аналитики — общий период страницы) */
+export const DYNAMICS_PERIODS: { id: DynamicsPeriodId; label: string }[] = [
+  { id: '7d', label: '7 дней' },
+  { id: '30d', label: '30 дней' },
+  { id: 'month', label: 'Этот месяц' },
+  { id: 'prev_month', label: 'Прошлый месяц' },
+  { id: 'quarter', label: '3 месяца' },
+];
+
+export const DEFAULT_DYNAMICS_PERIOD: DynamicsPeriodId = '30d';
+
+export function isDynamicsPeriodId(value: unknown): value is DynamicsPeriodId {
+  return typeof value === 'string' && DYNAMICS_PERIODS.some((p) => p.id === value);
+}
+
+/** Даты периода относительно сегодняшней даты по Бишкеку: «7 дней» и «30 дней» — включая сегодня */
+export function dynamicsPeriodDates(id: DynamicsPeriodId, today: string): PeriodDates {
+  if (!isISODate(today)) return { fromDate: null, toDate: null };
+  if (id === '7d') return { fromDate: addDaysISO(today, -6), toDate: today };
+  if (id === '30d') return { fromDate: addDaysISO(today, -29), toDate: today };
+  return presetDates(id, today);
 }
 
 /** Диапазон графика: даты периода, а без начала — с первой смены (или начала журнала), без конца — по сегодня */

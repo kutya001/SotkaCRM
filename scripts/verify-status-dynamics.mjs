@@ -1,9 +1,12 @@
 // Проверка «Динамики статусов» (миграция 071): разбор ответов базы, раскладка по дням / неделям / месяцам
-// без пропусков, сводка «сотрудник × статус», шкала графика, права маршрутов и миграции.
+// без пропусков, фильтр по сотрудникам, периоды главной, сводка «сотрудник × статус», шкала графика,
+// права маршрутов и миграции, линейный график на аналитике и на главной.
 // Запуск: node --experimental-strip-types scripts/verify-status-dynamics.mjs
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import {
+  DEFAULT_DYNAMICS_PERIOD,
+  DYNAMICS_PERIODS,
   MAX_BUCKETS,
   NO_ACTOR_LABEL,
   REMOVED_ACTOR_LABEL,
@@ -15,8 +18,10 @@ import {
   buildEmployeeStatusTable,
   buildTimeline,
   defaultGranularity,
+  dynamicsPeriodDates,
   dynamicsStatuses,
   filterCells,
+  isDynamicsPeriodId,
   niceTicks,
   parseStatusDynamics,
   parseStatusLeads,
@@ -92,6 +97,8 @@ assert.equal(bucketCount('2026-01-15', '2027-02-01', 'month'), 14);
 assert.equal(defaultGranularity('2026-12-01', '2026-12-31'), 'day');
 assert.equal(defaultGranularity('2026-01-01', '2026-12-31'), 'week');
 assert.equal(defaultGranularity('2023-01-01', '2026-12-31'), 'month');
+assert.equal(defaultGranularity('2026-11-06', '2026-12-05', { narrow: true }), 'week', 'телефон: 30 дней — по неделям');
+assert.equal(defaultGranularity('2026-11-29', '2026-12-05', { narrow: true }), 'day', 'телефон: неделя — по дням');
 assert.deepEqual(availableGranularities('2026-01-01', '2026-12-31'), ['day', 'week', 'month']);
 assert.deepEqual(availableGranularities('2024-01-01', '2026-12-31'), ['week', 'month'], `не больше ${MAX_BUCKETS} столбцов`);
 assert.equal(bucketLabel('2026-12-05', '2026-12-05', 'day'), 'сб, 05.12.2026');
@@ -124,6 +131,17 @@ assert.equal(bucketLabel('2026-12-28', '2027-01-03', 'week'), '28.12.2026 – 03
   assert.deepEqual(own.map((b) => b.total), [5, 0, 1], 'только смены сотрудника');
   assert.equal(filterCells(dyn.cells, { actorId: null }).length, 1, 'null — «без сотрудника», undefined — все');
   assert.equal(filterCells(dyn.cells, { from: '2026-12-02', to: '2026-12-03' }).length, 3);
+  // Фильтр графика по нескольким сотрудникам: пусто — все, null в списке — «Без сотрудника»
+  assert.equal(filterCells(dyn.cells, { actorIds: [] }).length, dyn.cells.length, 'пустой выбор — все');
+  assert.equal(filterCells(dyn.cells, { actorIds: null }).length, dyn.cells.length);
+  assert.deepEqual(
+    filterCells(dyn.cells, { actorIds: [A] }).map((c) => c.actor_id),
+    filterCells(dyn.cells, { actorId: A }).map((c) => c.actor_id),
+    'один сотрудник — как actorId'
+  );
+  const pair = filterCells(dyn.cells, { actorIds: [A, null] });
+  assert.ok(pair.length > 0 && pair.every((c) => c.actor_id === A || c.actor_id === null), 'только выбранные');
+  assert.equal(pair.length, filterCells(dyn.cells, { actorId: A }).length + filterCells(dyn.cells, { actorId: null }).length);
 
   assert.deepEqual(buildTimeline(dyn.cells, { from: '2026-12-05', to: '2026-12-01', granularity: 'day' }), []);
   assert.deepEqual(buildTimeline(dyn.cells, { from: '2020-01-01', to: '2026-12-31', granularity: 'day' }), [], 'слишком много столбцов');
@@ -245,6 +263,21 @@ for (const max of [1, 2, 5, 9, 23, 48, 99, 101, 999, 12345]) {
   assert.ok(counters.includes("rpc('crm_lead_status_dynamics'") && counters.includes("rpc('crm_lead_status_leads'"), 'вызовы — через counters.ts');
 }
 
+// --- Период на главной ------------------------------------------------------------------------------------------------
+{
+  assert.ok(isDynamicsPeriodId(DEFAULT_DYNAMICS_PERIOD), 'период по умолчанию — из списка');
+  assert.deepEqual(DYNAMICS_PERIODS.map((p) => p.id), ['7d', '30d', 'month', 'prev_month', 'quarter']);
+  assert.equal(isDynamicsPeriodId('year'), false);
+  assert.equal(isDynamicsPeriodId(null), false);
+  assert.deepEqual(dynamicsPeriodDates('7d', '2026-12-05'), { fromDate: '2026-11-29', toDate: '2026-12-05' }, '7 дней — включая сегодня');
+  assert.deepEqual(dynamicsPeriodDates('30d', '2026-12-05'), { fromDate: '2026-11-06', toDate: '2026-12-05' });
+  assert.deepEqual(dynamicsPeriodDates('30d', '2026-03-01'), { fromDate: '2026-01-31', toDate: '2026-03-01' }, 'через границу месяца');
+  assert.deepEqual(dynamicsPeriodDates('month', '2026-12-05'), { fromDate: '2026-12-01', toDate: '2026-12-05' });
+  assert.deepEqual(dynamicsPeriodDates('prev_month', '2026-01-10'), { fromDate: '2025-12-01', toDate: '2025-12-31' });
+  assert.deepEqual(dynamicsPeriodDates('quarter', '2026-12-05'), { fromDate: '2026-10-01', toDate: '2026-12-05' });
+  assert.deepEqual(dynamicsPeriodDates('7d', 'вчера'), { fromDate: null, toDate: null });
+}
+
 // --- Интерфейс --------------------------------------------------------------------------------------------------------
 {
   const page = read('app/analytics/page.tsx');
@@ -252,12 +285,25 @@ for (const max of [1, 2, 5, 9, 23, 48, 99, 101, 999, 12345]) {
   assert.ok(existsSync(new URL('../components/analytics/StatusDynamicsChart.tsx', import.meta.url)));
   const section = read('components/analytics/StatusDynamicsSection.tsx');
   assert.ok(section.includes('data-tour="analytics-dynamics"'), 'метка тура');
+  assert.ok(section.includes('data-tour="dashboard-dynamics"'), 'метка тура на главной');
+  assert.ok(section.includes('actorIds'), 'фильтр графика по сотрудникам');
+  assert.ok(section.includes('DYNAMICS_PERIODS'), 'свой период на главной');
+  const dashboard = read('app/page.tsx');
+  const matrixAt = dashboard.indexOf('<LeadStatusMatrix />');
+  const dynamicsAt = dashboard.indexOf('<StatusDynamicsSection variant="dashboard"');
+  assert.ok(matrixAt > 0 && dynamicsAt > matrixAt, 'на главной — сразу под матрицей лидов');
+  assert.match(dashboard, /user\.can\('analytics\.menu'\) && <StatusDynamicsSection/, 'на главной — по праву аналитики');
   const detail = read('components/analytics/EmployeeStatusDetail.tsx');
   assert.ok(detail.includes('getStatusDynamicsLeads'), 'лиды сотрудника — страницами с сервера');
   assert.ok(detail.includes("can('leads.menu')"), 'список лидов — при доступе к лидам');
   const chart = read('components/analytics/StatusDynamicsChart.tsx');
   assert.doesNotMatch(chart, /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u, 'без emoji');
-  assert.ok(chart.includes('role="tooltip"'), 'подсказка у столбца');
+  assert.ok(chart.includes('role="tooltip"'), 'подсказка у точки');
+  assert.ok(chart.includes('<path') && chart.includes('fill="none"'), 'линейный график, а не столбцы');
+  assert.ok(chart.includes('strokeWidth={2}'), 'линии 2px');
+  for (const color of ['#257de0', '#338ced', '#f47230', '#e76624', '#00b894', '#00a888', '#f2a600', '#d28e05']) {
+    assert.ok(chart.includes(color), `цвет линии ${color} (светлая и темная тема)`);
+  }
 }
 
 console.log('verify-status-dynamics: OK');

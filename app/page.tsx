@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { useToast } from '@/components/ui/Toast';
@@ -14,6 +15,14 @@ import { TodayTasks } from '@/components/dashboard/TodayTasks';
 import { PIPELINE_STATUS_OPTIONS } from '@/components/ui/DataJournal';
 import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
+
+// График динамики статусов — отдельным куском: главная показывает карточки, не дожидаясь его кода
+const StatusDynamicsSection = dynamic(
+  () => import('@/components/analytics/StatusDynamicsSection').then((m) => m.StatusDynamicsSection),
+  { ssr: false, loading: () => <Skeleton className="block h-72 w-full rounded-3xl" /> }
+);
+
+const DASHBOARD_ISLAND = 'rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -234,6 +243,9 @@ export default function DashboardPage() {
 
         {/* 3б. Администратор: лиды по сотрудникам и статусам */}
         {user.canViewAll('leads') && <LeadStatusMatrix />}
+
+        {/* 3в. Динамика статусов: смены статуса по дням и сотрудникам (без права видеть все — только свои) */}
+        {user.can('analytics.menu') && <StatusDynamicsSection variant="dashboard" island={DASHBOARD_ISLAND} />}
 
         {/* 4. Последние события воронки лидов */}
         <div className="p-4 sm:p-6 rounded-3xl backdrop-blur-xl bg-white/75 dark:bg-zinc-900/75 border border-white/20 dark:border-zinc-800/40 shadow-sm space-y-3 sm:space-y-4">

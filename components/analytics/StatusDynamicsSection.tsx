@@ -1,26 +1,32 @@
 'use client';
 
 import * as React from 'react';
-import { ChartColumnStacked, RotateCcw, X } from 'lucide-react';
+import { ChartLine, Check, ChevronRight, RotateCcw, X } from 'lucide-react';
 import { api, type StatusDynamicsDto } from '@/lib/api/client';
 import { Skeleton, type LoadStatus } from '@/components/ui/Skeleton';
-import { EmployeeBadge } from '@/components/ui/EmployeeBadge';
+import { EmployeeBadge, EmployeeColorDot } from '@/components/ui/EmployeeBadge';
 import { StatusDynamicsChart, MAX_SERIES, SERIES_SLOTS, type ChartSeries } from '@/components/analytics/StatusDynamicsChart';
 import { DynamicsTable } from '@/components/analytics/DynamicsTable';
 import { EmployeeStatusDetail, ViewToggle, type DetailEmployee } from '@/components/analytics/EmployeeStatusDetail';
 import {
+  DEFAULT_DYNAMICS_PERIOD,
+  DYNAMICS_PERIODS,
   GRANULARITIES,
   availableGranularities,
   buildEmployeeStatusTable,
   buildTimeline,
   defaultGranularity,
+  dynamicsPeriodDates,
   dynamicsStatuses,
   filterCells,
+  isDynamicsPeriodId,
   timelineRange,
   type DynamicsBucket,
+  type DynamicsPeriodId,
   type Granularity,
 } from '@/lib/analytics/status-dynamics';
 import { periodQuery, type PeriodDates } from '@/lib/analytics/period';
+import { LEAD_STATUSES } from '@/lib/leads/status-rules';
 import { formatDate, todayISODate } from '@/lib/utils/format';
 import { cn } from '@/lib/utils/cn';
 
@@ -32,18 +38,65 @@ const DEFAULT_SERIES: ChartSeries[] = [
   { status: 'Подписан', slot: 3 },
 ];
 
+/** Выбор статусов графика — общий для главной и аналитики, хранится только в браузере */
+const SERIES_STORAGE_KEY = 'sotka_status_dynamics_series';
+const DASHBOARD_PERIOD_STORAGE_KEY = 'sotka_dashboard_dynamics_period';
+
+function parseSavedSeries(raw: string | null): ChartSeries[] | null {
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return null;
+    const slots = new Set<number>();
+    const statuses = new Set<string>();
+    const result: ChartSeries[] = [];
+    for (const item of value) {
+      const status = (item as { status?: unknown })?.status;
+      const slot = (item as { slot?: unknown })?.slot;
+      if (typeof status !== 'string' || !(LEAD_STATUSES as readonly string[]).includes(status)) continue;
+      if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < 0 || slot >= MAX_SERIES) continue;
+      if (slots.has(slot) || statuses.has(status)) continue;
+      slots.add(slot);
+      statuses.add(status);
+      result.push({ status, slot });
+    }
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+/** Ключ сотрудника в фильтре: id или null («Без сотрудника») */
+type ActorKey = string | null;
+
 interface StatusDynamicsSectionProps {
-  period: PeriodDates;
-  periodError: string | null;
+  /** analytics — период задает страница; dashboard — свой выбор периода в шапке блока */
+  variant?: 'analytics' | 'dashboard';
+  period?: PeriodDates;
+  periodError?: string | null;
   island: string;
 }
 
+/** Блок с меткой тура: data-tour пишется строкой, его находит проверка туров */
+function SectionShell({ variant, className, busy, children }: { variant: 'analytics' | 'dashboard'; className: string; busy: boolean; children: React.ReactNode }) {
+  return variant === 'dashboard' ? (
+    <section data-tour="dashboard-dynamics" className={className} aria-busy={busy}>
+      {children}
+    </section>
+  ) : (
+    <section data-tour="analytics-dynamics" className={className} aria-busy={busy}>
+      {children}
+    </section>
+  );
+}
+
 /**
- * «Динамика статусов» на странице аналитики: сколько смен статуса в день (неделю, месяц) сделали сотрудники
- * и в какие статусы; таблица «сотрудник × статус» (нажатие на столбец — за эти даты), окно сотрудника — по дням
- * и по лидам. Без analytics.view_all — только свои смены.
+ * «Динамика статусов» (аналитика и главная): линии — сколько раз в день (неделю, месяц) лиды переводили в каждый
+ * статус; фильтр по сотрудникам (чипы и строки таблицы), таблица «сотрудник × статус» (нажатие на дату — за эти
+ * даты), окно сотрудника — по дням и по лидам. Без analytics.view_all — только свои смены, без фильтра.
  */
-export function StatusDynamicsSection({ period, periodError, island }: StatusDynamicsSectionProps) {
+export function StatusDynamicsSection({ variant = 'analytics', period, periodError = null, island }: StatusDynamicsSectionProps) {
+  const dashboard = variant === 'dashboard';
   const [status, setStatus] = React.useState<LoadStatus>('loading');
   const [data, setData] = React.useState<StatusDynamicsDto | null>(null);
   const [granularity, setGranularity] = React.useState<Granularity | null>(null);
@@ -51,8 +104,67 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
   const [view, setView] = React.useState<'chart' | 'table'>('chart');
   const [focus, setFocus] = React.useState<DynamicsBucket | null>(null);
   const [detail, setDetail] = React.useState<DetailEmployee | null>(null);
+  const [actors, setActors] = React.useState<ActorKey[]>([]);
+  // Период главной — сразу из браузера: блок на главной грузится без серверной отрисовки (ssr: false),
+  // и первый запрос идет уже за сохраненный период
+  const [dashPeriod, setDashPeriod] = React.useState<DynamicsPeriodId>(() => {
+    if (!dashboard || typeof window === 'undefined') return DEFAULT_DYNAMICS_PERIOD;
+    try {
+      const saved = localStorage.getItem(DASHBOARD_PERIOD_STORAGE_KEY);
+      return isDynamicsPeriodId(saved) ? saved : DEFAULT_DYNAMICS_PERIOD;
+    } catch {
+      return DEFAULT_DYNAMICS_PERIOD;
+    }
+  });
 
-  const query = periodQuery(period);
+  // Сохраненные статусы — после монтирования (страница аналитики отрисовывается и на сервере); пишутся
+  // только действием пользователя
+  React.useEffect(() => {
+    try {
+      const saved = parseSavedSeries(localStorage.getItem(SERIES_STORAGE_KEY));
+      if (saved) setSeries(saved);
+    } catch {
+      // Хранилище недоступно — остаются значения по умолчанию
+    }
+  }, []);
+  const updateSeries = (next: (prev: ChartSeries[]) => ChartSeries[]) => {
+    setSeries((prev) => {
+      const value = next(prev);
+      try {
+        localStorage.setItem(SERIES_STORAGE_KEY, JSON.stringify(value));
+      } catch {
+        // без сохранения
+      }
+      return value;
+    });
+  };
+  // Телефон: шаг по умолчанию крупнее (см. defaultGranularity)
+  const [narrow, setNarrow] = React.useState(false);
+  React.useEffect(() => {
+    const media = window.matchMedia('(max-width: 639px)');
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  const changeDashPeriod = (id: DynamicsPeriodId) => {
+    setDashPeriod(id);
+    try {
+      localStorage.setItem(DASHBOARD_PERIOD_STORAGE_KEY, id);
+    } catch {
+      // без сохранения
+    }
+  };
+
+  const today = todayISODate();
+  const pageFrom = period?.fromDate ?? null;
+  const pageTo = period?.toDate ?? null;
+  const effectivePeriod = React.useMemo<PeriodDates>(
+    () => (dashboard ? dynamicsPeriodDates(dashPeriod, today) : { fromDate: pageFrom, toDate: pageTo }),
+    [dashboard, dashPeriod, today, pageFrom, pageTo]
+  );
+
+  const query = periodQuery(effectivePeriod);
   const queryKey = `${query.startDate || ''}|${query.endDate || ''}`;
   const seqRef = React.useRef(0);
   const [reloadKey, setReloadKey] = React.useState(0);
@@ -79,20 +191,21 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey, periodError, reloadKey]);
 
+  const scopeAll = data?.scope === 'all';
   const cells = React.useMemo(() => data?.cells ?? [], [data]);
   const statuses = React.useMemo(() => dynamicsStatuses(cells), [cells]);
+  // Чипы статусов: все статусы периода и выбранные на график (чтобы выбранный без смен можно было снять)
+  const chipStatuses = React.useMemo(() => dynamicsStatuses([...cells, ...series]), [cells, series]);
   const range = React.useMemo(
-    () => timelineRange(cells, { fromDate: period.fromDate, toDate: period.toDate, today: todayISODate(), journalStart: data?.journal_start }),
-    [cells, period.fromDate, period.toDate, data?.journal_start]
+    () => timelineRange(cells, { fromDate: effectivePeriod.fromDate, toDate: effectivePeriod.toDate, today, journalStart: data?.journal_start }),
+    [cells, effectivePeriod.fromDate, effectivePeriod.toDate, today, data?.journal_start]
   );
   const available = React.useMemo(() => availableGranularities(range.from, range.to), [range]);
+  const fallback = defaultGranularity(range.from, range.to, { narrow });
   const effective: Granularity =
-    granularity && available.includes(granularity) ? granularity : available.includes(defaultGranularity(range.from, range.to)) ? defaultGranularity(range.from, range.to) : available[available.length - 1] || 'month';
+    granularity && available.includes(granularity) ? granularity : available.includes(fallback) ? fallback : available[available.length - 1] || 'month';
 
-  const buckets = React.useMemo(() => buildTimeline(cells, { from: range.from, to: range.to, granularity: effective }), [cells, range, effective]);
-  const total = React.useMemo(() => cells.reduce((sum, c) => sum + c.count, 0), [cells]);
-
-  // Сводка за весь период (с числом лидов) и за выбранный столбец
+  // Сводка за весь период (с числом лидов) и за выбранную дату
   const fullTable = React.useMemo(() => (data ? buildEmployeeStatusTable(cells, data.employees, data.actors) : null), [data, cells]);
   const table = React.useMemo(() => {
     if (!data || !focus) return fullTable;
@@ -104,17 +217,36 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
     return used.length > 0 ? used : statuses;
   }, [table, statuses]);
 
-  // Смена шага: выбранный столбец больше не совпадает с датами
+  // Фильтр по сотрудникам: только те, кто есть в сводке периода (выбор вне периода не действует)
+  const activeActors = React.useMemo(
+    () => (scopeAll && fullTable ? actors.filter((id) => fullTable.rows.some((r) => r.user_id === id)) : []),
+    [scopeAll, fullTable, actors]
+  );
+  const actorSet = React.useMemo(() => new Set(activeActors), [activeActors]);
+  const chartCells = React.useMemo(() => (activeActors.length > 0 ? filterCells(cells, { actorIds: activeActors }) : cells), [cells, activeActors]);
+  const buckets = React.useMemo(() => buildTimeline(chartCells, { from: range.from, to: range.to, granularity: effective }), [chartCells, range, effective]);
+  const total = React.useMemo(() => cells.reduce((sum, c) => sum + c.count, 0), [cells]);
+  const chartTotal = React.useMemo(() => chartCells.reduce((sum, c) => sum + c.count, 0), [chartCells]);
+  const selectedRows = React.useMemo(() => (fullTable ? fullTable.rows.filter((r) => actorSet.has(r.user_id)) : []), [fullTable, actorSet]);
+  // Лидов: за всех — из базы; за одного сотрудника — его число; за нескольких не складываем (лид мог быть у двоих)
+  const leadsShown = activeActors.length === 0 ? data?.leads_total ?? 0 : selectedRows.length === 1 ? selectedRows[0].leads : null;
+  const actorChips = React.useMemo(() => (fullTable ? fullTable.rows.filter((r) => r.total > 0 || actorSet.has(r.user_id)) : []), [fullTable, actorSet]);
+
+  // Смена шага: выбранная дата больше не совпадает со столбцами
   React.useEffect(() => setFocus(null), [effective]);
 
   const toggleStatus = (s: string) => {
-    setSeries((prev) => {
+    updateSeries((prev) => {
       if (prev.some((x) => x.status === s)) return prev.filter((x) => x.status !== s);
       if (prev.length >= MAX_SERIES) return prev;
       const used = new Set(prev.map((x) => x.slot));
       const slot = SERIES_SLOTS.findIndex((_, i) => !used.has(i));
       return [...prev, { status: s, slot }];
     });
+  };
+
+  const toggleActor = (id: ActorKey) => {
+    setActors((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev.filter((x) => actorSet.has(x)), id]));
   };
 
   const openDetail = (userId: string | null) => {
@@ -126,20 +258,34 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
       color: row.color,
       leads: row.leads,
       created: row.created,
-      // Выбран столбец — лиды сразу за эти даты
+      // Выбрана дата — лиды сразу за нее
       initialRange: focus ? { from: focus.from, to: focus.to, label: focus.label } : null,
     });
   };
 
   const detailCells = React.useMemo(() => (detail ? filterCells(cells, { actorId: detail.user_id }) : []), [cells, detail]);
-  const scopeAll = data?.scope === 'all';
+  const single = selectedRows.length === 1 && selectedRows[0].user_id !== null ? selectedRows[0] : null;
+
+  const segmentClass = (active: boolean) =>
+    cn(
+      'tap-target relative h-7 px-2.5 rounded-[10px] text-[11px] font-semibold whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
+      active ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm' : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+    );
+  const segmentGroup = 'inline-flex flex-wrap p-0.5 rounded-xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/40';
+  const chipClass = (active: boolean) =>
+    cn(
+      'tap-target relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[11px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+      active
+        ? 'bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-zinc-100'
+        : 'bg-zinc-100/60 dark:bg-zinc-800/40 border-zinc-200/60 dark:border-zinc-700/40 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
+    );
 
   return (
-    <section data-tour="analytics-dynamics" className={`p-4 sm:p-6 ${island} space-y-4`} aria-busy={status === 'loading'}>
+    <SectionShell variant={variant} className={cn(dashboard ? 'p-4 sm:p-6 space-y-3 sm:space-y-4' : 'p-4 sm:p-6 space-y-4', island)} busy={status === 'loading'}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
-            <ChartColumnStacked className="w-4 h-4 text-blue-500" strokeWidth={2} />
+          <h2 className={cn('font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-2', dashboard ? 'text-sm' : 'text-base')}>
+            <ChartLine className="w-4 h-4 text-blue-500 flex-shrink-0" strokeWidth={2} />
             Динамика статусов
           </h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
@@ -147,14 +293,27 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
             {status === 'ready' && (
               <>
                 {' '}
-                · смен: <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-300">{total}</span>, лидов:{' '}
-                <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-300">{data?.leads_total ?? 0}</span>
+                · смен: <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-300">{chartTotal}</span>
+                {leadsShown !== null && (
+                  <>
+                    , лидов: <span className="font-semibold tabular-nums text-zinc-700 dark:text-zinc-300">{leadsShown}</span>
+                  </>
+                )}
               </>
             )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex p-0.5 rounded-xl bg-zinc-100/80 dark:bg-zinc-800/60 border border-zinc-200/60 dark:border-zinc-700/40" role="group" aria-label="Шаг графика">
+          {dashboard && (
+            <div className={segmentGroup} role="group" aria-label="Период графика">
+              {DYNAMICS_PERIODS.map((p) => (
+                <button key={p.id} type="button" aria-pressed={dashPeriod === p.id} onClick={() => changeDashPeriod(p.id)} className={segmentClass(dashPeriod === p.id)}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className={segmentGroup} role="group" aria-label="Шаг графика">
             {GRANULARITIES.map((g) => {
               const disabled = !available.includes(g.id);
               return (
@@ -164,13 +323,8 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
                   disabled={disabled}
                   aria-pressed={effective === g.id}
                   onClick={() => setGranularity(g.id)}
-                  title={disabled ? 'Слишком много столбцов для этого периода' : undefined}
-                  className={cn(
-                    'tap-target relative h-7 px-2.5 rounded-[10px] text-[11px] font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed',
-                    effective === g.id
-                      ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  )}
+                  title={disabled ? 'Слишком много точек для этого периода' : undefined}
+                  className={segmentClass(effective === g.id)}
                 >
                   {g.label}
                 </button>
@@ -181,9 +335,56 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
         </div>
       </div>
 
-      {/* Статусы на графике: до четырех, цвет закрепляется за статусом */}
+      {/* Сотрудники: фильтр графика (несколько сразу); видно только с правом видеть все */}
+      {status === 'ready' && scopeAll && actorChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Сотрудники на графике">
+          <button
+            type="button"
+            aria-pressed={activeActors.length === 0}
+            onClick={() => setActors([])}
+            className={chipClass(activeActors.length === 0)}
+            title="Смены всех сотрудников"
+          >
+            Все сотрудники
+          </button>
+          {actorChips.map((r) => {
+            const on = actorSet.has(r.user_id);
+            return (
+              <button
+                key={r.user_id ?? 'none'}
+                type="button"
+                aria-pressed={on}
+                onClick={() => toggleActor(r.user_id)}
+                className={cn(chipClass(on), on && 'border-blue-500/60 dark:border-blue-400/60 bg-blue-500/10 dark:bg-blue-400/10')}
+                title={on ? 'Убрать сотрудника из графика' : 'Показать смены сотрудника'}
+              >
+                {on ? (
+                  <Check className="w-3 h-3 text-blue-600 dark:text-blue-400" strokeWidth={2.5} aria-hidden="true" />
+                ) : (
+                  <EmployeeColorDot color={r.color} size="sm" />
+                )}
+                <span className="truncate max-w-[140px]">{r.name}</span>
+                <span className="tabular-nums text-zinc-500 dark:text-zinc-400">{r.total}</span>
+              </button>
+            );
+          })}
+          {single && (
+            <button
+              type="button"
+              onClick={() => openDetail(single.user_id)}
+              className="tap-target relative inline-flex items-center gap-1 h-7 px-2.5 rounded-lg text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-500/10"
+              title="Смены сотрудника по дням и по лидам"
+            >
+              Лиды сотрудника
+              <ChevronRight className="w-3.5 h-3.5" strokeWidth={2} />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Статусы на графике: до четырех линий, цвет закрепляется за статусом */}
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Статусы на графике">
-        {statuses.map((s) => {
+        {chipStatuses.map((s) => {
           const ser = series.find((x) => x.status === s);
           const full = !ser && series.length >= MAX_SERIES;
           return (
@@ -193,18 +394,10 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
               aria-pressed={Boolean(ser)}
               onClick={() => toggleStatus(s)}
               disabled={full}
-              title={full ? `На графике не больше ${MAX_SERIES} статусов — снимите один` : ser ? 'Убрать с графика' : 'Показать на графике'}
-              className={cn(
-                'tap-target relative inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg border text-[11px] font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
-                ser
-                  ? 'bg-white dark:bg-zinc-800 border-zinc-300 dark:border-zinc-600 text-zinc-900 dark:text-zinc-100'
-                  : 'bg-zinc-100/60 dark:bg-zinc-800/40 border-zinc-200/60 dark:border-zinc-700/40 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-              )}
+              title={full ? `На графике не больше ${MAX_SERIES} линий — снимите одну` : ser ? 'Убрать линию с графика' : 'Показать линией на графике'}
+              className={chipClass(Boolean(ser))}
             >
-              <span
-                aria-hidden="true"
-                className={cn('w-2.5 h-2.5 rounded-[3px]', ser ? SERIES_SLOTS[ser.slot]?.swatch : 'border border-zinc-400 dark:border-zinc-500')}
-              />
+              <span aria-hidden="true" className={cn('w-3 h-[3px] rounded-full', ser ? SERIES_SLOTS[ser.slot]?.swatch : 'bg-zinc-300 dark:bg-zinc-600')} />
               {s}
             </button>
           );
@@ -213,12 +406,12 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
         {series.length > 0 && (
           <button
             type="button"
-            onClick={() => setSeries([])}
+            onClick={() => updateSeries(() => [])}
             className="tap-target relative inline-flex items-center gap-1 h-7 px-2 rounded-lg text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
-            title="Показать все смены одним цветом"
+            title="Показать все смены одной линией"
           >
             <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.75} />
-            Все одним цветом
+            Одной линией
           </button>
         )}
       </div>
@@ -244,7 +437,7 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
           activeKey={focus?.key ?? null}
           onBucketClick={(b) => setFocus((f) => (f?.key === b.key ? null : b))}
           clickHint={scopeAll ? 'Нажмите — сотрудники за эти даты' : 'Нажмите — итоги за эти даты'}
-          ariaLabel="Смены статуса лидов по датам"
+          ariaLabel={activeActors.length > 0 ? 'Смены статуса выбранных сотрудников по датам' : 'Смены статуса лидов по датам'}
         />
       ) : (
         <DynamicsTable
@@ -255,7 +448,7 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
         />
       )}
 
-      {/* Сотрудник × статус: за весь период или за выбранный столбец */}
+      {/* Сотрудник × статус: за весь период или за выбранную дату; строка — фильтр графика */}
       {status === 'ready' && table && total > 0 && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -271,7 +464,9 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
                 <X className="w-3.5 h-3.5" strokeWidth={2} />
               </button>
             )}
-            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">Нажмите на сотрудника — его смены по дням и по лидам</span>
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+              {scopeAll ? 'Нажмите на сотрудника — его линии на графике; стрелка — смены по дням и по лидам' : 'Нажмите на строку — смены по дням и по лидам'}
+            </span>
           </div>
           <div className="overflow-x-auto -mx-1 px-1">
             <table className="w-full text-xs">
@@ -289,29 +484,61 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
               </thead>
               <tbody className="divide-y divide-zinc-200/60 dark:divide-zinc-800/60">
                 {table.rows.map((r) => {
-                  const clickable = r.user_id !== null;
+                  const selected = actorSet.has(r.user_id);
+                  // С правом видеть все строка переключает фильтр; без него — открывает свои смены
+                  const onRow = scopeAll ? () => toggleActor(r.user_id) : r.user_id !== null ? () => openDetail(r.user_id) : undefined;
+                  const cellBg = selected ? 'bg-blue-50/95 dark:bg-blue-950/60' : 'bg-white/95 dark:bg-zinc-900/95';
                   return (
                     <tr
                       key={r.user_id ?? 'none'}
-                      onClick={clickable ? () => openDetail(r.user_id) : undefined}
-                      className={cn(clickable && 'cursor-pointer hover:bg-zinc-500/[0.05] dark:hover:bg-white/[0.04]')}
+                      onClick={onRow}
+                      className={cn(
+                        onRow && 'cursor-pointer',
+                        selected ? 'bg-blue-500/[0.06] dark:bg-blue-400/[0.08]' : onRow && 'hover:bg-zinc-500/[0.05] dark:hover:bg-white/[0.04]'
+                      )}
                     >
-                      <td className="py-1.5 pr-3 max-w-[200px] sticky left-0 bg-white/95 dark:bg-zinc-900/95 z-[1]">
-                        {clickable ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openDetail(r.user_id);
-                            }}
-                            className="max-w-full text-left rounded-lg focus-visible:ring-2 focus-visible:ring-blue-500/60 outline-none"
-                            title="Смены сотрудника по дням и по лидам"
-                          >
-                            <EmployeeBadge name={r.name} userId={r.user_id ?? undefined} color={r.color} size="sm" />
-                          </button>
-                        ) : (
-                          <span className="text-zinc-500 dark:text-zinc-400">{r.name}</span>
-                        )}
+                      <td className={cn('py-1.5 pr-3 max-w-[240px] sticky left-0 z-[1]', cellBg)}>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          {scopeAll && (
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={selected}
+                              aria-label={`Показать на графике: ${r.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleActor(r.user_id);
+                              }}
+                              className={cn(
+                                'tap-target relative flex-shrink-0 w-4 h-4 rounded-[5px] border flex items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60',
+                                selected ? 'bg-blue-600 border-blue-600 dark:bg-blue-500 dark:border-blue-500' : 'border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-900'
+                              )}
+                            >
+                              {selected && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
+                            </button>
+                          )}
+                          <span className="min-w-0 flex-1">
+                            {r.user_id !== null ? (
+                              <EmployeeBadge name={r.name} userId={r.user_id} color={r.color} size="sm" />
+                            ) : (
+                              <span className="text-zinc-500 dark:text-zinc-400">{r.name}</span>
+                            )}
+                          </span>
+                          {r.user_id !== null && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDetail(r.user_id);
+                              }}
+                              className="tap-target relative flex-shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
+                              aria-label={`Смены по дням и по лидам: ${r.name}`}
+                              title="Смены сотрудника по дням и по лидам"
+                            >
+                              <ChevronRight className="w-4 h-4" strokeWidth={2} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className={cn('py-1.5 px-2 text-right tabular-nums font-bold', r.total > 0 ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-500 dark:text-zinc-400')}>
                         {r.total}
@@ -356,11 +583,11 @@ export function StatusDynamicsSection({ period, periodError, island }: StatusDyn
         onClose={() => setDetail(null)}
         cells={detailCells}
         range={range}
-        period={period}
+        period={effectivePeriod}
         granularity={effective}
         series={series}
         statuses={statuses}
       />
-    </section>
+    </SectionShell>
   );
 }

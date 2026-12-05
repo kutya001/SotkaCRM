@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SotkaCRM REST API & Gateway",
-    "version": "1.35.0",
+    "version": "1.36.0",
     "description": "Формализованная спецификация REST API SotkaCRM (v1) и интеграционного шлюза Sotka HQ. Охватывает авторизацию, управление лидами (с инвариантом soft-delete/отмены), базой продавцов, подключениями, выплатами сотрудникам, тарифами, ставками и аналитикой."
   },
   "servers": [
@@ -3758,6 +3758,114 @@
           },
           "400": {
             "description": "Неверный период"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/status-dynamics": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Динамика смен статуса лидов: день × сотрудник × новый статус",
+        "description": "Право analytics.menu; с analytics.view_all — все сотрудники, без него — только свои смены. Источник — журнал изменений лидов (миграция 071): каждый перевод лида в статус, создание — переход в начальный статус. День — по Бишкеку. Даты включительно; без дат — за все время.",
+        "parameters": [
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ cells: [{ day, actor_id, status, count }], actors: [{ actor_id, leads, created }], employees: [{ user_id, name, color, is_active }], leads_total, journal_start, scope: 'all' | 'own', me, period: { start_date, end_date } }"
+          },
+          "400": {
+            "description": "Неверный период"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/status-dynamics/leads": {
+      "get": {
+        "tags": [
+          "Analytics"
+        ],
+        "summary": "Лиды, статусы которых сотрудник менял за период, с его переходами",
+        "description": "Права analytics.menu и leads.menu; чужой сотрудник — только с analytics.view_all. status — только лиды, переведенные сотрудником в этот статус. Без leads.view_all — только лиды, где смотрящий ответственный или автор (restricted: true). Новые сверху по последнему переходу.",
+        "parameters": [
+          {
+            "name": "employee",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "startDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "endDate",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "{ items: [{ lead_id, client_name, phone, country_code, status, assigned_to, last_at, changes: [{ at, from, to, created }] }], total, page, limit, restricted }"
+          },
+          "400": {
+            "description": "Неверный сотрудник, статус или период"
+          },
+          "403": {
+            "description": "Нет доступа к лидам или к показателям других сотрудников"
           }
         }
       }

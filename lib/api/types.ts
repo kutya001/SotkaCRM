@@ -1,6 +1,7 @@
 /** Типы ответов и тел запросов REST API v1 (общие для модулей клиента и страниц) */
 import type { SalesCatalog } from '@/lib/sales/catalog';
 import type { LeadEventDto } from '@/lib/leads/history';
+import type { StatusDynamicsActor, StatusDynamicsCell, StatusLeadItem } from '@/lib/analytics/status-dynamics';
 import type { ConnectionConfirmationStatus, LeadStatus, SellerModerationStatus } from '@/types/database.types';
 
 /** Разрез аналитики по сотрудникам за период */
@@ -19,6 +20,32 @@ export interface AnalyticsEmployeeRow {
 export interface AnalyticsEmployeesDto {
   leaderboard: AnalyticsEmployeeRow[];
   period: { start_date: string | null; end_date: string | null };
+}
+
+/** Динамика смен статуса лидов за период (071) */
+export interface StatusDynamicsDto {
+  cells: StatusDynamicsCell[];
+  actors: StatusDynamicsActor[];
+  /** Сотрудники для подписей: короткое имя, цвет, действует ли */
+  employees: { user_id: string; name: string; color: string | null; is_active: boolean }[];
+  /** Лидов затронуто за период */
+  leads_total: number;
+  /** С какого момента ведется журнал изменений (ISO) */
+  journal_start: string | null;
+  /** all — все сотрудники (analytics.view_all), own — только свои смены */
+  scope: 'all' | 'own';
+  me: string;
+  period: { start_date: string | null; end_date: string | null };
+}
+
+/** Лиды, статусы которых сотрудник менял за период */
+export interface StatusDynamicsLeadsDto {
+  items: StatusLeadItem[];
+  total: number;
+  page: number;
+  limit: number;
+  /** Показаны только лиды, доступные смотрящему (нет права видеть все лиды) */
+  restricted: boolean;
 }
 
 /** Журнал изменений лида */

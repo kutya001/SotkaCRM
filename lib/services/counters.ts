@@ -27,6 +27,12 @@ import {
   type SellerCounts,
 } from '@/lib/stats/aggregates';
 import { sellerRegistryFacetsFromAggregate } from '@/lib/sellers/registry';
+import {
+  parseStatusDynamics,
+  parseStatusLeads,
+  type StatusDynamics,
+  type StatusLeadItem,
+} from '@/lib/analytics/status-dynamics';
 import type { SellerRegistryFacets } from '@/lib/api/types';
 
 export type LeadCountScope = 'any' | 'assigned' | 'created';
@@ -143,4 +149,53 @@ export async function fetchSellerRegistryFacets(scopeUserId: string | null, meId
   const facets = sellerRegistryFacetsFromAggregate(data);
   if (!facets) throw new Error('Счетчики реестра продавцов: неожиданный ответ базы');
   return facets;
+}
+
+/**
+ * Динамика смен статуса лидов (071): ячейки «день × сотрудник × новый статус» за период.
+ * from / to — отметки времени (periodTimestampBounds); actorId = null — все сотрудники (analytics.view_all проверено вызывающим).
+ */
+export async function fetchLeadStatusDynamics(options: {
+  from: string | null;
+  to: string | null;
+  actorId: string | null;
+}): Promise<StatusDynamics> {
+  const { data, error } = await createAdminClient().rpc('crm_lead_status_dynamics', {
+    p_from: options.from,
+    p_to: options.to,
+    p_actor: options.actorId,
+  });
+  if (error) throw error;
+  const parsed = parseStatusDynamics(data);
+  if (!parsed) throw new Error('Динамика статусов: неожиданный ответ базы');
+  return parsed;
+}
+
+/**
+ * Лиды, статусы которых сотрудник менял за период, с его переходами (071), страницами.
+ * status — только переведенные им в этот статус; leadScope — только лиды, где этот сотрудник
+ * ответственный или автор (без leads.view_all), null — все лиды.
+ */
+export async function fetchLeadStatusLeads(options: {
+  actorId: string;
+  from: string | null;
+  to: string | null;
+  status: string | null;
+  leadScope: string | null;
+  limit: number;
+  offset: number;
+}): Promise<{ total: number; items: StatusLeadItem[] }> {
+  const { data, error } = await createAdminClient().rpc('crm_lead_status_leads', {
+    p_actor: options.actorId,
+    p_from: options.from,
+    p_to: options.to,
+    p_status: options.status,
+    p_lead_scope: options.leadScope,
+    p_limit: options.limit,
+    p_offset: options.offset,
+  });
+  if (error) throw error;
+  const parsed = parseStatusLeads(data);
+  if (!parsed) throw new Error('Лиды сотрудника: неожиданный ответ базы');
+  return parsed;
 }

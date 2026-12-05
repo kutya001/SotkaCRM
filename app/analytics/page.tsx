@@ -29,6 +29,7 @@ import { useToast } from '@/components/ui/Toast';
 import { Skeleton, StatValue, type LoadStatus } from '@/components/ui/Skeleton';
 import { Input } from '@/components/ui/Field';
 import { EmployeeBadge } from '@/components/ui/EmployeeBadge';
+import { StatusDynamicsSection } from '@/components/analytics/StatusDynamicsSection';
 import { formatMoney } from '@/lib/utils/money';
 import { todayISODate } from '@/lib/utils/format';
 import { EMPTY_LEAD_STATUS_COUNTS, type CancelReasonCount, type LeadStatusCounts } from '@/lib/leads/stats';
@@ -343,7 +344,10 @@ export default function AnalyticsPage() {
           </div>
         </div>
 
-        {/* 3. Разрез по сотрудникам */}
+        {/* 3. Динамика статусов: смены по дням, по сотрудникам и по лидам */}
+        <StatusDynamicsSection period={period} periodError={periodError} island={ISLAND} />
+
+        {/* 4. Разрез по сотрудникам */}
         {canEmployees && (
           <div data-tour="analytics-employees" className={`p-4 sm:p-6 ${ISLAND} space-y-4`}>
             <div>
@@ -396,7 +400,7 @@ export default function AnalyticsPage() {
           </div>
         )}
 
-        {/* 4. Причины отмены: где теряются лиды — качество рекламы или продажа */}
+        {/* 5. Причины отмены: где теряются лиды — качество рекламы или продажа */}
         <div className={`p-4 sm:p-6 ${ISLAND} space-y-4`}>
           <div>
             <h2 className="text-base font-bold text-zinc-900 dark:text-zinc-100">Причины отмены</h2>

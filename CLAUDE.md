@@ -17,14 +17,14 @@ node scripts/build-openapi.js   # пересобрать public/openapi.json п�
 
 ```bash
 node --experimental-strip-types scripts/verify-lead-status-rules.mjs
-for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel registry-speed aggregates consultant-phone admin-payroll accrual-engine sotka-sync dashboard-today registry-query; do
+for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel registry-speed aggregates consultant-phone admin-payroll accrual-engine sotka-sync dashboard-today registry-query status-dynamics; do
   node --experimental-strip-types "scripts/verify-$s.mjs" || echo "FAIL $s"
 done
 ```
 
 Флаг `--experimental-strip-types` нужен: скрипты импортируют `.ts`-модули из `lib/`, поэтому относительные импорты внутри таких модулей пишутся с расширением `.ts`. Часть скриптов проверяет код текстом (наличие вызовов, токенов в миграциях) — при переименовании функций обновляйте и их.
 
-Без базы и сети работают девятнадцать скриптов из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
+Без базы и сети работают двадцать скриптов из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
 
 ESLint не настроен: `npm run lint` запросит интерактивную настройку.
 
@@ -38,6 +38,7 @@ ESLint не настроен: `npm run lint` запросит интеракти
 - **Сервисы** `lib/services/*` — бизнес-логика, общая для маршрутов и серверных действий (сотрудники — `employees.ts` и `crm-users.ts`, ставки — `rates.ts`, тарифы — `plans.ts`, журнал ЗП — `payouts.ts`, профиль — `profile.ts`, продавцы — `seller-management.ts`, сводка аналитики — `analytics.ts`); проверку прав такие функции делают сами. Пишут сервисным клиентом `createAdminClient()` (`lib/supabase/admin.ts`) уже после проверки прав в коде; RLS остается страховкой для прямых запросов. Многие RPC в базе выданы только `service_role`.
 - **Счетчики** (вкладки, карточки, главная, аналитика, профиль, месяцы ЗП, факт планов) считает база: SQL-функции `crm_*` (063) вызываются только через `lib/services/counters.ts` после проверки прав, область — параметром (`null` — все); EXECUTE только у `service_role`. Не считайте записи выборкой в Node — PostgREST отдает не больше 1000 строк. Сбой счетчика — `null` и «—» на странице, а не нули.
 - **«Мои дела на сегодня» и значки меню** — один маршрут `GET /api/v1/dashboard/today` (каждый пункт за своим правом, нет права — нет ключа, сбой — `null`), разбор и ссылки на вкладки — `lib/dashboard/today.ts`, загрузка — `TodayCountersProvider` в `AppShell` (`useTodayCounters()`): главная (`TodayTasks`) и меню (`NavBadge`) берут одни числа. Мутация через `invalidateNamespaces` шлет событие `sotka:data-changed` (`DATA_CHANGED_EVENT`) — меню перечитывает счетчики; новый пункт — ключ в `TodayCountersDto`, проверка права в маршруте и ссылка в `TODAY_LINKS`. Страницы открывают вкладку из ссылки (`?tab=` у подключений и задач, `?register=1` у выплат, `?status=` у лидов).
+- **Динамика статусов** (аналитика, миграция 071) — смены статуса из журнала `lead_events`: SQL `crm_lead_status_dynamics` (день по Бишкеку × сотрудник × новый статус) и `crm_lead_status_leads` (лиды сотрудника с его переходами, страницами) через `counters.ts`; маршруты `GET /api/v1/analytics/status-dynamics` (без `analytics.view_all` — только свои) и `/status-dynamics/leads` (плюс `leads.menu`, без `leads.view_all` — только свои лиды); раскладка по дням / неделям / месяцам и сводка «сотрудник × статус» — `lib/analytics/status-dynamics.ts`, интерфейс — `components/analytics/` (график без библиотек: цвета серий — `SERIES_SLOTS`, до 4 статусов).
 - **Период аналитики** — `lib/analytics/period.ts`: даты «ГГГГ-ММ-ДД» включительно, по умолчанию текущий месяц, границы по Бишкеку (`periodTimestampBounds`), маршруты читают `startDate` / `endDate` через `parsePeriodParams` (ошибка — 400). Лиды — по дате создания с текущим статусом, операции ЗП — по дате операции, подключения консультантов — по дате подтверждения (`fetchPlanFacts`), продавцы — на сегодня.
 - Идентификаторы в zod проверяйте `PG_UUID_REGEX` из `@/lib/validations`, а не `.uuid()`: у части учетных записей UUID не по RFC.
 

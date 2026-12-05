@@ -1593,6 +1593,22 @@ export type Database = {
         Args: { p_scope_user?: string | null; p_me?: string | null; p_others?: boolean }
         Returns: Json
       }
+      crm_lead_status_dynamics: {
+        Args: { p_from?: string | null; p_to?: string | null; p_actor?: string | null }
+        Returns: Json
+      }
+      crm_lead_status_leads: {
+        Args: {
+          p_actor: string
+          p_from?: string | null
+          p_to?: string | null
+          p_status?: string | null
+          p_lead_scope?: string | null
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: Json
+      }
       crm_connection_counts: {
         Args: { p_user_id?: string | null }
         Returns: Json

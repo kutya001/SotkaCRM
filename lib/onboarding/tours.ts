@@ -435,7 +435,7 @@ export const TOURS: TourDef[] = [
     route: '/analytics',
     title: 'Аналитика',
     permission: 'analytics.menu',
-    version: 2,
+    version: 3,
     steps: [
       {
         id: 'intro',
@@ -454,6 +454,12 @@ export const TOURS: TourDef[] = [
         title: 'Выгрузка',
         body: 'Лиды выбранного периода в файл CSV для Excel.',
         permission: 'analytics.export',
+      },
+      {
+        id: 'dynamics',
+        target: 'analytics-dynamics',
+        title: 'Динамика статусов',
+        body: 'Сколько смен статуса в день сделали сотрудники и в какие статусы. Нажмите на столбец — кто работал в эти даты, на сотрудника — его смены по дням и по каждому лиду.',
       },
       {
         id: 'employees',

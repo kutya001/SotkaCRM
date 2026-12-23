@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-SotkaCRM — CRM для привлечения продавцов на платформу Sotka (Кыргызстан): лиды → продавцы → подключения → начисления и выплаты сотрудникам. Next.js 15 (App Router) + React 19 + Tailwind, база — Supabase Postgres с RLS, деплой на Vercel из `main` (регион `sin1`). Весь интерфейс, сообщения об ошибках, комментарии и документация — на русском.
+SotkaCRM — CRM для привлечения продавцов на платформу Sotka (Кыргызстан): лиды → продавцы → подключения → начисления и выплаты сотрудникам. Next.js 15 (App Router) + React 19 + Tailwind, база — Supabase Postgres с RLS, проверки — GitHub Actions, деплой на Vercel только из `main` (регион `sin1`). Весь интерфейс, сообщения об ошибках, комментарии и документация — на русском.
 
 ## Команды
 
@@ -13,18 +13,25 @@ npx tsc --noEmit            # проверка типов (быстрее сбо
 node scripts/build-openapi.js   # пересобрать public/openapi.json по маршрутам app/api
 ```
 
-Тестового фреймворка нет. Проверки — самостоятельные скрипты в `scripts/verify-*.mjs`, падают с ненулевым кодом. Один «тест» = один скрипт:
+Тестового фреймворка нет. Проверки — самостоятельные скрипты в `scripts/verify-*.mjs`, падают с ненулевым кодом:
 
 ```bash
-node --experimental-strip-types scripts/verify-lead-status-rules.mjs
-for s in lead-status-rules phone-format sotka-normalizers connection-order payroll-calc perf-swr kanban-order sales-scripts changelog onboarding-tours lead-funnel registry-speed aggregates consultant-phone admin-payroll accrual-engine sotka-sync dashboard-today registry-query status-dynamics payroll-rules; do
-  node --experimental-strip-types "scripts/verify-$s.mjs" || echo "FAIL $s"
-done
+npm run verify              # все проверки без базы и сети, параллельно (scripts/verify-all.mjs)
+node --experimental-strip-types scripts/verify-lead-status-rules.mjs   # одна проверка
 ```
 
-Флаг `--experimental-strip-types` нужен: скрипты импортируют `.ts`-модули из `lib/`, поэтому относительные импорты внутри таких модулей пишутся с расширением `.ts`. Часть скриптов проверяет код текстом (наличие вызовов, токенов в миграциях) — при переименовании функций обновляйте и их.
+Новый `verify-*.mjs` попадает в общий запуск сам. Флаг `--experimental-strip-types` нужен: скрипты импортируют `.ts`-модули из `lib/`, поэтому относительные импорты внутри таких модулей пишутся с расширением `.ts`. Часть скриптов проверяет код текстом (наличие вызовов, токенов в миграциях) — при переименовании функций обновляйте и их.
 
-Без базы и сети работает двадцать один скрипт из цикла выше. `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`). `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются: первые два импортируют модули с алиасом `@/` и `next/server`, которые Node без сборщика не разрешает, третий проверяет разметку старой нижней панели.
+В общий запуск не входят (список и причины — `SKIPPED` в `verify-all.mjs`): `verify-billing-payroll` ходит в живую базу (ключи Supabase в `.env.local`); `verify-e2e`, `verify-wallet-bulk-isolation` и `verify-payouts-isolation` сейчас не запускаются.
+
+### CI и сборки Vercel
+
+Расход Build CPU на Vercel держим минимальным: проверяет GitHub Actions, Vercel только выпускает.
+
+- **GitHub Actions** (`.github/workflows/ci.yml`) на каждый PR: `npm run verify`, `tsc`, актуальность `public/openapi.json`, `npm run build`. PR сливается только после зеленой проверки «Проверки и сборка». Новый шаг проверки добавляйте сюда, а не в сборку Vercel.
+- **Vercel** собирает только `main` (`git.deploymentEnabled` в `vercel.json`); превью веток нет — не включайте их и не ждите проверки Vercel в PR. Изменения без кода приложения (`*.md`, `scripts/`, `supabase/`, `.github/`) сборку пропускают (`ignoreCommand` → `scripts/vercel-ignore-build.sh`): если приложение начнет использовать файлы оттуда при сборке, поправьте список.
+- Перед отправкой — те же проверки локально; связанные правки собирайте в один PR: каждое слияние в `main` — платная сборка. Не запускайте деплой и повторную сборку на Vercel ради проверки, не делайте пустых коммитов.
+- После слияния убедитесь, что деплой `main` успешен.
 
 ESLint не настроен: `npm run lint` запросит интерактивную настройку.
 

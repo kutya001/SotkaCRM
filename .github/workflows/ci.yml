@@ -1,0 +1,44 @@
+# Проверки PR: типы, скрипты verify-*, OpenAPI, продакшен-сборка.
+# Vercel собирает только main (vercel.json), поэтому сборку до слияния проверяем здесь.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Проверки и сборка
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: .next/cache
+          key: next-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ hashFiles('package-lock.json') }}-
+      - run: npm ci --no-audit --no-fund
+      - name: Скрипты проверки
+        run: npm run verify
+      - name: Типы
+        run: npx tsc --noEmit
+      - name: OpenAPI собран из текущего кода
+        run: node scripts/build-openapi.js && git diff --exit-code public/openapi.json
+      - name: Сборка
+        run: npm run build

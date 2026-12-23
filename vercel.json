@@ -1,5 +1,12 @@
 {
   "regions": ["sin1"],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true
+    }
+  },
+  "ignoreCommand": "bash scripts/vercel-ignore-build.sh",
   "crons": [
     { "path": "/api/sync/sotka", "schedule": "17 21 * * *" },
     { "path": "/api/telegram/dispatch", "schedule": "43 2 * * *" }

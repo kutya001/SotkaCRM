@@ -3389,3 +3389,12 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
 * Выплаты по подключению функции проверяют сами (`connections_with_paid_accruals`, `HAS_PAYOUTS`) — уже под блокировкой.
 * **Удаление продавца** — одна команда `DELETE FROM sellers`: связки снимает `trg_seller_cascade_cleanup`.
 * Тела функций содержат `DELETE` — через Supabase MCP может ждать ручного подтверждения.
+
+## 65. Спецификация Миграции 075 (`075_revoke_unused_functions.sql`)
+
+* **Зачем.** Функции `SECURITY DEFINER`, которые код CRM не вызывает, оставались доступны вошедшему сотруднику напрямую через REST (`/rest/v1/rpc/...`) в обход RLS.
+* **Право вызова отозвано у всех ролей API, включая `service_role`:** `get_leads_funnel_stats`, `get_sellers_kpi_stats`, `get_analytics_summary` (замена — счетчики `crm_*`, 063), `get_current_user_permissions`. Функции не удалены; вызвать их может только владелец (`postgres`).
+* **Право вызова отозвано у `PUBLIC`, `anon`, `authenticated`:** все триггерные функции схемы `public` и `lead_events_actor` (ее вызывает только `leads_log_event`). Триггеры работают как прежде: EXECUTE проверяется при создании триггера, а не при срабатывании.
+* Сотрудникам по-прежнему доступны функции, на которых держится RLS: `get_current_crm_user_id`, `get_current_user_role`, `has_permission`.
+* **Новая триггерная функция** — в той же миграции `REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon, authenticated`.
+* Данные не меняются, повторный запуск безопасен.

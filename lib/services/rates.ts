@@ -1,5 +1,5 @@
 /** Персональные ставки сотрудников: чтение (rates.manage или employees.menu), установка и сброс (rates.manage) */
-import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { EmployeeRateSchema } from '@/lib/validations';
@@ -23,70 +23,64 @@ export interface EmployeeRateItem {
   created_at?: string;
 }
 
-/**
- * Кэшированная выборка ставок сотрудников через unstable_cache
- */
-const fetchCachedEmployeeRates = unstable_cache(
-  async () => {
-    const supabase = createAdminClient();
+/** Ставки сотрудников на текущий месяц — всегда из базы */
+async function fetchEmployeeRates(): Promise<{ rates: EmployeeRateItem[]; error?: string }> {
+  const supabase = createAdminClient();
 
-    // 1. Запрашиваем всех активных сотрудников
-    const { data: users, error: userError } = await supabase
-      .from('users')
-      .select('user_id, full_name, role, login, color')
-      .eq('is_active', true)
-      .order('full_name');
+  // 1. Запрашиваем всех активных сотрудников
+  const { data: users, error: userError } = await supabase
+    .from('users')
+    .select('user_id, full_name, role, login, color')
+    .eq('is_active', true)
+    .order('full_name');
 
-    if (userError || !users) {
-      return { rates: [], error: userError?.message };
-    }
+  if (userError || !users) {
+    return { rates: [], error: userError?.message };
+  }
 
-    // 2. Запрашиваем существующие ставки
-    const { data: existingRates } = await supabase
-      .from('employee_rates')
-      .select('*')
-      .order('effective_from', { ascending: false });
+  // 2. Запрашиваем существующие ставки
+  const { data: existingRates } = await supabase
+    .from('employee_rates')
+    .select('*')
+    .order('effective_from', { ascending: false });
 
-    const currentMonth = currentMonthISO();
+  const currentMonth = currentMonthISO();
 
-    // Сводим актуальную ставку для каждого пользователя
-    const ratesMap = new Map<string, any>();
-    if (existingRates) {
-      // Сначала ищем ставки, действующие на текущий месяц
-      for (const r of existingRates) {
-        if (!ratesMap.has(r.user_id) && r.effective_from <= currentMonth) {
-          ratesMap.set(r.user_id, r);
-        }
-      }
-      // Если на текущий месяц нет, берем самую свежую
-      for (const r of existingRates) {
-        if (!ratesMap.has(r.user_id)) {
-          ratesMap.set(r.user_id, r);
-        }
+  // Сводим актуальную ставку для каждого пользователя
+  const ratesMap = new Map<string, any>();
+  if (existingRates) {
+    // Сначала ищем ставки, действующие на текущий месяц
+    for (const r of existingRates) {
+      if (!ratesMap.has(r.user_id) && r.effective_from <= currentMonth) {
+        ratesMap.set(r.user_id, r);
       }
     }
+    // Если на текущий месяц нет, берем самую свежую
+    for (const r of existingRates) {
+      if (!ratesMap.has(r.user_id)) {
+        ratesMap.set(r.user_id, r);
+      }
+    }
+  }
 
-    const result: EmployeeRateItem[] = users.map((u) => {
-      const r = ratesMap.get(u.user_id);
-      return {
-        rate_id: r?.rate_id,
-        user_id: u.user_id,
-        full_name: u.full_name,
-        role: u.role,
-        login: u.login,
-        color: u.color,
-        connection_percent: r ? Number(r.connection_percent) : 30.0,
-        maintenance_percent: r ? Number(r.maintenance_percent) : 10.0,
-        effective_from: r?.effective_from || currentMonth,
-        created_at: r?.created_at,
-      };
-    });
+  const result: EmployeeRateItem[] = users.map((u) => {
+    const r = ratesMap.get(u.user_id);
+    return {
+      rate_id: r?.rate_id,
+      user_id: u.user_id,
+      full_name: u.full_name,
+      role: u.role,
+      login: u.login,
+      color: u.color,
+      connection_percent: r ? Number(r.connection_percent) : 30.0,
+      maintenance_percent: r ? Number(r.maintenance_percent) : 10.0,
+      effective_from: r?.effective_from || currentMonth,
+      created_at: r?.created_at,
+    };
+  });
 
-    return { rates: result };
-  },
-  ['rates-list'],
-  { tags: ['rates'], revalidate: 300 }
-);
+  return { rates: result };
+}
 
 /**
  * Получение персональных ставок сотрудников (rates.manage или employees.menu)
@@ -104,8 +98,7 @@ export async function getEmployeeRates(): Promise<{
     return { rates: [], error: err?.message || 'Недостаточно прав' };
   }
 
-  const cached = await fetchCachedEmployeeRates();
-  return { rates: cached.rates, currentUserRole, error: cached.error };
+  return { ...(await fetchEmployeeRates()), currentUserRole };
 }
 
 /**
@@ -143,7 +136,6 @@ export async function upsertEmployeeRate(data: {
 
     if (error) return { success: false, error: error.message };
 
-    revalidateTag('rates');
     revalidatePath('/rates');
     revalidatePath('/connections');
     return { success: true };
@@ -173,7 +165,6 @@ export async function deleteEmployeeRate(userId: string): Promise<{ success: boo
       return { success: false, error: error.message };
     }
 
-    revalidateTag('rates');
     revalidatePath('/rates');
     revalidatePath('/connections');
     revalidatePath('/payouts');

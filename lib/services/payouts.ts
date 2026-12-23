@@ -187,7 +187,11 @@ export async function getPayouts(
 
   // Сортировка
   const isAsc = sortOrder === 'asc';
-  query = query.order(sortBy, { ascending: isAsc, nullsFirst: false });
+  // Последние уровни — время записи и ключ: у операций одной даты порядок одинаков на всех страницах
+  query = query
+    .order(sortBy, { ascending: isAsc, nullsFirst: false })
+    .order('created_at', { ascending: false })
+    .order('payout_id');
 
   // Пагинация
   const from = (page - 1) * pageSize;

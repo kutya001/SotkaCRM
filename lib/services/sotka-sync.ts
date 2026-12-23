@@ -17,6 +17,7 @@ import {
   resolveSotkaPlan,
   type SotkaSellerOverviewItem,
 } from '@/lib/sotka';
+import type { SellersSyncInfo } from '@/lib/sellers/sync-status';
 import type { Database } from '@/types/database.types';
 
 type SellerInsert = Database['public']['Tables']['sellers']['Insert'];
@@ -70,6 +71,40 @@ async function readCursor(admin: ReturnType<typeof createAdminClient>): Promise<
     return 0;
   }
   return Math.max(0, Number((data as CursorRow | null)?.next_offset) || 0);
+}
+
+/**
+ * Когда продавцы обновлены из Sotka — для страницы «Продавцы». Пока курсор не записан (первый запуск после 067),
+ * берется время последнего обновления самих продавцов; созданные в CRM вручную (без организации) не считаются.
+ */
+export async function readSellersSyncInfo(): Promise<SellersSyncInfo> {
+  const admin = createAdminClient();
+  const { data: state, error } = await admin
+    .from('sotka_sync_state')
+    .select('last_done_at, last_error, next_offset, total')
+    .eq('key', CURSOR_KEY)
+    .maybeSingle();
+  if (error) throw error;
+
+  let syncedAt = state?.last_done_at ?? null;
+  if (!syncedAt) {
+    const { data: latest, error: latestError } = await admin
+      .from('sellers')
+      .select('synced_at')
+      .not('organization_id', 'is', null)
+      .not('synced_at', 'is', null)
+      .order('synced_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (latestError) throw latestError;
+    syncedAt = latest?.synced_at ?? null;
+  }
+  const passed = Number(state?.next_offset) || 0;
+  return {
+    synced_at: syncedAt,
+    progress: passed > 0 ? { passed, total: Number(state?.total) || 0 } : null,
+    failed: Boolean(state?.last_error),
+  };
 }
 
 async function saveCursor(

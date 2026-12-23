@@ -16,6 +16,7 @@ import { formatMonth, todayISODate, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { useToast } from '@/components/ui/Toast';
 import { api } from '@/lib/api/client';
+import { loadAllPages } from '@/lib/api/load-pages';
 import { getPayoutsStats, getEmployeesList, getPayoutMonthsList, type PayoutsStats } from './actions';
 import type { PayoutItem } from '@/lib/services/payouts';
 import {
@@ -63,6 +64,8 @@ import type { UserRole } from '@/types/database.types';
 import { ROLE_LABELS } from '@/lib/constants/roles';
 import { PAYMENT_METHOD_LABELS, type PaymentMethod } from '@/lib/validations';
 
+/** Операций за один запрос (предел сервера — 1000) */
+const PAYOUTS_PAGE_SIZE = 500;
 const CREATE_FORM_ID = 'payout-create-form';
 const BULK_EDIT_FORM_ID = 'payout-bulk-edit-form';
 
@@ -261,13 +264,19 @@ export default function PayoutsPage() {
       const employeeFilter = selectedEmployee !== 'all' ? selectedEmployee : undefined;
 
       const [res, statsRes, monthsRes, employeesRes] = await Promise.all([
-        api.payouts.getAll({
-          page: 1,
-          pageSize: 500,
-          accrualMonth: monthFilter,
-          category: selectedCategory !== 'all' ? selectedCategory : undefined,
-          userId: employeeFilter,
-          bypassCache: true,
+        // Журнал целиком: вкладки, поиск и итоги по списку работают на странице
+        loadAllPages<PayoutItem>({
+          pageSize: PAYOUTS_PAGE_SIZE,
+          fetchPage: (page) =>
+            api.payouts.getAll({
+              page,
+              pageSize: PAYOUTS_PAGE_SIZE,
+              accrualMonth: monthFilter,
+              category: selectedCategory !== 'all' ? selectedCategory : undefined,
+              userId: employeeFilter,
+              bypassCache: true,
+            }),
+          keyOf: (p) => p.payout_id,
         }),
         getPayoutsStats(monthFilter, employeeFilter),
         getPayoutMonthsList(),
@@ -275,8 +284,8 @@ export default function PayoutsPage() {
       ]);
 
       if (seq !== requestSeqRef.current) return;
-      setPayouts(res.items || []);
-      setTotalCount(res.total || 0);
+      setPayouts(res.items);
+      setTotalCount(res.total);
       if (statsRes) setStats(statsRes);
       setStatsFailed(statsRes === null);
       setAccrualMonths(monthsRes);

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SotkaCRM REST API & Gateway",
-    "version": "1.37.4",
+    "version": "1.38.0",
     "description": "Формализованная спецификация REST API SotkaCRM (v1) и интеграционного шлюза Sotka HQ. Охватывает авторизацию, управление лидами (с инвариантом soft-delete/отмены), базой продавцов, подключениями, выплатами сотрудникам, тарифами, ставками и аналитикой."
   },
   "servers": [
@@ -2488,6 +2488,36 @@
                         "hq_stale": {
                           "type": "boolean",
                           "description": "Есть устаревшие итоги транзакций или непроверенная подписка"
+                        }
+                      }
+                    },
+                    "sync": {
+                      "type": "object",
+                      "nullable": true,
+                      "description": "Когда данные обновлены из Sotka; null — узнать не удалось или запрошен один продавец (phone)",
+                      "properties": {
+                        "synced_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true,
+                          "description": "Реестр Sotka последний раз пройден до конца"
+                        },
+                        "progress": {
+                          "type": "object",
+                          "nullable": true,
+                          "description": "Незаконченный проход реестра",
+                          "properties": {
+                            "passed": {
+                              "type": "integer"
+                            },
+                            "total": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "failed": {
+                          "type": "boolean",
+                          "description": "Последний запуск не смог сохранить данные"
                         }
                       }
                     }

@@ -53,6 +53,8 @@ import {
   BadgeX,
   CircleHelp,
 } from 'lucide-react';
+import { SellersSyncStatus } from '@/components/sellers/SellersSyncStatus';
+import type { SellersSyncInfo } from '@/lib/sellers/sync-status';
 import { SellerTransactionsTab } from '@/components/sellers/SellerTransactionsTab';
 import { createClient } from '@/lib/supabase/client';
 import dynamic from 'next/dynamic';
@@ -349,6 +351,8 @@ export default function SellersPage() {
   const [showOthers, setShowOthers] = React.useState(false);
   // Счетчики вкладок, подписки и «Организаций» по всему отбору (crm_seller_registry_facets); null — «—»
   const [facets, setFacets] = React.useState<SellerRegistryFacets | null>(null);
+  // Когда данные обновлены из Sotka (общее для всех сотрудников); null — неизвестно, строка не показывается
+  const [syncInfo, setSyncInfo] = React.useState<SellersSyncInfo | null>(null);
 
   /**
    * Серверный режим реестра: одна страница по запросу таблицы (страница, поиск, сортировка, фильтры колонок)
@@ -381,6 +385,7 @@ export default function SellersPage() {
         setSellers(res.items || []);
         setTotalCount(res.total || 0);
         setFacets(res.facets ?? null);
+        setSyncInfo(res.sync ?? null);
       } catch (err: any) {
         console.error(err);
         if (!isCurrent()) return;
@@ -503,13 +508,6 @@ export default function SellersPage() {
 
   // Синхронизация реестра с Sotka HQ API (только из модуля «Продавцы»)
   const [isSyncing, setIsSyncing] = React.useState(false);
-  const [lastSyncedAt, setLastSyncedAt] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    try {
-      const saved = localStorage.getItem('crm_last_sotka_sync');
-      if (saved) setLastSyncedAt(saved);
-    } catch {}
-  }, []);
 
   // Стандартная кнопка «Обновить список» тулбара DataJournal: тихое обновление (реестр не размонтируется)
   const [isRefreshing, setIsRefreshing] = React.useState(false);
@@ -529,11 +527,6 @@ export default function SellersPage() {
     setIsSyncing(true);
     try {
       const data = await api.sellers.syncSotka();
-      const syncedAtIso = new Date().toISOString();
-      setLastSyncedAt(syncedAtIso);
-      try {
-        localStorage.setItem('crm_last_sotka_sync', syncedAtIso);
-      } catch {}
       if (data.done === false) {
         showToast(
           `Синхронизировано ${data.synced_count} продавцов, пройдено ${data.next_offset ?? 0} из ${data.total_available}. Нажмите еще раз — синхронизация продолжится с этого места.`,
@@ -1600,7 +1593,7 @@ export default function SellersPage() {
             ? 'bg-blue-500/10 text-blue-600 border-blue-500/30 cursor-wait'
             : 'bg-zinc-900 hover:bg-zinc-800 dark:bg-white dark:hover:bg-zinc-100 text-white dark:text-zinc-900 border-transparent'
         }`}
-        title={lastSyncedAt ? `Синхронизация с Sotka. Последняя: ${formatDateTime(lastSyncedAt)}` : 'Запустить синхронизацию с Sotka'}
+        title={syncInfo?.synced_at ? `Синхронизация с Sotka. Последняя: ${formatDateTime(syncInfo.synced_at)}` : 'Запустить синхронизацию с Sotka'}
         aria-label="Синхронизация с Sotka"
       >
         <RefreshCw className={`w-4 h-4 flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} strokeWidth={1.75} />
@@ -1784,6 +1777,8 @@ export default function SellersPage() {
       searchPlaceholder="Поиск по имени, телефону или магазину..."
     >
       <div className="space-y-4">
+        {syncInfo && <SellersSyncStatus info={syncInfo} canSync={canSync} />}
+
         {/* УНИВЕРСАЛЬНЫЙ РЕЕСТР DATAJOURNAL (ЯРУС 3) */}
         {/* Пока база грузится, таблица показывает каркас строк (refreshing без строк) */}
         {(

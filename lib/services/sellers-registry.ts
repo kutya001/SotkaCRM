@@ -16,6 +16,8 @@ import { parseFiltersParam, parsePaging, parseSortParam, registryFilterFields, r
 import { applyRegistryFilters, applyRegistrySearch, applyRegistrySort, fetchRegistryPage } from '@/lib/registry/server';
 import { sellersOwnScopeFilter } from '@/lib/services/sellers';
 import { fetchSellerRegistryFacets } from '@/lib/services/counters';
+import { readSellersSyncInfo } from '@/lib/services/sotka-sync';
+import type { SellersSyncInfo } from '@/lib/sellers/sync-status';
 import type { SellerItem, SellerRegistryFacets, SellersPageDto } from '@/lib/api/types';
 
 /** Колонки представления для строки реестра (без служебных колонок сортировки) */
@@ -210,7 +212,14 @@ export async function listSellersRegistryPage({ scopeUserId, meId, params }: Sel
         return null;
       });
 
-  const [{ rows, total }, facets] = await Promise.all([
+  const syncPromise: Promise<SellersSyncInfo | null> = phone
+    ? Promise.resolve(null)
+    : readSellersSyncInfo().catch((err) => {
+        console.error('[sellers] время синхронизации:', err);
+        return null;
+      });
+
+  const [{ rows, total }, facets, sync] = await Promise.all([
     fetchRegistryPage<RegistryRow>({
       client: admin,
       view: SELLERS_REGISTRY_VIEW,
@@ -222,6 +231,7 @@ export async function listSellersRegistryPage({ scopeUserId, meId, params }: Sel
       limit,
     }),
     facetsPromise,
+    syncPromise,
   ]);
 
   const participants = await loadParticipants(rows);
@@ -231,5 +241,6 @@ export async function listSellersRegistryPage({ scopeUserId, meId, params }: Sel
     page,
     limit,
     facets,
+    sync,
   };
 }

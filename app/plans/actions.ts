@@ -1,6 +1,6 @@
 'use server';
 
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { roundMoney } from '@/lib/utils/money';
@@ -110,7 +110,6 @@ export async function upsertPlanPrice(
       }
     }
 
-    revalidateTag('plans');
     revalidatePath('/plans');
     return { success: true };
   } catch (err: any) {
@@ -151,7 +150,6 @@ export async function deletePlanPrice(
       return { success: false, error: error.message };
     }
 
-    revalidateTag('plans');
     revalidatePath('/plans');
     return { success: true };
   } catch (err: any) {

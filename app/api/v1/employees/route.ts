@@ -27,6 +27,9 @@ export async function GET(req: NextRequest) {
       sortOrder,
     });
 
+    // Сбой выборки — ошибка, а не пустой список
+    if (res.error) return apiError(res.error, 'FETCH_EMPLOYEES_ERROR', 500);
+
     return apiSuccess({
       items: res.employees,
       total: res.totalCount,

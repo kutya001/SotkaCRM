@@ -1,8 +1,8 @@
 /**
- * Ядро клиента API: запрос с кэшем в памяти (GET — 30 с), сброс кэша по разделам и событие
+ * Ядро клиента API: запрос с кэшем в памяти (GET — 30 с, старше — только с сервера), сброс кэша по разделам и событие
  * `sotka:data-changed` для меню, перевод сбоев сети в русский текст.
  */
-import { NETWORK_ERROR_MESSAGE, httpStatusMessage } from '@/lib/api/network-errors';
+import { NETWORK_ERROR_MESSAGE, httpStatusMessage } from './network-errors.ts';
 
 export interface ApiResponse<T = any> {
   data?: T;
@@ -23,11 +23,14 @@ interface CacheEntry<T = any> {
 
 export const memoryCache = new Map<string, CacheEntry>();
 const DEFAULT_TTL = 30_000; // 30 секунд
+/** Растет при каждом сбросе кэша: ответ запроса, начатого до сброса, в кэш уже не пишется */
+let cacheEpoch = 0;
 
 /**
  * Инвалидация кэша по префиксу или регулярному выражению
  */
 export function invalidateCache(pattern?: string | RegExp): void {
+  cacheEpoch++;
   if (!pattern) {
     memoryCache.clear();
     return;
@@ -57,6 +60,7 @@ async function executeFetch<T>(
   options: RequestOptions,
   cacheKey?: string
 ): Promise<T> {
+  const epoch = cacheEpoch;
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
@@ -123,8 +127,8 @@ async function executeFetch<T>(
     throw err;
   }
 
-  // Обновляем кэш при успешном GET
-  if (cacheKey && (!options.method || options.method === 'GET')) {
+  // Обновляем кэш при успешном GET; если за время запроса данные меняли, ответ мог устареть
+  if (cacheKey && epoch === cacheEpoch && (!options.method || options.method === 'GET')) {
     memoryCache.set(cacheKey, {
       data,
       timestamp: Date.now(),
@@ -142,24 +146,12 @@ export async function request<T>(
   const isBlob = endpoint.includes('/export');
   const cacheKey = `GET:${endpoint}`;
 
-  // SWR Кэш для GET-запросов (0ms cache hit)
+  // Свежий ответ (моложе TTL) — из памяти. Старше — ждем сервер: отдать старое и обновить его в фоне нельзя,
+  // страница об обновлении не узнает и останется со старыми данными
   if (isGet && !isBlob && !options.bypassCache) {
     const cached = memoryCache.get(cacheKey);
-    if (cached) {
-      const age = Date.now() - cached.timestamp;
-      const ttl = options.ttl ?? DEFAULT_TTL;
-
-      if (age < ttl) {
-        // Фоновая фоновая ревалидация (SWR) если прошло более 5с
-        if (age > 5_000) {
-          executeFetch<T>(endpoint, options, cacheKey).catch(() => {});
-        }
-        return cached.data as T;
-      } else {
-        // Данные устарели: фоновая ревалидация с отдачей stale-данных
-        executeFetch<T>(endpoint, options, cacheKey).catch(() => {});
-        return cached.data as T;
-      }
+    if (cached && Date.now() - cached.timestamp < (options.ttl ?? DEFAULT_TTL)) {
+      return cached.data as T;
     }
   }
 

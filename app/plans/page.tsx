@@ -101,7 +101,7 @@ export default function PlansPage() {
   const fetchData = React.useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await api.plans.getAll();
+      const res = await api.plans.getAll({ bypassCache: true });
       setPlans(res.items || []);
     } catch {
       showToast('Ошибка при загрузке тарифов', 'error');

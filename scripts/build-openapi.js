@@ -1003,6 +1003,21 @@ const openapi = {
                         plan_names: { type: "array", items: { type: "string" }, description: "Варианты фильтра «Тариф»" },
                         hq_stale: { type: "boolean", description: "Есть устаревшие итоги транзакций или непроверенная подписка" }
                       }
+                    },
+                    sync: {
+                      type: "object",
+                      nullable: true,
+                      description: "Когда данные обновлены из Sotka; null — узнать не удалось или запрошен один продавец (phone)",
+                      properties: {
+                        synced_at: { type: "string", format: "date-time", nullable: true, description: "Реестр Sotka последний раз пройден до конца" },
+                        progress: {
+                          type: "object",
+                          nullable: true,
+                          description: "Незаконченный проход реестра",
+                          properties: { passed: { type: "integer" }, total: { type: "integer" } }
+                        },
+                        failed: { type: "boolean", description: "Последний запуск не смог сохранить данные" }
+                      }
                     }
                   }
                 }

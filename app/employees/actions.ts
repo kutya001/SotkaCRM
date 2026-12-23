@@ -1,6 +1,5 @@
 'use server';
 
-import { revalidateTag } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
 import { passwordResetTargetError } from '@/lib/auth/admin-guard';
@@ -100,7 +99,6 @@ export async function resetEmployeePassword(
       return { success: false, error: authError.message };
     }
 
-    revalidateTag('employees');
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err.message };

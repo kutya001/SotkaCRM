@@ -3,8 +3,8 @@ import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { hasAnyPermission, hasPermission } from '@/lib/auth/permissions';
 import { isLeadInScope } from '@/lib/leads/status-rules';
 import {
+  connectionRpcError,
   createSellerConnection,
-  deleteConnection,
   participantIdsOf,
   type MaintenanceAssignmentInput,
 } from '@/lib/services/connections';
@@ -70,8 +70,6 @@ async function activeConnectionOf(sellerPhone: string) {
     .select('connection_id, manager_id, confirmation_status, connection_fee_amount, connection_fee')
     .eq('seller_phone', sellerPhone)
     .neq('confirmation_status', 'rejected')
-    .order('assigned_at', { ascending: false })
-    .limit(1)
     .maybeSingle();
   return data;
 }
@@ -82,7 +80,8 @@ async function activeConnectionOf(sellerPhone: string) {
  *  - у продавца уже есть подключение — лид только привязывается, подключение не меняется
  *    (разрешено администратору с «sellers.view_all» и участникам этого подключения);
  *  - продавец свободен — подключение создается тем же путем, что «Подключить…» в продавцах
- *    (участники, сопровождение, подтверждение по праву «connections.confirm», запрос администраторам).
+ *    (участники, сопровождение, подтверждение по праву «connections.confirm», запрос администраторам),
+ *    вместе с привязкой лида одной транзакцией (crm_connect_seller, 074).
  *
  * Права: «leads.link_seller» (со стороны лида) или «sellers.link_lead» (со стороны продавца);
  * без «leads.view_all» — только свои (назначенные мне / созданные мной) или неназначенные лиды.
@@ -186,24 +185,9 @@ export async function linkLeadToSellerAtomic(ctx: LeadLinkActor, params: LeadLin
     appOrigin: params.appOrigin,
     primaryUserId: primary,
     requireActorParticipant: false,
+    leadId: params.leadId,
   });
   if (!created.success) return { success: false, error: created.error };
-
-  const { data, error } = await admin.rpc('link_lead_to_seller', {
-    p_lead_id: params.leadId,
-    p_seller_phone: params.sellerPhone,
-    p_user_id: userId,
-    p_manager_id: primary,
-    p_assigned_by: userId,
-    p_confirmation_status: created.confirmationStatus === 'confirmed' ? 'confirmed' : 'pending',
-  });
-  const res = (data || {}) as { success?: boolean; error?: string };
-  if (error || !res.success) {
-    // Лид не привязан (гонка, коллизия) — созданное подключение снимается, продавец освобождается
-    if (error) console.error('[link_lead_to_seller] RPC error:', error);
-    await deleteConnection(created.connectionId).catch((err) => console.error('[link_lead_to_seller] rollback:', err));
-    return { success: false, error: res.error || 'Ошибка связывания лида с продавцом' };
-  }
 
   const { data: conn } = await admin
     .from('connections')
@@ -242,10 +226,6 @@ export interface LeadUnlinkOptions {
   allowConfirmed: boolean;
 }
 
-/** Текст отказа: подключение подтверждено, отвязывает администратор */
-export const CONFIRMED_UNLINK_ADMIN_ONLY =
-  'Подключение продавца уже подтверждено: отвязать лид может только администратор';
-
 /**
  * Отвязка лида от продавца (046): лид — «Назначен» (ответственный сохраняется), продавец:
  *  - подключение ожидает подтверждения — снимается (консультант у продавца освобождается);
@@ -255,38 +235,14 @@ export const CONFIRMED_UNLINK_ADMIN_ONLY =
 export async function unlinkLeadFromSeller(leadId: string, options: LeadUnlinkOptions): Promise<LeadUnlinkResult> {
   const admin = createAdminClient();
 
-  // Проверка до записи: подтвержденное подключение продавца — отвязка только администратором
-  if (!options.allowConfirmed) {
-    const { data: lead } = await admin.from('leads').select('seller_phone').eq('lead_id', leadId).maybeSingle();
-    if (lead?.seller_phone) {
-      const current = await activeConnectionOf(lead.seller_phone);
-      if (current?.confirmation_status === 'confirmed') {
-        return { success: false, error: CONFIRMED_UNLINK_ADMIN_ONLY, code: 'CONFIRMED_ADMIN_ONLY' };
-      }
-    }
-  }
-
-  const { data, error } = await (admin.rpc as any)('unlink_lead_and_seller', { p_lead_id: leadId });
+  const { data, error } = await admin.rpc('crm_unlink_lead', { p_lead_id: leadId, p_allow_confirmed: options.allowConfirmed });
   if (error) {
-    const message = String(error.message || '');
-    if (/не привязан/i.test(message)) return { success: false, error: 'Лид не привязан к продавцу' };
-    if (/не найден/i.test(message)) return { success: false, error: 'Лид не найден' };
-    console.error('[unlink_lead_and_seller] RPC error:', error);
-    return { success: false, error: 'Ошибка отвязки лида от продавца' };
+    const failure = connectionRpcError(error);
+    if (failure.code === 'CONFIRMED_ADMIN_ONLY') return { success: false, error: failure.error, code: failure.code };
+    return { success: false, error: failure.code === 'DB_ERROR' ? 'Ошибка отвязки лида от продавца' : failure.error };
   }
-  const res = (data || {}) as { success?: boolean; seller_phone?: string };
-  if (!res.success || !res.seller_phone) return { success: false, error: 'Ошибка отвязки лида от продавца' };
-
-  let connectionDeleted = false;
-  const existing = await activeConnectionOf(res.seller_phone);
-  if (existing && existing.confirmation_status === 'pending') {
-    const del = await deleteConnection(existing.connection_id);
-    if (!del.success) return { success: false, error: del.error };
-    connectionDeleted = true;
-  } else if (!existing) {
-    await admin.from('sellers').update({ manager_id: null }).eq('seller_phone', res.seller_phone);
-  }
+  const res = data as { seller_phone: string; connection_deleted: boolean };
 
   scheduleTelegramDispatch();
-  return { success: true, leadId, sellerPhone: res.seller_phone, connectionDeleted };
+  return { success: true, leadId, sellerPhone: res.seller_phone, connectionDeleted: res.connection_deleted };
 }

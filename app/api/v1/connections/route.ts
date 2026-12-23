@@ -1,12 +1,9 @@
 import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
-import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
+import { apiSuccess, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { connectionOwnScopeFilter, loadMaintenanceAssignments, loadParticipants } from '@/lib/services/connections';
-import { currentMonthISO, nextMonthISO } from '@/lib/utils/format';
 import { ilikeAnyFilter } from '@/lib/api/search';
-import { formatSellerPhone } from '@/lib/sotka/normalizers';
 
 export async function GET(req: NextRequest) {
   try {
@@ -168,66 +165,6 @@ export async function GET(req: NextRequest) {
       page,
       pageSize,
     });
-  } catch (err) {
-    return handleApiError(err);
-  }
-}
-
-export async function POST(req: NextRequest) {
-  try {
-    const { profile } = await requirePermission('connections.create');
-    const supabase = createAdminClient();
-    const body = await req.json();
-
-    // Номер продавца — в формате ключа sellers («+996XXXXXXXXX»), иначе подключение не свяжется с продавцом
-    const sellerPhone = formatSellerPhone(body.seller_phone || '');
-    if (!sellerPhone) {
-      return apiError('Номер телефона продавца обязателен', 'MISSING_PHONE', 400);
-    }
-
-    const nowIso = new Date().toISOString();
-    // Подключение создается подтвержденным: месяц бонуса — месяц подтверждения (по Бишкеку),
-    // сопровождение — со следующего; то же ставит триггер БД (061)
-    const currentMonth = currentMonthISO();
-    // Без цены тарифа — 0: бонус ждет платного тарифа, сумму при начислении пересчитывает база (066)
-    const planPrice = Number(body.plan_price) || 0;
-    const feePercent = Number(body.connection_fee_percent) || 30;
-    const feeAmount = Math.round(((planPrice * feePercent) / 100) * 100) / 100;
-
-    const insertPayload = {
-      seller_phone: sellerPhone,
-      seller_name: (body.seller_name || 'Без имени').trim(),
-      store: (body.store || 'Без названия').trim(),
-      manager_id: body.manager_id || profile.user_id,
-      assigned_by: profile.user_id,
-      assigned_at: nowIso,
-      status: body.status || 'подключен',
-      plan_id: body.plan_id || null,
-      plan_price: planPrice,
-      connection_fee_percent: feePercent,
-      connection_fee_amount: feeAmount,
-      accrual_month: currentMonth,
-      maintenance_month_start: nextMonthISO(),
-      client_status: body.client_status || 'новый',
-      maintenance_months_limit: Number(body.maintenance_months_limit) || 3,
-      maintenance_months_accrued: 0,
-      // Создано вручную сотрудником с правом «connections.create» — подтверждения не требует
-      confirmation_status: 'confirmed' as const,
-      confirmed_by: profile.user_id,
-      confirmed_at: nowIso,
-    };
-
-    const { data: newConn, error } = await supabase
-      .from('connections')
-      .insert(insertPayload)
-      .select('*')
-      .single();
-
-    if (error) throw error;
-
-    // Консультант получает уведомление о подключении и автоматическом начислении
-    scheduleTelegramDispatch();
-    return apiSuccess(newConn, 201);
   } catch (err) {
     return handleApiError(err);
   }

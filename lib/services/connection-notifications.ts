@@ -4,6 +4,7 @@ import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import { resolveAppBaseUrl } from '@/lib/telegram/bot';
 import { formatMonth } from '@/lib/utils/format';
 import { hasPermission, legacyPermissionsForRole } from '@/lib/auth/permissions';
+import { DEFAULT_CONNECTION_PERCENT, percentOr } from '@/lib/payroll/rates';
 import { loadMaintenanceAssignments, loadParticipants, setConnectionConfirmation } from '@/lib/services/connections';
 
 /**
@@ -59,12 +60,13 @@ async function confirmingAdmins(): Promise<{ user_id: string; full_name: string 
  * Бонус за подключение и сопровождение по правилам движка (066, crm_connection_rates): платный тариф
  * продавца, цена на дату подтверждения и ставка консультанта. null — не удалось посчитать.
  */
-async function connectionRates(connectionId: string): Promise<{ paidPlan: boolean; connectionFee: number; maintenanceFee: number } | null> {
+async function connectionRates(connectionId: string): Promise<{ paidPlan: boolean; planPrice: number; connectionFee: number; maintenanceFee: number } | null> {
   const { data, error } = await createAdminClient().rpc('crm_connection_rates', { p_connection_id: connectionId });
   const row = Array.isArray(data) ? data[0] : null;
   if (error || !row) return null;
   return {
     paidPlan: Boolean(row.paid_plan),
+    planPrice: Number(row.plan_price) || 0,
     connectionFee: Number(row.connection_fee) || 0,
     maintenanceFee: Number(row.maintenance_fee) || 0,
   };
@@ -117,7 +119,9 @@ export async function notifyConnectionPendingToAdmins(options: PendingNotifyOpti
     ? rates.connectionFee
     : Number(conn.connection_fee) ||
       Number(conn.connection_fee_amount) ||
-      Math.round(((Number(conn.plan_price) || 0) * (Number(conn.connection_fee_percent) || 30)) / 100);
+      Math.round(((Number(conn.plan_price) || 0) * percentOr(conn.connection_fee_percent, DEFAULT_CONNECTION_PERCENT)) / 100);
+  // Тариф платный, а сумма 0 — ставка сотрудника 0% (072)
+  const pricedPlan = Boolean(rates?.paidPlan && rates.planPrice > 0);
   const maintenanceFee = rates ? rates.maintenanceFee : Number(conn.maintenance_fee_monthly) || 0;
   const monthsTotal = Math.max(1, Number(conn.maintenance_months_total || conn.maintenance_months_limit || 2));
   const assignments = assignmentsMap.get(connectionId) || [];
@@ -155,10 +159,12 @@ export async function notifyConnectionPendingToAdmins(options: PendingNotifyOpti
       (planRes?.data?.plan_name ? `\nТариф: ${planRes.data.plan_name}${Number(conn.plan_price) > 0 ? ` (${fmtMoney(conn.plan_price)} сом)` : ''}` : '') +
       (fee > 0
         ? `\nБонус за подключение: ${fmtMoney(fee)} сом${n > 1 ? ` — по 1/${n} каждому участнику` : ''}`
-        : `\nБонус за подключение: начислится, когда у продавца будет платный тариф`) +
+        : pricedPlan
+          ? `\nБонус за подключение: не начисляется, ставка 0%`
+          : `\nБонус за подключение: начислится, когда у продавца будет платный тариф`) +
       `\nМесяц начисления: ${conn.accrual_month || '—'}` +
       `\n\nУчастники (${participants.length}):\n${participantNames.join('\n') || '—'}` +
-      `\n\nСопровождение (${maintenanceFee > 0 ? `${fmtMoney(maintenanceFee)} сом/мес.` : 'при платном тарифе'}, делится между сопровождающими):\n${maintenanceLines.join('\n')}` +
+      `\n\nСопровождение (${maintenanceFee > 0 ? `${fmtMoney(maintenanceFee)} сом/мес.` : pricedPlan ? 'ставка 0%' : 'при платном тарифе'}, делится между сопровождающими):\n${maintenanceLines.join('\n')}` +
       `\n\nСоздал: ${creatorRes?.data?.full_name || '—'}` +
       (link
         ? `\n\nПодтвердить подключение (одноразовая ссылка, действует 7 дней):\n${link}\n\nОтклонить с причиной можно в CRM, модуль «Подключения».`
@@ -228,7 +234,7 @@ export async function findConfirmToken(token: string): Promise<ConfirmTokenInfo 
             rates?.connectionFee ??
             (Number(conn.connection_fee) ||
               Number(conn.connection_fee_amount) ||
-              Math.round(((Number(conn.plan_price) || 0) * (Number(conn.connection_fee_percent) || 30)) / 100)),
+              Math.round(((Number(conn.plan_price) || 0) * percentOr(conn.connection_fee_percent, DEFAULT_CONNECTION_PERCENT)) / 100)),
           participants: (participantsMap.get(row.connection_id) || []).map((p) => p?.full_name || 'Сотрудник'),
         }
       : null,

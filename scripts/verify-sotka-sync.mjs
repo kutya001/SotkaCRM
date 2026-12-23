@@ -56,7 +56,7 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 
 // --- Номер продавца в путях создания -----------------------------------------------------------------------
 {
-  for (const f of ['app/api/v1/sellers/route.ts', 'app/api/v1/connections/route.ts']) {
+  for (const f of ['app/api/v1/sellers/route.ts']) {
     const src = read(f);
     const post = src.slice(src.indexOf('export async function POST('));
     assert.ok(post.includes('formatSellerPhone('), `${f}: номер в формате ключа продавца`);

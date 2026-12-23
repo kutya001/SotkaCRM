@@ -87,7 +87,9 @@ const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
     assert.ok(body.includes('crm_accrue_connections('), `${fn} вызывает crm_accrue_connections`);
     assert.ok(!body.includes('INSERT INTO public.employee_payouts'), `${fn} не пишет начисления сам`);
   }
-  const core = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION public.crm_accrue_connections('));
+  // Действующий движок — последняя версия (072)
+  const latest = read('supabase/migrations/072_zero_rate_and_repeat_payouts.sql');
+  const core = latest.slice(latest.indexOf('CREATE OR REPLACE FUNCTION public.crm_accrue_connections('));
   for (const key of ACCRUAL_SKIP_KEYS) assert.ok(core.includes(`'${key}'`), `движок возвращает ${key}`);
   assert.ok(sql.includes('crm_plan_is_paid('), 'платный тариф проверяет база');
   assert.ok(/пробн/i.test(sql), 'пробный тариф — не платный');

@@ -43,6 +43,7 @@ import { AccrualPreviewPanel, type AccrualPreviewData } from '@/components/conne
 import { useEmployeeNames } from '@/components/employees/EmployeeNamesProvider';
 import { previewTotal, type ConnectionConfirmationPreview } from '@/lib/payroll/accrual-preview';
 import { accrualSkipNotes, parseAccrualSkips } from '@/lib/payroll/accrual-skips';
+import { DEFAULT_CONNECTION_PERCENT } from '@/lib/payroll/rates';
 import { formatMoney } from '@/lib/utils/money';
 import {
   Link2,
@@ -219,7 +220,7 @@ export default function ConnectionsPage() {
   >([]);
   const [showPlanPriceHistory, setShowPlanPriceHistory] = React.useState(false);
   const [isRecalculating, setIsRecalculating] = React.useState(false);
-  const [previewRatePercent, setPreviewRatePercent] = React.useState<number>(50);
+  const [previewRatePercent, setPreviewRatePercent] = React.useState<number>(DEFAULT_CONNECTION_PERCENT);
   const [previewBonus, setPreviewBonus] = React.useState<number>(0);
 
   // Модальное окно пакетных начислений (Admin Only)
@@ -719,7 +720,7 @@ export default function ConnectionsPage() {
       ? connection.assigned_at.substring(0, 10)
       : todayISODate();
     setEditAssignedDate(initialDate);
-    setPreviewRatePercent(Number(connection.connection_fee_percent) || 50);
+    setPreviewRatePercent(Number(connection.connection_fee_percent ?? DEFAULT_CONNECTION_PERCENT));
     setPreviewBonus(Number(connection.connection_fee_amount) || 0);
     setShowPlanPriceHistory(false);
     setPlanPricesHistory([]);
@@ -741,7 +742,6 @@ export default function ConnectionsPage() {
     try {
       await api.connections.update(selectedConnection.connection_id, {
         maintenance_months_total: editMaintenanceMonthsTotal,
-        maintenance_months_limit: editMaintenanceMonthsTotal,
       });
       showToast('Срок сопровождения успешно обновлен', 'success');
       setSelectedConnection((prev) =>
@@ -1882,7 +1882,7 @@ export default function ConnectionsPage() {
                         min="1"
                         max="24"
                         value={editMaintenanceMonthsTotal}
-                        onChange={(e) => setEditMaintenanceMonthsTotal(Math.max(1, parseInt(e.target.value) || 1))}
+                        onChange={(e) => setEditMaintenanceMonthsTotal(Math.min(24, Math.max(1, parseInt(e.target.value) || 1)))}
                         className="w-16 text-center font-bold"
                       />
                       <Button

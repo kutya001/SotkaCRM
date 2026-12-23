@@ -4,6 +4,7 @@ import type { AuthContext } from '@/lib/auth/check-role';
 import type { ConnectionConfirmationStatus } from '@/types/database.types';
 import { addMonthsISO, currentMonthISO, nextMonthISO, todayISODate } from '@/lib/utils/format';
 import { isPaidPlan } from '@/lib/payroll/paid-plan';
+import { rateFromRpc } from '@/lib/payroll/rates';
 
 /**
  * Подключения продавцов к консультантам: назначение консультанта и подтверждение администратором.
@@ -622,12 +623,13 @@ interface AssignParams {
 /**
  * Цена тарифа и ставка консультанта на текущую дату. Неизвестный или пробный тариф — цена 0:
  * бонус ждет платного тарифа (2-а), сумму при начислении все равно пересчитывает база (066).
+ * null — ставку не удалось прочитать.
  */
 async function resolvePlanPriceAndRate(
   admin: ReturnType<typeof createAdminClient>,
   planId: string | null,
   managerId: string
-): Promise<{ planPrice: number; connectionPercent: number; maintenancePercent: number }> {
+): Promise<{ planPrice: number; connectionPercent: number; maintenancePercent: number } | null> {
   let planPrice = 0;
   const today = todayISODate();
   const currentMonth = today.substring(0, 7);
@@ -640,17 +642,16 @@ async function resolvePlanPriceAndRate(
     }
   }
 
-  let connectionPercent = 30;
-  let maintenancePercent = 10;
-  const { data: rpcRate } = await admin.rpc('get_employee_rate_on_month', {
+  const { data: rpcRate, error: rateErr } = await admin.rpc('get_employee_rate_on_month', {
     p_user_id: managerId,
     p_month: currentMonth,
   });
-  const rateRow = Array.isArray(rpcRate) ? rpcRate[0] : (rpcRate as any);
-  if (rateRow && typeof rateRow === 'object') {
-    if ('connection_percent' in rateRow) connectionPercent = Number(rateRow.connection_percent) || 30;
-    if ('maintenance_percent' in rateRow) maintenancePercent = Number(rateRow.maintenance_percent) || 10;
+  // Сбой — не «ставка не задана»: со значением по умолчанию сотрудник получил бы неверную сумму
+  if (rateErr) {
+    console.error('Ошибка чтения ставки сотрудника:', rateErr.message);
+    return null;
   }
+  const { connectionPercent, maintenancePercent } = rateFromRpc(rpcRate);
 
   return { planPrice, connectionPercent, maintenancePercent };
 }
@@ -779,7 +780,12 @@ export async function assignSellerToManager(
     if (blocked) return blocked;
   }
 
-  // 1. Консультант в карточке продавца (при expectUnassigned — только если он еще свободен)
+  // 1. Тариф и ставка на дату назначения — до первой записи: сбой не оставит продавца без подключения
+  const rate = await resolvePlanPriceAndRate(admin, seller.plan_id, managerId);
+  if (!rate) return fail('Не удалось получить ставку сотрудника. Повторите попытку.', 'DB_ERROR', 500);
+  const { planPrice, connectionPercent, maintenancePercent } = rate;
+
+  // 2. Консультант в карточке продавца (при expectUnassigned — только если он еще свободен)
   let updateSeller = admin.from('sellers').update({ manager_id: managerId }).eq('seller_phone', sellerPhone);
   if (expectUnassigned) updateSeller = updateSeller.is('manager_id', null);
   const { data: updatedRows, error: updateErr } = await updateSeller.select('seller_phone');
@@ -788,12 +794,6 @@ export async function assignSellerToManager(
     return fail('У продавца уже есть консультант', 'SELLER_ALREADY_TAKEN', 409);
   }
 
-  // 3. Тариф и ставка на дату назначения
-  const { planPrice, connectionPercent, maintenancePercent } = await resolvePlanPriceAndRate(
-    admin,
-    seller.plan_id,
-    managerId
-  );
   const connectionFeeAmount = Math.round(((planPrice * connectionPercent) / 100) * 100) / 100;
   const maintenanceFeeMonthly = Math.round(((planPrice * maintenancePercent) / 100) * 100) / 100;
   const nowIso = new Date().toISOString();
@@ -808,7 +808,7 @@ export async function assignSellerToManager(
     rejection_reason: null,
   };
 
-  // 4. Подключение продавца: существующее обновляется, иначе создается
+  // 3. Подключение продавца: существующее обновляется, иначе создается
   if (existing) {
     const managerChanged = existing.manager_id !== managerId;
     const restart = existing.confirmation_status === 'rejected' || managerChanged;
@@ -834,6 +834,7 @@ export async function assignSellerToManager(
         plan_price: planPrice,
         connection_fee_percent: connectionPercent,
         connection_fee_amount: connectionFeeAmount,
+        connection_fee: connectionFeeAmount,
         maintenance_fee_monthly: maintenanceFeeMonthly,
         ...(restart
           ? {

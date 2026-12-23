@@ -1,14 +1,16 @@
 /**
- * Что единый движок начислений (`crm_accrue_connections`, 066) не начислил и почему.
+ * Что единый движок начислений (`crm_accrue_connections`, 066, 072) не начислил и почему.
  * Счетчики приходят в ответе запуска и предпросмотра; здесь — разбор и тексты для сотрудников.
  */
 
 export const ACCRUAL_SKIP_KEYS = [
   'connection_waiting_paid_plan',
+  'connection_zero_rate',
   'connection_order_blocked',
   'maintenance_skipped_same_month',
   'maintenance_waiting_bonus',
   'maintenance_inactive_burned',
+  'maintenance_zero_rate',
   'maintenance_no_staff',
 ] as const;
 
@@ -29,6 +31,8 @@ export function parseAccrualSkips(raw: unknown): AccrualSkips {
 const SKIP_TEXT: Record<AccrualSkipKey, (n: number) => string> = {
   connection_waiting_paid_plan: (n) =>
     `Бонус за подключение ждет платного тарифа: ${n} подкл. Начислится, когда продавец перейдет на платный тариф.`,
+  connection_zero_rate: (n) =>
+    `Бонус за подключение не начисляется по ${n} подкл.: у консультанта ставка 0%.`,
   connection_order_blocked: (n) =>
     `Бонус за подключение не начислен по ${n} подкл.: по продавцу уже есть сопровождение в этом или более раннем месяце.`,
   maintenance_skipped_same_month: (n) =>
@@ -37,6 +41,8 @@ const SKIP_TEXT: Record<AccrualSkipKey, (n: number) => string> = {
     `Сопровождение ждет бонуса за подключение: ${n} подкл. Сначала начислите бонус («Проверить бонусы за подключение»).`,
   maintenance_inactive_burned: (n) =>
     `Месяц сопровождения не начислен (сгорел) по ${n} подкл.: продавец в этом месяце неактивен или без платного тарифа.`,
+  maintenance_zero_rate: (n) =>
+    `Сопровождение не начисляется по ${n} подкл.: у консультанта ставка сопровождения 0%.`,
   maintenance_no_staff: (n) =>
     `Сопровождение не начислено по ${n} подкл.: сопровождающие отключены, а основного консультанта нет.`,
 };

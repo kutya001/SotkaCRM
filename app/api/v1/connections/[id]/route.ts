@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { ConnectionUpdateSchema } from '@/lib/validations';
+import type { ClientLifecycleStatus } from '@/types/database.types';
 import { connectionOwnScopeFilter, deleteConnection, isConnectionInScope, loadMaintenanceAssignments, loadParticipants, maintenanceConnectionIdsFor } from '@/lib/services/connections';
 
 export async function GET(
@@ -88,6 +90,7 @@ export async function GET(
   }
 }
 
+/** Статус клиента и срок сопровождения — connections.edit. Деньги, тариф и участники здесь не меняются. */
 export async function PATCH(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -96,30 +99,14 @@ export async function PATCH(
     const { id } = await params;
     const ctx = await requirePermission('connections.edit');
     const supabase = createAdminClient();
-    const body = await req.json();
+    const changes = ConnectionUpdateSchema.parse(await req.json().catch(() => null));
 
-    const allowed = [
-      'status',
-      'client_status',
-      'manager_id',
-      'plan_id',
-      'plan_price',
-      'connection_fee_percent',
-      'connection_fee_amount',
-      'connection_fee',
-      'maintenance_fee_monthly',
-      'maintenance_months_total',
-      'maintenance_month_start',
-      'accrual_month',
-      'maintenance_months_limit',
-      'maintenance_months_accrued',
-    ];
-
-    const updates: Record<string, any> = {};
-    for (const key of allowed) {
-      if (body[key] !== undefined) {
-        updates[key] = body[key];
-      }
+    const updates: { client_status?: ClientLifecycleStatus; maintenance_months_total?: number; maintenance_months_limit?: number } = {};
+    if (changes.client_status) updates.client_status = changes.client_status;
+    if (changes.maintenance_months_total) {
+      // Прежняя колонка срока хранит то же значение
+      updates.maintenance_months_total = changes.maintenance_months_total;
+      updates.maintenance_months_limit = changes.maintenance_months_total;
     }
 
     // Запись должна быть в области видимости сотрудника
@@ -140,12 +127,13 @@ export async function PATCH(
 
     const { data: updated, error } = await supabase
       .from('connections')
-      .update(updates as any)
+      .update(updates)
       .eq('connection_id', id)
       .select('*')
-      .single();
+      .maybeSingle();
 
-    if (error || !updated) {
+    if (error) throw error;
+    if (!updated) {
       return apiError('Подключение не найдено или не удалось обновить', 'NOT_FOUND', 404);
     }
 

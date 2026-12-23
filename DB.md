@@ -2296,7 +2296,7 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
 
 **11.4. Исключение Race Conditions и транзакционные блокировки:**
 
-* Уникальный индекс `idx_payouts_unique_salary_period` на `employee_payouts (user_id, accrual_month) WHERE payout_category = 'выплата зп'` исключает повторное начисление зарплаты сотруднику за один и тот же период.
+* Уникальный индекс `idx_payouts_unique_salary_period` на `employee_payouts (user_id, accrual_month) WHERE payout_category = 'выплата зп'` — снят миграцией 073 (раздел 63): несколько выплат за месяц разрешены.
 
 * Функция `process_employee_payout_atomic(...)` выполняет блокировку `SELECT ... FOR UPDATE` по строке сотрудника в таблице `users`, гарантируя строгую сериализацию финансовых проводок.
 
@@ -3357,3 +3357,19 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
   * `GET /api/v1/analytics/status-dynamics/leads?employee&startDate&endDate&status&page&limit` — права `analytics.menu` и `leads.menu`; чужой сотрудник — только с `analytics.view_all` (иначе 403); `employee` — `PG_UUID_REGEX`, `status` — из `LEAD_STATUSES` (иначе 400); без `leads.view_all` в списке только лиды смотрящего (`restricted: true`). Размер страницы — до 200, по умолчанию 50.
   * Раскладка по дням / неделям (с понедельника) / месяцам без пропусков, сводка «сотрудник × статус» и шкала графика — `lib/analytics/status-dynamics.ts` (проверка — `scripts/verify-status-dynamics.mjs`).
 * Без `DROP`/`DELETE`/`TRUNCATE` — применяется через Supabase MCP без ручного подтверждения. `NOTIFY pgrst, 'reload schema'`.
+
+## 62. Спецификация Миграции 072 (`072_zero_rate_and_repeat_payouts.sql`)
+
+* **Зачем.** Ставка 0% в «Персональных ставках» превращалась в 30% / 10%: сотруднику начислялось то, что администратор отключил.
+* **`crm_connection_rates(uuid)`** (сигнатура прежняя) — процент за подключение: сохраненный в подключении (`connections.connection_fee_percent`), иначе ставка на месяц, иначе 30; сопровождение: ставка на месяц, иначе 10. Ноль — допустимое значение. При 0% сумма бонуса всегда 0, даже если в подключении осталась прежняя сумма.
+* **`crm_accrue_connections(...)`** — тариф платный, цена больше нуля, а сумма 0 — это ставка 0%, а не ожидание платного тарифа. Новые счетчики ответа: `connection_zero_rate`, `maintenance_zero_rate` (тексты — `lib/payroll/accrual-skips.ts`). При 0% за подключение сопровождение начисляется без бонуса.
+* **`payroll_connection_order_error(...)`** — если бонуса нет из-за ставки 0%, месяц отсчета — `connections.accrual_month` (месяц подтверждения): сопровождение со следующего.
+* **`trg_telegram_on_connection()`** — при ставке 0% сообщение «Бонус за подключение не начисляется: ставка 0%» вместо обещания начислить при платном тарифе.
+* **CHECK `employee_payouts_amount_not_negative`** (`amount >= 0`): направление операции задает ее вид, а не знак суммы.
+* Без `DROP`/`DELETE`/`TRUNCATE`. `NOTIFY pgrst, 'reload schema'`.
+* **Код вне базы (тот же выпуск).** `PATCH /api/v1/payouts/[id]` принимает только `amount`, `settlement_month`, `actual_date`, `note`, `status` (с проверкой; лишнее поле — 422) и пишет расчетный месяц в `settlement_month` и `accrual_month`. `PATCH /api/v1/connections/[id]` — только `client_status` и `maintenance_months_total` (1–24, пишется и в `maintenance_months_limit`). `POST /api/v1/connections` и право `connections.create` удалены: маршрут создавал сразу подтвержденное подключение с суммой из запроса; строка `connections.create` в `role_permissions` осталась и ни на что не влияет. Пересчет подключения задним числом со ставкой 0% удаляет невыплаченный бонус.
+
+## 63. Спецификация Миграции 073 (`073_allow_repeat_salary_payout.sql`)
+
+* Снят уникальный индекс `idx_payouts_unique_salary_period` (009): вторая «Выплата ЗП» сотруднику за месяц завершалась ошибкой, а выплата по ведомости (`crm_bulk_payout`) откатывалась для всех выбранных. Уникальность бонуса и месяца сопровождения по подключению (`uq_employee_payouts_connection_*`) остается.
+* Содержит `DROP INDEX` — через Supabase MCP ждет ручного подтверждения.

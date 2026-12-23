@@ -52,6 +52,9 @@ export async function GET(req: NextRequest) {
       sortOrder,
     });
 
+    // Сбой выборки — ошибка, а не пустой журнал
+    if (res.error) return apiError(res.error, 'FETCH_PAYOUTS_ERROR', 500);
+
     return apiSuccess({
       items: res.payouts,
       total: res.totalCount,

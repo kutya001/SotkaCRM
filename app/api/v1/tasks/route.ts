@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import { TaskCreateSchema } from '@/lib/validations';
 import { canAssignTask } from '@/lib/tasks/rules';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
     const status = searchParams.get('status');
     const assignedTo = searchParams.get('assigned_to');
 
-    let query = db.from('tasks').select(TASK_SELECT).order('created_at', { ascending: false }).limit(2000);
+    let query = db.from('tasks').select(TASK_SELECT);
     if (!ctx.canViewAll('tasks')) {
       const me = ctx.profile.user_id;
       query = query.or(`assigned_to.eq.${me},created_by.eq.${me}`);
@@ -28,10 +29,9 @@ export async function GET(req: NextRequest) {
     if (assignedTo === 'unassigned') query = query.is('assigned_to', null);
     else if (assignedTo) query = query.eq('assigned_to', assignedTo);
 
-    const { data, error } = await query;
-    if (error) throw error;
+    query = query.order('created_at', { ascending: false }).order('task_id');
 
-    const items = await attachTaskUsers((data || []) as any[]);
+    const items = await attachTaskUsers(await fetchAllRows<any>((from, to) => query.range(from, to)));
     return apiSuccess({ items, total: items.length });
   } catch (err) {
     return handleApiError(err);

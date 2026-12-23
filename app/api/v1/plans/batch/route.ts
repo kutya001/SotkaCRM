@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/check-role';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
@@ -69,7 +69,6 @@ export async function POST(req: NextRequest) {
         .select('plan_id');
       if (error) throw error;
 
-      revalidateTag('plans');
       revalidatePath('/plans');
       return apiSuccess({ success: true, affected: data?.length || 0 });
     }

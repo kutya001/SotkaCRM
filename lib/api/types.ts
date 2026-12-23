@@ -403,4 +403,6 @@ export interface SellersPageDto {
   limit: number;
   /** null — счетчики не посчитались (на странице «—») или запрошен один продавец (phone) */
   facets: SellerRegistryFacets | null;
+  /** Когда данные обновлены из Sotka; null — не удалось узнать или запрошен один продавец (phone) */
+  sync: import('@/lib/sellers/sync-status').SellersSyncInfo | null;
 }

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { requirePermission } from '@/lib/auth/check-role';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { fetchAllRows } from '@/lib/supabase/fetch-all';
 import { ConnectionPlanSchema } from '@/lib/validations';
 import { normalizePeriodStart, periodEnd } from '@/lib/plans/periods';
 import { todayISODate } from '@/lib/utils/format';
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
     const kind = searchParams.get('period_kind');
     const userId = searchParams.get('user_id');
 
-    let query = admin.from('connection_plans').select(PLAN_SELECT).order('period_start', { ascending: false }).limit(2000);
+    let query = admin.from('connection_plans').select(PLAN_SELECT);
     if (!ctx.canViewAll('goals')) {
       query = query.or(`scope.eq.team,user_id.eq.${profile.user_id}`);
     }
@@ -33,10 +34,9 @@ export async function GET(req: NextRequest) {
     if (userId === 'team') query = query.eq('scope', 'team');
     else if (userId) query = query.eq('user_id', userId);
 
-    const { data, error } = await query;
-    if (error) throw error;
+    query = query.order('period_start', { ascending: false }).order('plan_id');
 
-    const items = await withPlanProgress((data || []) as PlanRow[]);
+    const items = await withPlanProgress(await fetchAllRows<PlanRow>((from, to) => query.range(from, to)));
 
     // Сотрудники для выбора при постановке плана (и для назначения задач — страница задач переиспользует список)
     let employees: UserRef[] = [];

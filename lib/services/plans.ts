@@ -1,5 +1,5 @@
 /** Тарифы: список, создание, правка и удаление (маршруты /api/v1/plans) */
-import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAnyPermission, requirePermission } from '@/lib/auth/check-role';
 import { PlanUpdateSchema } from '@/lib/validations';
@@ -20,26 +20,20 @@ export interface PlanItem {
   updated_at: string;
 }
 
-/**
- * Кэшированная выборка каталога тарифов через unstable_cache
- */
-const fetchCachedPlans = unstable_cache(
-  async () => {
-    const supabase = createAdminClient();
-    const { data, error } = await supabase
-      .from('plans')
-      .select('*')
-      .order('price', { ascending: true });
+/** Каталог тарифов — всегда из базы: новый тариф из синхронизации виден сразу */
+async function fetchPlans(): Promise<{ plans: PlanItem[]; error?: string }> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from('plans')
+    .select('*')
+    .order('price', { ascending: true });
 
-    if (error) {
-      return { plans: [], error: error.message };
-    }
+  if (error) {
+    return { plans: [], error: error.message };
+  }
 
-    return { plans: (data as PlanItem[]) || [] };
-  },
-  ['plans-list'],
-  { tags: ['plans'], revalidate: 300 }
-);
+  return { plans: (data as PlanItem[]) || [] };
+}
 
 /**
  * Получение каталога тарифов (plans.menu или connections.menu)
@@ -57,8 +51,7 @@ export async function getPlans(): Promise<{
     return { plans: [], error: err?.message || 'Недостаточно прав' };
   }
 
-  const cached = await fetchCachedPlans();
-  return { plans: cached.plans, currentUserRole, error: cached.error };
+  return { ...(await fetchPlans()), currentUserRole };
 }
 
 /**
@@ -117,7 +110,6 @@ export async function updatePlan(
       { onConflict: 'plan_id,effective_from' }
     );
 
-    revalidateTag('plans');
     revalidatePath('/plans');
     return { success: true };
   } catch (err: any) {
@@ -176,7 +168,6 @@ export async function createPlan(data: {
       created_by: profile.user_id,
     });
 
-    revalidateTag('plans');
     revalidatePath('/plans');
     return { success: true };
   } catch (err: any) {
@@ -241,7 +232,6 @@ export async function deletePlan(planId: string): Promise<{ success: boolean; er
       return { success: false, error: deleteErr.message };
     }
 
-    revalidateTag('plans');
     revalidatePath('/plans');
     return { success: true };
   } catch (err: any) {

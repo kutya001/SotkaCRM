@@ -17,6 +17,7 @@ import { PhoneInput, usePhoneParts } from '@/components/ui/PhoneInput';
 import { formatMonth, currentMonthISO } from '@/lib/utils/format';
 import { formatPhoneDisplay } from '@/lib/utils/phone';
 import { api } from '@/lib/api/client';
+import { loadAllPages } from '@/lib/api/load-pages';
 import { resetEmployeePassword } from './actions';
 import type { EmployeeItem } from '@/lib/services/employees';
 import {
@@ -73,6 +74,8 @@ import {
 } from '@/components/employees/EmployeeProfileFields';
 import { EmployeesMapModal } from '@/components/employees/EmployeesMapModal';
 
+/** Сотрудников за один запрос (предел сервера — 100) */
+const EMPLOYEES_PAGE_SIZE = 100;
 const CREATE_FORM_ID = 'employee-create-form';
 const EDIT_FORM_ID = 'employee-edit-form';
 const RESET_FORM_ID = 'employee-reset-password-form';
@@ -179,11 +182,15 @@ export default function EmployeesPage() {
     setIsLoading(true);
     try {
       const [employeesRes, rolesRes] = await Promise.all([
-        api.employees.getAll({ pageSize: 100 }),
-        apiClient.roles.getAll().catch(() => ({ items: [] as RoleItem[] })),
+        loadAllPages<EmployeeItem>({
+          pageSize: EMPLOYEES_PAGE_SIZE,
+          fetchPage: (page) => api.employees.getAll({ page, pageSize: EMPLOYEES_PAGE_SIZE, bypassCache: true }),
+          keyOf: (e) => e.user_id,
+        }),
+        apiClient.roles.getAll({ bypassCache: true }).catch(() => ({ items: [] as RoleItem[] })),
       ]);
-      setEmployees(employeesRes.items || []);
-      setTotalCount(employeesRes.total || 0);
+      setEmployees(employeesRes.items);
+      setTotalCount(employeesRes.total);
       setRoles(rolesRes.items || []);
     } catch (err: any) {
       showToast(err.message || 'Ошибка загрузки сотрудников', 'error');

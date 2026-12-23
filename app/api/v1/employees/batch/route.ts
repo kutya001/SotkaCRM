@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { PG_UUID_REGEX } from '@/lib/validations';
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { requirePermission } from '@/lib/auth/check-role';
 import { activeToggleTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -76,7 +76,6 @@ export async function POST(req: NextRequest) {
         updated = data?.length || 0;
       }
 
-      revalidateTag('employees');
       revalidatePath('/employees');
       return apiSuccess({ success: true, updated, skipped });
     }
@@ -114,7 +113,6 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      revalidateTag('employees');
       revalidatePath('/employees');
       return apiSuccess({ success: true, updated: data?.length || 0, skipped });
     }

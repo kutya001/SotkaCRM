@@ -92,6 +92,7 @@ export function EmployeeStatusDetail({ employee, onClose, cells, range, period, 
   const [page, setPage] = React.useState(1);
   const [status, setStatus] = React.useState<LoadStatus>('loading');
   const [loadingMore, setLoadingMore] = React.useState(false);
+  const [moreError, setMoreError] = React.useState<string | null>(null);
   const [historyTarget, setHistoryTarget] = React.useState<LeadCommentsTarget | null>(null);
   const seqRef = React.useRef(0);
 
@@ -115,6 +116,7 @@ export function EmployeeStatusDetail({ employee, onClose, cells, range, period, 
     async (nextPage: number) => {
       if (!employeeId || !canLeads) return;
       const seq = ++seqRef.current;
+      setMoreError(null);
       if (nextPage === 1) setStatus('loading');
       else setLoadingMore(true);
       try {
@@ -136,6 +138,7 @@ export function EmployeeStatusDetail({ employee, onClose, cells, range, period, 
         if (seq !== seqRef.current) return;
         console.error('Ошибка загрузки лидов сотрудника:', err);
         if (nextPage === 1) setStatus('error');
+        else setMoreError((err as { message?: string })?.message || 'Попробуйте еще раз');
       } finally {
         if (seq === seqRef.current) setLoadingMore(false);
       }
@@ -257,6 +260,11 @@ export function EmployeeStatusDetail({ employee, onClose, cells, range, period, 
                       <LeadRow key={lead.lead_id} lead={lead} highlight={filter.status} onOpen={() => setHistoryTarget({ lead_id: lead.lead_id, client_name: lead.client_name, filter: 'events' })} />
                     ))}
                   </ul>
+                  {moreError && (
+                    <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">
+                      Не удалось загрузить остальные лиды: {moreError}
+                    </p>
+                  )}
                   {items.length < leadsTotal && (
                     <button
                       type="button"
@@ -265,7 +273,7 @@ export function EmployeeStatusDetail({ employee, onClose, cells, range, period, 
                       className="w-full h-9 rounded-xl border border-zinc-200/70 dark:border-zinc-700/60 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/70 dark:hover:bg-zinc-800/60 flex items-center justify-center gap-1.5 disabled:opacity-60"
                     >
                       {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={2} />}
-                      Показать еще · {leadsTotal - items.length}
+                      {moreError ? 'Повторить' : 'Показать еще'} · {leadsTotal - items.length}
                     </button>
                   )}
                 </>

@@ -1,5 +1,5 @@
 /** Сотрудники: список, создание, правка и блокировка (маршруты /api/v1/employees) */
-import { revalidatePath, revalidateTag, unstable_cache } from 'next/cache';
+import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
 import { activeToggleTargetError, roleAssignmentError } from '@/lib/auth/admin-guard';
@@ -90,87 +90,80 @@ function friendlyProfileError(message: string): string {
   return message;
 }
 
-/**
- * Кэшированная выборка сотрудников через unstable_cache
- */
-const fetchCachedEmployees = unstable_cache(
-  async (paramsKey: string) => {
-    const params: GetEmployeesParams = JSON.parse(paramsKey);
-    const supabase = createAdminClient();
+/** Выборка сотрудников — всегда из базы: серверный кэш отдавал список с опозданием */
+async function fetchEmployees(params: GetEmployeesParams): Promise<EmployeesResponse> {
+  const supabase = createAdminClient();
 
-    const {
-      page = 1,
-      pageSize = 1000,
-      search = '',
-      role,
-      isActive,
-      sortBy = 'created_at',
-      sortOrder = 'desc',
-    } = params;
+  const {
+    page = 1,
+    pageSize = 1000,
+    search = '',
+    role,
+    isActive,
+    sortBy = 'created_at',
+    sortOrder = 'desc',
+  } = params;
 
-    let query = supabase
-      .from('users')
-      .select(
-        'user_id, login, full_name, short_name, phone, role, role_id, roles:role_id(name), is_active, color, created_at, last_active_at, address, latitude, longitude, inn, birth_date, gender, bio, telegram_username, telegram_chat_id',
-        {
-          count: 'exact',
-        }
-      );
+  let query = supabase
+    .from('users')
+    .select(
+      'user_id, login, full_name, short_name, phone, role, role_id, roles:role_id(name), is_active, color, created_at, last_active_at, address, latitude, longitude, inn, birth_date, gender, bio, telegram_username, telegram_chat_id',
+      {
+        count: 'exact',
+      }
+    );
 
-    // Поиск по ФИО, логину или телефону
-    if (search.trim()) {
-      query = query.or(ilikeAnyFilter(['full_name', 'login', 'phone'], search));
-    }
+  // Поиск по ФИО, логину или телефону
+  if (search.trim()) {
+    query = query.or(ilikeAnyFilter(['full_name', 'login', 'phone'], search));
+  }
 
-    // Фильтр по роли
-    if (role && role !== 'all') {
-      query = query.eq('role', role as UserRole);
-    }
+  // Фильтр по роли
+  if (role && role !== 'all') {
+    query = query.eq('role', role as UserRole);
+  }
 
-    // Фильтр по статусу активности
-    if (isActive === 'true') {
-      query = query.eq('is_active', true);
-    } else if (isActive === 'false') {
-      query = query.eq('is_active', false);
-    }
+  // Фильтр по статусу активности
+  if (isActive === 'true') {
+    query = query.eq('is_active', true);
+  } else if (isActive === 'false') {
+    query = query.eq('is_active', false);
+  }
 
-    // Сортировка
-    const ascending = sortOrder === 'asc';
-    const validSortCols = ['full_name', 'login', 'role', 'is_active', 'created_at', 'last_active_at'];
-    const orderCol = validSortCols.includes(sortBy) ? sortBy : 'created_at';
-    query = query.order(orderCol, { ascending });
+  // Сортировка
+  const ascending = sortOrder === 'asc';
+  const validSortCols = ['full_name', 'login', 'role', 'is_active', 'created_at', 'last_active_at'];
+  const orderCol = validSortCols.includes(sortBy) ? sortBy : 'created_at';
+  query = query.order(orderCol, { ascending }).order('user_id');
 
-    // Пагинация
-    const from = (page - 1) * pageSize;
-    const to = from + pageSize - 1;
-    query = query.range(from, to);
+  // Пагинация
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  query = query.range(from, to);
 
-    const { data, count, error } = await query;
+  const { data, count, error } = await query;
 
-    if (error) {
-      console.error('Ошибка выборки сотрудников:', error);
-      return { employees: [], totalCount: 0, error: error.message };
-    }
+  if (error) {
+    console.error('Ошибка выборки сотрудников:', error);
+    return { employees: [], totalCount: 0, error: error.message };
+  }
 
-    const employees: EmployeeItem[] = ((data || []) as any[]).map(({ telegram_chat_id, roles, ...rest }) => {
-      const roleJoin = Array.isArray(roles) ? roles[0] || null : roles;
-      return {
-        ...rest,
-        role_id: rest.role_id ?? null,
-        role_name: roleJoin?.name ?? null,
-        telegram_username: rest.telegram_username ?? null,
-        telegram_linked: telegram_chat_id !== null && telegram_chat_id !== undefined,
-      };
-    });
-
+  const employees: EmployeeItem[] = ((data || []) as any[]).map(({ telegram_chat_id, roles, ...rest }) => {
+    const roleJoin = Array.isArray(roles) ? roles[0] || null : roles;
     return {
-      employees,
-      totalCount: count || 0,
+      ...rest,
+      role_id: rest.role_id ?? null,
+      role_name: roleJoin?.name ?? null,
+      telegram_username: rest.telegram_username ?? null,
+      telegram_linked: telegram_chat_id !== null && telegram_chat_id !== undefined,
     };
-  },
-  ['employees-list'],
-  { tags: ['employees'], revalidate: 300 }
-);
+  });
+
+  return {
+    employees,
+    totalCount: count || 0,
+  };
+}
 
 /**
  * Получение списка сотрудников с пагинацией и фильтрацией (employees.menu)
@@ -180,7 +173,7 @@ export async function getEmployees(
 ): Promise<EmployeesResponse> {
   try {
     await requirePermission('employees.menu');
-    return await fetchCachedEmployees(JSON.stringify(params));
+    return await fetchEmployees(params);
   } catch (err: any) {
     return { employees: [], totalCount: 0, error: err.message };
   }
@@ -224,7 +217,6 @@ export async function createEmployee(input: {
       if (Object.keys(extra).length > 0) {
         const { error: extraErr } = await createAdminClient().from('users').update(extra).eq('user_id', res.userId);
         if (extraErr) {
-          revalidateTag('employees');
           revalidatePath('/employees');
           return {
             success: false,
@@ -235,7 +227,6 @@ export async function createEmployee(input: {
       }
     }
     if (res.success) {
-      revalidateTag('employees');
       revalidatePath('/employees');
       revalidatePath('/profile');
       revalidatePath('/leads');
@@ -342,7 +333,6 @@ export async function updateEmployee(
       }
     }
 
-    revalidateTag('employees');
     revalidatePath('/employees');
     revalidatePath('/profile');
     return { success: true };
@@ -372,7 +362,6 @@ export async function toggleEmployeeActive(
       return { success: false, error: error.message };
     }
 
-    revalidateTag('employees');
     revalidatePath('/employees');
     revalidatePath('/profile');
     return { success: true };

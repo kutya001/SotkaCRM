@@ -6,6 +6,7 @@ import { requirePermission } from '@/lib/auth/check-role';
 import {
   PayoutSchema,
   PayoutsBatchSchema,
+  type PayoutUpdateInput,
   PG_UUID_REGEX,
   type SalaryOperationType,
   type SalaryOperationSign,
@@ -274,6 +275,45 @@ function categoryForOperationType(
 /**
  * Создание операции по ЗП (начисление, удержание, штраф или выплата) — право payouts.create
  */
+/** Текст отказа базы при записи операции: повтор начисления за месяц — по-русски, остальное — как есть */
+function payoutWriteError(error: { code?: string; message: string }): string {
+  return error.code === '23505' ? 'Такая операция у сотрудника за этот месяц уже есть' : error.message;
+}
+
+/**
+ * Правка одной операции (право payouts.edit и поля проверяет маршрут). Расчетный месяц пишется в обе
+ * колонки: по `accrual_month` считают часть отчетов, расхождение показало бы операцию в двух месяцах.
+ * null — операции нет.
+ */
+export async function updatePayout(payoutId: string, changes: PayoutUpdateInput) {
+  const patch: Record<string, unknown> = {};
+  if (changes.amount !== undefined) patch.amount = roundMoney(changes.amount);
+  if (changes.settlement_month) {
+    patch.settlement_month = changes.settlement_month;
+    patch.accrual_month = changes.settlement_month;
+  }
+  if (changes.actual_date) {
+    patch.actual_date = changes.actual_date;
+    patch.payout_date = changes.actual_date;
+  }
+  if (changes.note !== undefined) {
+    const note = changes.note?.trim() || null;
+    patch.note = note;
+    patch.comment = note;
+  }
+  if (changes.status) patch.status = changes.status;
+
+  const { data, error } = await createAdminClient()
+    .from('employee_payouts')
+    .update(patch as any)
+    .eq('payout_id', payoutId)
+    .select('*')
+    .maybeSingle();
+  if (error?.code === '23505') throw Object.assign(new Error(payoutWriteError(error)), { hint: 'DUPLICATE_ACCRUAL' });
+  if (error) throw error;
+  return data;
+}
+
 export async function createPayout(
   input: CreatePayoutInput
 ): Promise<{ success: boolean; error?: string; payout_id?: string }> {
@@ -325,7 +365,7 @@ export async function createPayout(
     // Версия с видом и знаком операции есть в БД всегда (019, обновлена в 061): ошибка — отказ, без обходных путей
     if (error) {
       console.error('Error creating salary operation atomically:', error);
-      return { success: false, error: error.message };
+      return { success: false, error: payoutWriteError(error) };
     }
     const payoutId: string | undefined = (data as any)?.payout_id;
 

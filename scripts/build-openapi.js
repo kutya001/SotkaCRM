@@ -1164,7 +1164,7 @@ const openapi = {
           { name: "pageSize", in: "query", schema: { type: "integer", default: 50 } },
           { name: "search", in: "query", schema: { type: "string" } },
           { name: "accrualMonth", in: "query", schema: { type: "string", example: "2026-09" } },
-          { name: "clientStatus", in: "query", schema: { type: "string", enum: ["all", "новый", "подключен", "сопровождение", "приостановлен", "расторгнут"] } }
+          { name: "clientStatus", in: "query", schema: { type: "string", enum: ["all", "новый", "подключен", "сопровождение", "готов", "отменен"] } }
         ],
         responses: {
           200: {
@@ -1182,18 +1182,12 @@ const openapi = {
             }
           }
         }
-      },
-      post: {
-        tags: ["Connections"],
-        summary: "Ручное создание подключения",
-        requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
-        responses: { 201: { description: "Подключение создано" } }
       }
     },
     "/api/v1/connections/{id}": {
       patch: {
         tags: ["Connections"],
-        summary: "Обновление статуса клиента или пересчет тарифа",
+        summary: "Статус клиента и срок сопровождения (connections.edit)",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
         requestBody: {
           required: true,
@@ -1202,15 +1196,14 @@ const openapi = {
               schema: {
                 type: "object",
                 properties: {
-                  client_status: { type: "string", enum: ["новый", "подключен", "сопровождение", "приостановлен", "расторгнут"] },
-                  plan_id: { type: "string" },
-                  plan_price: { type: "number" }
+                  client_status: { type: "string", enum: ["новый", "подключен", "сопровождение", "готов", "отменен"] },
+                  maintenance_months_total: { type: "integer", minimum: 1, maximum: 24 }
                 }
               }
             }
           }
         },
-        responses: { 200: { description: "Подключение обновлено" } }
+        responses: { 200: { description: "Подключение обновлено" }, 422: { description: "Недопустимое значение или поле, которое нельзя изменить" } }
       },
       delete: {
         tags: ["Connections"],
@@ -1338,10 +1331,30 @@ const openapi = {
     "/api/v1/payouts/{id}": {
       patch: {
         tags: ["Payouts"],
-        summary: "Редактирование параметров выплаты",
+        summary: "Правка операции ЗП (payouts.edit; статус — payouts.status)",
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
-        requestBody: { required: true, content: { "application/json": { schema: { type: "object" } } } },
-        responses: { 200: { description: "Выплата обновлена" } }
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  amount: { type: "number", minimum: 0, exclusiveMinimum: true },
+                  settlement_month: { type: "string", example: "2026-12" },
+                  actual_date: { type: "string", format: "date" },
+                  note: { type: "string", nullable: true, maxLength: 1000 },
+                  status: { type: "string", enum: ["pending", "completed", "paid"] }
+                }
+              }
+            }
+          }
+        },
+        responses: {
+          200: { description: "Операция обновлена" },
+          409: { description: "Начисление выплачено, уже есть за этот месяц или нарушен порядок начислений" },
+          422: { description: "Недопустимое значение или поле, которое нельзя изменить" }
+        }
       },
       delete: {
         tags: ["Payouts"],

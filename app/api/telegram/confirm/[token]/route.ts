@@ -41,7 +41,7 @@ function summary(info: ConfirmTokenInfo): string {
     <span>Бонус</span><b>${
       c.fee > 0
         ? `${esc(Math.round(c.fee).toLocaleString('ru-RU'))} сом${c.participants.length > 1 ? ` — по 1/${c.participants.length} каждому` : ''}`
-        : 'после перехода продавца на платный тариф'
+        : 'сейчас не начислится: нет платного тарифа или ставка 0%'
     }</b>
     <span>Участники</span><b>${esc(c.participants.join(', ') || '—')}</b>
     <span>Администратор</span><b>${esc(info.admin_name)}</b>

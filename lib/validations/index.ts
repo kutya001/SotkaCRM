@@ -8,12 +8,12 @@ import {
   normalizeNational,
   splitFullNumber,
   toFullDigits,
-} from '@/lib/utils/phone';
-import { STATUS_NOTE_MAX_LENGTH } from '@/lib/leads/status-comment';
-import { LEAD_PROFILE_LABELS, LEAD_PROFILE_MAX, type LeadProfileField } from '@/lib/leads/profile';
-import { clientNameOrDefault } from '@/lib/leads/client-name';
-import { SALES_SCRIPT_CATEGORIES } from '@/lib/sales/scripts';
-import { SALES_SCRIPT_STAGES, SCRIPT_LIMITS, TARIFF_LIMITS, parseLines, parseTags } from '@/lib/sales/catalog';
+} from '../utils/phone.ts';
+import { STATUS_NOTE_MAX_LENGTH } from '../leads/status-comment.ts';
+import { LEAD_PROFILE_LABELS, LEAD_PROFILE_MAX, type LeadProfileField } from '../leads/profile.ts';
+import { clientNameOrDefault } from '../leads/client-name.ts';
+import { SALES_SCRIPT_CATEGORIES } from '../sales/scripts.ts';
+import { SALES_SCRIPT_STAGES, SCRIPT_LIMITS, TARIFF_LIMITS, parseLines, parseTags } from '../sales/catalog.ts';
 
 export const PG_UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -156,6 +156,59 @@ export const PayoutsBatchSchema = z.discriminatedUnion('action', [
 ]);
 
 export type PayoutsBatchInput = z.infer<typeof PayoutsBatchSchema>;
+
+const NO_CHANGES_MESSAGE = 'Не выбрано ни одного изменения';
+const hasChanges = (v: object) => Object.values(v).some((x) => x !== undefined);
+
+/** Существующая дата «ГГГГ-ММ-ДД» (31 февраля не пройдет) */
+const realIsoDate = (message: string) =>
+  z.string().refine((v) => {
+    if (!ISO_DATE_PATTERN.test(v)) return false;
+    const d = new Date(`${v}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+  }, message);
+
+/**
+ * Правка одной операции ЗП (`PATCH /api/v1/payouts/[id]`). Вид операции и кошелек меняются только
+ * массовым изменением (`PayoutsBatchSchema`): там же проверяются системные начисления и кошелек выплаты.
+ */
+export const PayoutUpdateSchema = z
+  .strictObject(
+    {
+      amount: z
+        .number('Укажите сумму операции')
+        .positive('Сумма операции должна быть больше нуля')
+        .max(100_000_000, 'Слишком большая сумма операции')
+        .optional(),
+      settlement_month: z.string().regex(SETTLEMENT_MONTH_PATTERN, 'Расчетный месяц должен быть в формате ГГГГ-ММ').optional(),
+      actual_date: realIsoDate('Дата операции должна быть в формате ГГГГ-ММ-ДД').optional(),
+      note: z.string().max(1000, 'Примечание не длиннее 1000 символов').nullable().optional(),
+      status: z.enum(['pending', 'completed', 'paid'], 'Неизвестный статус операции').optional(),
+    },
+    'В запросе есть поля, которые нельзя изменить'
+  )
+  .refine(hasChanges, { message: NO_CHANGES_MESSAGE });
+
+export type PayoutUpdateInput = z.infer<typeof PayoutUpdateSchema>;
+
+/**
+ * Правка подключения (`PATCH /api/v1/connections/[id]`): статус клиента и срок сопровождения. Тариф, цена,
+ * дата и суммы меняются только с пересчетом начислений, участники — отдельными действиями.
+ */
+export const ConnectionUpdateSchema = z
+  .strictObject(
+    {
+      client_status: z.enum(['новый', 'подключен', 'сопровождение', 'готов', 'отменен'], 'Неизвестный статус клиента').optional(),
+      maintenance_months_total: z
+        .number('Срок сопровождения — целое число месяцев')
+        .int('Срок сопровождения — целое число месяцев')
+        .min(1, 'Срок сопровождения — от 1 до 24 месяцев')
+        .max(24, 'Срок сопровождения — от 1 до 24 месяцев')
+        .optional(),
+    },
+    'В запросе есть поля, которые нельзя изменить'
+  )
+  .refine(hasChanges, { message: NO_CHANGES_MESSAGE });
 
 /** Выплата по ведомости за месяц (миграция 065): выбранные сотрудники, суммы и остатки из ведомости */
 export const PayrollRegisterPaySchema = z

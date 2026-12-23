@@ -101,8 +101,8 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
     if (!editingPosting) return;
 
     const numAmount = parseFloat(editAmount);
-    if (isNaN(numAmount) || numAmount < 0) {
-      showToast('Укажите корректную сумму', 'error');
+    if (isNaN(numAmount) || (!editingPosting.is_paid && numAmount <= 0)) {
+      showToast('Сумма начисления должна быть больше нуля', 'error');
       return;
     }
 
@@ -118,7 +118,6 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
         actual_date: editActualDate,
         ...(editingPosting.is_paid ? {} : { settlement_month: editSettlementMonth, amount: numAmount }),
         note: editNote,
-        comment: editNote,
       });
 
       showToast('Проводка начисления успешно обновлена', 'success');
@@ -353,7 +352,7 @@ export const ConnectionAccrualsSection: React.FC<ConnectionAccrualsSectionProps>
             <Input
               type="number"
               step="0.01"
-              min="0"
+              min="0.01"
               value={editAmount}
               onChange={(e) => setEditAmount(e.target.value)}
               required

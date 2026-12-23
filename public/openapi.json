@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SotkaCRM REST API & Gateway",
-    "version": "1.37.0",
+    "version": "1.37.1",
     "description": "Формализованная спецификация REST API SotkaCRM (v1) и интеграционного шлюза Sotka HQ. Охватывает авторизацию, управление лидами (с инвариантом soft-delete/отмены), базой продавцов, подключениями, выплатами сотрудникам, тарифами, ставками и аналитикой."
   },
   "servers": [
@@ -2821,8 +2821,8 @@
                 "новый",
                 "подключен",
                 "сопровождение",
-                "приостановлен",
-                "расторгнут"
+                "готов",
+                "отменен"
               ]
             }
           }
@@ -2850,27 +2850,6 @@
             }
           }
         }
-      },
-      "post": {
-        "tags": [
-          "Connections"
-        ],
-        "summary": "Ручное создание подключения",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Подключение создано"
-          }
-        }
       }
     },
     "/api/v1/connections/{id}": {
@@ -2878,7 +2857,7 @@
         "tags": [
           "Connections"
         ],
-        "summary": "Обновление статуса клиента или пересчет тарифа",
+        "summary": "Статус клиента и срок сопровождения (connections.edit)",
         "parameters": [
           {
             "name": "id",
@@ -2903,15 +2882,14 @@
                       "новый",
                       "подключен",
                       "сопровождение",
-                      "приостановлен",
-                      "расторгнут"
+                      "готов",
+                      "отменен"
                     ]
                   },
-                  "plan_id": {
-                    "type": "string"
-                  },
-                  "plan_price": {
-                    "type": "number"
+                  "maintenance_months_total": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 24
                   }
                 }
               }
@@ -2921,6 +2899,9 @@
         "responses": {
           "200": {
             "description": "Подключение обновлено"
+          },
+          "422": {
+            "description": "Недопустимое значение или поле, которое нельзя изменить"
           }
         }
       },
@@ -3192,7 +3173,7 @@
         "tags": [
           "Payouts"
         ],
-        "summary": "Редактирование параметров выплаты",
+        "summary": "Правка операции ЗП (payouts.edit; статус — payouts.status)",
         "parameters": [
           {
             "name": "id",
@@ -3209,14 +3190,48 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "minimum": 0,
+                    "exclusiveMinimum": true
+                  },
+                  "settlement_month": {
+                    "type": "string",
+                    "example": "2026-12"
+                  },
+                  "actual_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "note": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 1000
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "completed",
+                      "paid"
+                    ]
+                  }
+                }
               }
             }
           }
         },
         "responses": {
           "200": {
-            "description": "Выплата обновлена"
+            "description": "Операция обновлена"
+          },
+          "409": {
+            "description": "Начисление выплачено, уже есть за этот месяц или нарушен порядок начислений"
+          },
+          "422": {
+            "description": "Недопустимое значение или поле, которое нельзя изменить"
           }
         }
       },

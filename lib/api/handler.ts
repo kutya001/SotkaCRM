@@ -55,6 +55,11 @@ export function handleApiError(err: any): NextResponse<ApiErrorBody> {
     return apiError(msg, err.hint, 409);
   }
 
+  // Начисление за этот месяц уже есть или нарушен порядок «подключение раньше сопровождения» (034)
+  if (err?.hint === 'DUPLICATE_ACCRUAL' || err?.hint === 'connection_before_maintenance') {
+    return apiError(msg, err.hint.toUpperCase(), 409);
+  }
+
   if (
     msg.includes('не авторизован') ||
     msg.includes('не аутентифицирован') ||

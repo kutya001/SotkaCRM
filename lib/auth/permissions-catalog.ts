@@ -85,7 +85,6 @@ export const PERMISSION_MODULES: PermissionModule[] = [
     permissions: [
       { key: 'connections.menu', label: 'Видеть в меню и открывать модуль' },
       { key: 'connections.view_all', label: 'Видеть все подключения', hint: 'Без этого права — только свои' },
-      { key: 'connections.create', label: 'Создавать подключения' },
       { key: 'connections.edit', label: 'Редактировать подключение', hint: 'Статус клиента, тариф, цена, срок сопровождения, дата' },
       { key: 'connections.confirm', label: 'Подтверждать и отклонять подключения' },
       { key: 'connections.accrue', label: 'Запускать начисления', hint: 'Бонусы за подключение и сопровождение' },

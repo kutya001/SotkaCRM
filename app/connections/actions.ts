@@ -6,6 +6,7 @@ import { requireAuth, requirePermission } from '@/lib/auth/check-role';
 import { connectionsWithPayouts, isConnectionInScope } from '@/lib/services/connections';
 import type { UserRole, ClientLifecycleStatus, ConnectionConfirmationStatus } from '@/types/database.types';
 import { currentMonthISO } from '@/lib/utils/format';
+import { DEFAULT_CONNECTION_PERCENT, DEFAULT_MAINTENANCE_PERCENT, percentOr, rateFromRpc } from '@/lib/payroll/rates';
 
 export interface ConnectionItem {
   connection_id: string;
@@ -238,7 +239,7 @@ export async function updateConnectionTariffAndPrice(
     }
 
     const roundedPrice = Math.round(Number(params.plan_price) * 100) / 100;
-    const feePercent = Number(conn.connection_fee_percent) || DEFAULT_CONNECTION_PERCENT;
+    const feePercent = percentOr(conn.connection_fee_percent, DEFAULT_CONNECTION_PERCENT);
     const recalculatedBonus = Math.round(((roundedPrice * feePercent) / 100) * 100) / 100;
 
     const { error: updateError } = await supabase
@@ -257,10 +258,8 @@ export async function updateConnectionTariffAndPrice(
     }
 
     // Доли участников по новой сумме бонуса (обе таблицы начислений)
-    const { error: resyncErr } = await (supabase.rpc as any)('connection_resync_connection_accruals', {
-      p_connection_id: connectionId,
-    });
-    if (resyncErr) return { success: false, error: `Тариф сохранен, но доли бонуса не пересчитаны: ${resyncErr.message}` };
+    const resyncErr = await resyncConnectionBonus(connectionId, feePercent);
+    if (resyncErr) return { success: false, error: `Тариф сохранен, но доли бонуса не пересчитаны: ${resyncErr}` };
 
     revalidatePath('/connections');
     revalidatePath('/payouts');
@@ -365,20 +364,22 @@ export async function getPlanPriceAndRateOnDate(params: {
   };
 }
 
-/** Ставка сотрудника по умолчанию, если в «Ставках» нет записи на месяц */
-const DEFAULT_CONNECTION_PERCENT = 30;
-const DEFAULT_MAINTENANCE_PERCENT = 10;
-
-/** Ставка из get_employee_rate_on_month: функция возвращает набор строк (массив), берется первая */
-function rateFromRpc(rpcRate: unknown): { connectionPercent: number; maintenancePercent: number } {
-  const row = (Array.isArray(rpcRate) ? rpcRate[0] : rpcRate) as
-    | { connection_percent?: number | null; maintenance_percent?: number | null }
-    | null
-    | undefined;
-  return {
-    connectionPercent: Number(row?.connection_percent) || DEFAULT_CONNECTION_PERCENT,
-    maintenancePercent: Number(row?.maintenance_percent) || DEFAULT_MAINTENANCE_PERCENT,
-  };
+/**
+ * Доли участников по новой сумме бонуса (обе таблицы начислений). При ставке 0% бонуса нет: прежнее
+ * начисление удаляется (выплаченное отклонено раньше, запись в реестре подключений снимает триггер 061).
+ */
+async function resyncConnectionBonus(connectionId: string, feePercent: number): Promise<string | null> {
+  const supabase = createAdminClient();
+  if (feePercent === 0) {
+    const { error } = await supabase
+      .from('employee_payouts')
+      .delete()
+      .eq('connection_id', connectionId)
+      .eq('operation_type', 'accrual_connection');
+    return error?.message ?? null;
+  }
+  const { error } = await (supabase.rpc as any)('connection_resync_connection_accruals', { p_connection_id: connectionId });
+  return error?.message ?? null;
 }
 
 /** Следующий месяц после «ГГГГ-ММ» */
@@ -503,10 +504,8 @@ export async function updateConnectionRetroactive(params: {
     if (updateError) return { success: false, error: updateError.message };
 
     // 3. Доли участников по новой сумме (обе таблицы начислений)
-    const { error: resyncErr } = await (supabase.rpc as any)('connection_resync_connection_accruals', {
-      p_connection_id: params.connection_id,
-    });
-    if (resyncErr) return { success: false, error: `Подключение обновлено, но доли бонуса не пересчитаны: ${resyncErr.message}` };
+    const resyncErr = await resyncConnectionBonus(params.connection_id, feePercent);
+    if (resyncErr) return { success: false, error: `Подключение обновлено, но доли бонуса не пересчитаны: ${resyncErr}` };
 
     revalidatePath('/connections');
     revalidatePath('/payouts');

@@ -985,6 +985,25 @@ export type Database = {
         }
         Relationships: []
       }
+      login_attempts: {
+        Row: {
+          /** SHA-256 от вида попытки и логина (076) */
+          key: string
+          attempts: string[]
+          expires_at: string
+        }
+        Insert: {
+          key: string
+          attempts?: string[]
+          expires_at: string
+        }
+        Update: {
+          key?: string
+          attempts?: string[]
+          expires_at?: string
+        }
+        Relationships: []
+      }
       mobile_operator_prefixes: {
         Row: {
           /** beeline | o | mega (060) */
@@ -1712,6 +1731,10 @@ export type Database = {
           p_expected_manager?: string | null
         }
         Returns: undefined
+      }
+      crm_take_login_attempt: {
+        Args: { p_key: string; p_limit: number; p_window_seconds: number }
+        Returns: Json
       }
       crm_unlink_lead: {
         Args: { p_lead_id: string; p_allow_confirmed: boolean }

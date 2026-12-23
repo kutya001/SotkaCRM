@@ -108,7 +108,7 @@ ESLint не настроен: `npm run lint` запросит интеракти
 
 ## Переменные окружения
 
-Шаблон — `.env.example`, значения хранятся в Vercel. `CRON_SECRET` — ключ фоновых задач (без него вызовы Vercel Cron отклоняются); `NEXT_PUBLIC_APP_URL` — адрес в ссылках из Telegram; `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — лимиты запросов в `lib/api/rate-limit.ts` (без них — лимит в памяти процесса). Лимит `/api/v1/` для вошедшего сотрудника считается по его идентификатору из cookie сессии (`lib/api/rate-limit-key.ts`, без проверки подписи), поверх — общий запасной лимит на адрес `API_IP_GUARD_POLICY`; вход и маршруты вне `/api/v1/` — по адресу. Кроме лимита по адресу, вход и сброс пароля ограничены по логину (`LOGIN_ATTEMPTS_POLICY`, `loginRateLimitKey`).
+Шаблон — `.env.example`, значения хранятся в Vercel. `CRON_SECRET` — ключ фоновых задач (без него вызовы Vercel Cron отклоняются); `NEXT_PUBLIC_APP_URL` — адрес в ссылках из Telegram; `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` — лимиты запросов в `lib/api/rate-limit.ts` (без них — лимит в памяти процесса). Лимит `/api/v1/` для вошедшего сотрудника считается по его идентификатору из cookie сессии (`lib/api/rate-limit-key.ts`, без проверки подписи), поверх — общий запасной лимит на адрес `API_IP_GUARD_POLICY`; вход и маршруты вне `/api/v1/` — по адресу. Кроме лимита по адресу, вход и ввод кода сброса ограничены по логину (`LOGIN_ATTEMPTS_POLICY`): счетчик общий, в базе — `takeLoginAttempt` (`lib/auth/login-limit.ts`, `crm_take_login_attempt`, 076), в памяти — только при сбое базы.
 
 ## Документация обновляется вместе с кодом
 

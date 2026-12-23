@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server';
 import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { confirmPasswordReset } from '@/lib/telegram/password-reset';
-import { checkRateLimit, createRateLimitResponse, LOGIN_ATTEMPTS_POLICY, loginRateLimitKey } from '@/lib/api/rate-limit';
+import { createRateLimitResponse } from '@/lib/api/rate-limit';
+import { takeLoginAttempt } from '@/lib/auth/login-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     if (password.length > 72) return apiError('Пароль слишком длинный', 'VALIDATION_ERROR', 422);
 
     // Лимит по логину: подбор кода с разных адресов тоже упирается в него
-    const limit = await checkRateLimit(loginRateLimitKey('reset', login), LOGIN_ATTEMPTS_POLICY);
+    const limit = await takeLoginAttempt('reset', login);
     if (!limit.success) return createRateLimitResponse(limit);
 
     const result = await confirmPasswordReset(login, code, password);

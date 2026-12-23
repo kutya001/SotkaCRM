@@ -5,7 +5,7 @@ import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { isRedirectError } from 'next/dist/client/components/redirect-error';
 import { createClient } from '@/lib/supabase/server';
-import { checkRateLimit, LOGIN_ATTEMPTS_POLICY, loginRateLimitKey } from '@/lib/api/rate-limit';
+import { takeLoginAttempt } from '@/lib/auth/login-limit';
 
 export interface AuthState {
   error?: string;
@@ -28,7 +28,7 @@ export async function login(prevState: AuthState, formData: FormData): Promise<A
   let shouldRedirect = false;
 
   // Лимит попыток на логин (общий с POST /api/v1/auth/login)
-  const limit = await checkRateLimit(loginRateLimitKey('login', cleanLogin), LOGIN_ATTEMPTS_POLICY);
+  const limit = await takeLoginAttempt('login', cleanLogin);
   if (!limit.success) {
     return { error: `Слишком много попыток входа. Повторите через ${Math.ceil(limit.retryAfter / 60)} мин.` };
   }

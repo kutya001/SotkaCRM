@@ -3398,3 +3398,12 @@ GRANT EXECUTE ON FUNCTION public.get_sellers_kpi_stats() TO authenticated;
 * Сотрудникам по-прежнему доступны функции, на которых держится RLS: `get_current_crm_user_id`, `get_current_user_role`, `has_permission`.
 * **Новая триггерная функция** — в той же миграции `REVOKE ALL ON FUNCTION ... FROM PUBLIC, anon, authenticated`.
 * Данные не меняются, повторный запуск безопасен.
+
+## 66. Спецификация Миграции 076 (`076_login_attempts.sql`)
+
+* **Зачем.** Лимит на логин (`LOGIN_ATTEMPTS_POLICY`, 10 попыток за 10 минут) считался в памяти каждого экземпляра сервера отдельно. Счетчик стал общим.
+* **Таблица `login_attempts`** — `key` (SHA-256 от вида попытки `login` / `reset` и логина), `attempts timestamptz[]` (учтенные попытки за окно, не больше лимита), `expires_at`, индекс `idx_login_attempts_expires_at`. Логин открыто не хранится: в это поле по ошибке вводят пароль. RLS включена без политик, доступ только у `service_role`.
+* **`crm_take_login_attempt(p_key, p_limit, p_window_seconds) RETURNS jsonb`** — скользящее окно: `{"allowed", "remaining", "retry_after"}`. Строка логина блокируется, поэтому одновременные попытки не проходят сверх лимита. Отклоненная попытка не учитывается и блокировку не продлевает. Каждый вызов убирает до 50 устаревших строк (`SKIP LOCKED`). `SECURITY DEFINER`, EXECUTE только у `service_role`.
+* **Код:** `takeLoginAttempt` (`lib/auth/login-limit.ts`) — вход (страница и `POST /api/v1/auth/login`) и `POST /api/v1/auth/password-reset/confirm`. База не ответила за 2 с или вернула ошибку — счет в памяти процесса, вход не блокируется.
+* Снять блокировку вручную: `TRUNCATE public.login_attempts` в SQL Editor (сбросит счетчики всем).
+* Тело функции содержит `DELETE` — через Supabase MCP может ждать ручного подтверждения.

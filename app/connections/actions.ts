@@ -242,24 +242,17 @@ export async function updateConnectionTariffAndPrice(
     const feePercent = percentOr(conn.connection_fee_percent, DEFAULT_CONNECTION_PERCENT);
     const recalculatedBonus = Math.round(((roundedPrice * feePercent) / 100) * 100) / 100;
 
-    const { error: updateError } = await supabase
-      .from('connections')
-      .update({
+    // Сумма и доли участников (обе таблицы начислений) — одной транзакцией (074)
+    const { error: recalcErr } = await supabase.rpc('crm_recalc_connection', {
+      p_connection_id: connectionId,
+      p_terms: {
         plan_id: params.plan_id || null,
         plan_price: roundedPrice,
-        connection_fee_percent: feePercent,
-        connection_fee_amount: recalculatedBonus,
+        connection_percent: feePercent,
         connection_fee: recalculatedBonus,
-      })
-      .eq('connection_id', connectionId);
-
-    if (updateError) {
-      return { success: false, error: updateError.message };
-    }
-
-    // Доли участников по новой сумме бонуса (обе таблицы начислений)
-    const resyncErr = await resyncConnectionBonus(connectionId, feePercent);
-    if (resyncErr) return { success: false, error: `Тариф сохранен, но доли бонуса не пересчитаны: ${resyncErr}` };
+      },
+    });
+    if (recalcErr) return { success: false, error: recalcErr.message };
 
     revalidatePath('/connections');
     revalidatePath('/payouts');
@@ -365,34 +358,10 @@ export async function getPlanPriceAndRateOnDate(params: {
 }
 
 /**
- * Доли участников по новой сумме бонуса (обе таблицы начислений). При ставке 0% бонуса нет: прежнее
- * начисление удаляется (выплаченное отклонено раньше, запись в реестре подключений снимает триггер 061).
- */
-async function resyncConnectionBonus(connectionId: string, feePercent: number): Promise<string | null> {
-  const supabase = createAdminClient();
-  if (feePercent === 0) {
-    const { error } = await supabase
-      .from('employee_payouts')
-      .delete()
-      .eq('connection_id', connectionId)
-      .eq('operation_type', 'accrual_connection');
-    return error?.message ?? null;
-  }
-  const { error } = await (supabase.rpc as any)('connection_resync_connection_accruals', { p_connection_id: connectionId });
-  return error?.message ?? null;
-}
-
-/** Следующий месяц после «ГГГГ-ММ» */
-function monthAfter(month: string): string {
-  const [y, m] = month.split('-').map(Number);
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-}
-
-/**
  * Обновление подключения задним числом с пересчетом (право «connections.edit»): цена тарифа на дату
  * подключения, ставка консультанта на месяц подключения, сумма бонуса и сопровождения в подключении.
  * Начисление за подключение переносится в новый месяц, доли участников пересчитывает БД
- * (connection_resync_connection_accruals). С выплатами по подключению — отказ (061).
+ * (crm_recalc_connection). С выплатами по подключению — отказ (061).
  */
 export async function updateConnectionRetroactive(params: {
   connection_id: string;
@@ -476,36 +445,21 @@ export async function updateConnectionRetroactive(params: {
     const recalculatedBonus = Math.round(((targetPrice * feePercent) / 100) * 100) / 100;
     const recalculatedMaint = Math.round(((targetPrice * maintPercent) / 100) * 100) / 100;
 
-    // 1. Начисление за подключение — в новый месяц. Порядок «подключение раньше сопровождения» проверяет
-    //    триггер БД: при нарушении ничего не меняется. Реестр подключений обновит синхронизация (061).
-    const { error: moveErr } = await supabase
-      .from('employee_payouts')
-      .update({ settlement_month: newAccrualMonth, accrual_month: newAccrualMonth } as any)
-      .eq('connection_id', params.connection_id)
-      .eq('operation_type', 'accrual_connection')
-      .eq('operation_sign', '+');
-    if (moveErr) return { success: false, error: moveErr.message };
-
-    // 2. Подключение: дата, тариф, ставка и суммы (бонус — connection_fee, по нему считаются доли)
-    const { error: updateError } = await supabase
-      .from('connections')
-      .update({
-        assigned_at: newAssignedAt,
-        accrual_month: newAccrualMonth,
-        maintenance_month_start: monthAfter(newAccrualMonth),
+    // Месяц начисления, дата, тариф, суммы и доли участников — одной транзакцией (074). Порядок «подключение
+    // раньше сопровождения» проверяет триггер БД: при нарушении ничего не меняется
+    const { error: recalcErr } = await supabase.rpc('crm_recalc_connection', {
+      p_connection_id: params.connection_id,
+      p_terms: {
         plan_id: targetPlanId,
         plan_price: targetPrice,
-        connection_fee_percent: feePercent,
-        connection_fee_amount: recalculatedBonus,
+        connection_percent: feePercent,
         connection_fee: recalculatedBonus,
-        maintenance_fee_monthly: recalculatedMaint,
-      })
-      .eq('connection_id', params.connection_id);
-    if (updateError) return { success: false, error: updateError.message };
-
-    // 3. Доли участников по новой сумме (обе таблицы начислений)
-    const resyncErr = await resyncConnectionBonus(params.connection_id, feePercent);
-    if (resyncErr) return { success: false, error: `Подключение обновлено, но доли бонуса не пересчитаны: ${resyncErr}` };
+        maintenance_fee: recalculatedMaint,
+      },
+      p_assigned_at: newAssignedAt,
+      p_accrual_month: newAccrualMonth,
+    });
+    if (recalcErr) return { success: false, error: recalcErr.message };
 
     revalidatePath('/connections');
     revalidatePath('/payouts');

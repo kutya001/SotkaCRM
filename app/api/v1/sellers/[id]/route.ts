@@ -5,7 +5,7 @@ import { apiSuccess, apiError, handleApiError } from '@/lib/api/handler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assignSellerManager } from '@/lib/services/seller-management';
 import { findSellerByKey, isSellerInScope } from '@/lib/services/sellers';
-import { deleteSellerConnections } from '@/lib/services/connections';
+import { deleteSeller } from '@/lib/services/connections';
 
 /**
  * Продавец по номеру или organization_id. Два точных .eq() вместо строкового .or():
@@ -140,23 +140,9 @@ export async function DELETE(
     }
     const targetPhone = seller.seller_phone;
 
-    // 2. Подключения удаляются вместе с начислениями в обоих регистрах; при выплатах — отказ без изменений
-    const connRes = await deleteSellerConnections(targetPhone);
-    if (!connRes.success) return apiError(connRes.error, connRes.code, connRes.status);
-
-    // 3. Отвязываем лид, если был привязан
-    await supabase
-      .from('leads')
-      .update({ seller_phone: null, linked_at: null, status: 'Назначен' } as any)
-      .eq('seller_phone', targetPhone);
-
-    // 4. Удаляем продавца
-    const { error } = await supabase
-      .from('sellers')
-      .delete()
-      .eq('seller_phone', targetPhone);
-
-    if (error) throw error;
+    // 2. Удаляем вместе с подключением, начислениями и привязкой лида; при выплатах — отказ без изменений
+    const res = await deleteSeller(targetPhone);
+    if (!res.success) return apiError(res.error, res.code, res.status);
 
     return apiSuccess({ success: true, deleted_id: decodedId, seller_phone: targetPhone });
   } catch (err) {

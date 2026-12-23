@@ -96,9 +96,3 @@ export function addMonthsISO(month: string | null | undefined, n: number): strin
   const total = y * 12 + (m - 1) + n;
   return `${Math.floor(total / 12)}-${String((total % 12) + 1).padStart(2, '0')}`;
 }
-
-/** Следующий месяц в поясе Бишкека как «ГГГГ-ММ» (начало сопровождения после подтверждения) */
-export function nextMonthISO(): string {
-  const [y, m] = currentMonthISO().split('-').map(Number);
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
-}

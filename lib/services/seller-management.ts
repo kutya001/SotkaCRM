@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { requirePermission } from '@/lib/auth/check-role';
 import { authenticateSotkaAdmin, logoutSotkaSession } from '@/lib/services/sotka-api';
 import { syncSotkaSellers } from '@/lib/services/sotka-sync';
-import { assignSellerToManager, deleteSellerConnections } from '@/lib/services/connections';
+import { assignSellerToManager, deleteSeller } from '@/lib/services/connections';
 import { findSellerByKey } from '@/lib/services/sellers';
 import { SotkaAuthError } from '@/lib/sotka';
 
@@ -132,25 +132,10 @@ export async function deleteSellerPermanently(
     if (!seller) {
       return { success: false, error: 'Продавец не найден' };
     }
-    const targetPhone = seller.seller_phone;
 
-    // 2. Подключения удаляются вместе с начислениями в обоих регистрах; при выплатах — отказ без изменений
-    const connRes = await deleteSellerConnections(targetPhone);
-    if (!connRes.success) return { success: false, error: connRes.error };
-
-    // 3. Отвязываем лиды
-    await supabase
-      .from('leads')
-      .update({ seller_phone: null, linked_at: null, status: 'Назначен' } as any)
-      .eq('seller_phone', targetPhone);
-
-    // 4. Удаляем самого продавца
-    const { error: delErr } = await supabase
-      .from('sellers')
-      .delete()
-      .eq('seller_phone', targetPhone);
-
-    if (delErr) throw delErr;
+    // 2. Удаляем вместе с подключением, начислениями и привязкой лида; при выплатах — отказ без изменений
+    const res = await deleteSeller(seller.seller_phone);
+    if (!res.success) return { success: false, error: res.error };
 
     revalidatePath('/sellers');
     revalidatePath('/leads');

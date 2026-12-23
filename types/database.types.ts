@@ -1668,6 +1668,59 @@ export type Database = {
         Args: { p_connection_ids: string[] | null; p_mode?: string; p_month?: string | null; p_actor?: string | null }
         Returns: Json
       }
+      crm_delete_seller_connection: {
+        Args: { p_seller_phone: string; p_connection_id?: string | null }
+        Returns: number
+      }
+      crm_reject_connection: {
+        Args: { p_connection_id: string; p_reason: string; p_actor: string }
+        Returns: undefined
+      }
+      crm_save_connection_staff: {
+        Args: {
+          p_connection_id: string
+          p_actor: string
+          p_participants?: string[] | null
+          p_confirm?: boolean
+          p_maintenance?: Json
+          p_expected_participants?: string[] | null
+          p_expected_status?: string | null
+        }
+        Returns: undefined
+      }
+      crm_connect_seller: {
+        Args: {
+          p_seller_phone: string
+          p_manager_id: string
+          p_actor: string
+          p_terms: Json
+          p_participants?: string[] | null
+          p_maintenance?: Json
+          p_confirm?: boolean
+          p_expect_unassigned?: boolean
+          p_expected_connection_id?: string | null
+          p_lead_id?: string | null
+        }
+        Returns: string
+      }
+      crm_transfer_seller: {
+        Args: {
+          p_connection_id: string
+          p_manager_id: string
+          p_actor: string
+          p_maintenance?: Json
+          p_expected_manager?: string | null
+        }
+        Returns: undefined
+      }
+      crm_unlink_lead: {
+        Args: { p_lead_id: string; p_allow_confirmed: boolean }
+        Returns: Json
+      }
+      crm_recalc_connection: {
+        Args: { p_connection_id: string; p_terms: Json; p_assigned_at?: string | null; p_accrual_month?: string | null }
+        Returns: undefined
+      }
       connections_with_paid_accruals: {
         Args: { p_connection_ids: string[] }
         Returns: string[]

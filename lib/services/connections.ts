@@ -1,10 +1,14 @@
 import { createAdminClient } from '@/lib/supabase/admin';
+import { schemaMismatchMessage } from '@/lib/supabase/missing';
 import { scheduleTelegramDispatch } from '@/lib/telegram/outbox';
 import type { AuthContext } from '@/lib/auth/check-role';
-import type { ConnectionConfirmationStatus } from '@/types/database.types';
-import { addMonthsISO, currentMonthISO, nextMonthISO, todayISODate } from '@/lib/utils/format';
+import type { ConnectionConfirmationStatus, Json } from '@/types/database.types';
+import { addMonthsISO, currentMonthISO, todayISODate } from '@/lib/utils/format';
 import { isPaidPlan } from '@/lib/payroll/paid-plan';
 import { rateFromRpc } from '@/lib/payroll/rates';
+import { planMaintenance, uniqueIds as uniq, type MaintenanceAssignmentInput, type MaintenanceRow } from '@/lib/connections/maintenance-plan';
+
+export type { MaintenanceAssignmentInput };
 
 /**
  * Подключения продавцов к консультантам: назначение консультанта и подтверждение администратором.
@@ -15,12 +19,38 @@ import { rateFromRpc } from '@/lib/payroll/rates';
  * Правило 037: подключение консультанта («Взять себе», привязка лида) создается со статусом
  * pending; начисление за подключение (триггер 035) и уведомления (036) срабатывают при
  * подтверждении администратором.
+ *
+ * Запись (074): сервис проверяет права и считает план, а пишет одна SQL-функция crm_* на операцию —
+ * сбой на любом шаге отменяет ее целиком. Не добавляйте вторую запись рядом с вызовом: расширяйте функцию.
  */
 
 export type ServiceError = { success: false; error: string; code: string; status: number };
 export type ServiceResult<T> = ({ success: true } & T) | ServiceError;
 
 const fail = (error: string, code: string, status = 400): ServiceError => ({ success: false, error, code, status });
+
+const RPC_ERROR_STATUS: Record<string, number> = {
+  NOT_FOUND: 404,
+  NOT_LINKED: 400,
+  VALIDATION_ERROR: 422,
+  CONFIRMED_ADMIN_ONLY: 403,
+  NOT_PENDING: 409,
+  HAS_PAYOUTS: 409,
+  SELLER_ALREADY_TAKEN: 409,
+  CONNECTION_CHANGED: 409,
+  LEAD_LINK_FAILED: 409,
+  PAID_ACCRUAL_LOCKED: 409,
+};
+
+/** Отказ SQL-функции подключений (074): текст — из исключения, код — из HINT; остальное — сбой базы */
+export function connectionRpcError(error: { message: string; code?: string; hint?: string | null }): ServiceError {
+  const status = error.hint ? RPC_ERROR_STATUS[error.hint] : undefined;
+  if (error.hint && status) return fail(error.message, error.hint, status);
+  console.error('[connections] Ошибка базы:', error);
+  // Второе подключение продавца (uq_connections_seller_phone): его одновременно создал другой сотрудник
+  if (error.code === '23505') return fail('У продавца уже есть подключение. Обновите страницу.', 'CONNECTION_CHANGED', 409);
+  return fail(schemaMismatchMessage(error) || error.message, 'DB_ERROR', 500);
+}
 
 /** Инициатор операции: достаточно user_id (права проверяет вызывающий маршрут через requirePermission) */
 type Actor = Pick<AuthContext['profile'], 'user_id'> & Partial<Pick<AuthContext['profile'], 'role'>>;
@@ -145,12 +175,6 @@ export async function loadMaintenanceAssignments(
   return result;
 }
 
-export interface MaintenanceAssignmentInput {
-  month_index: number;
-  /** Пустой список — сопровождают все участники подключения (назначения месяца снимаются) */
-  user_ids: string[];
-}
-
 interface StaffParams {
   connectionId: string;
   /** Полный состав участников: первый — основной (подключивший, manager_id). Назначение подтверждает подключение */
@@ -165,11 +189,6 @@ interface StaffParams {
   mode: 'admin' | 'participant';
   /** В режиме admin назначение участников подтверждает подключение (по умолчанию); false — не трогать статус */
   allowConfirm?: boolean;
-  /**
-   * Заполнить сопровождение по месяцам участниками (явные строки вместо «по умолчанию»):
-   * месяцы без строк или со строками, равными прежнему составу, получают новый состав
-   */
-  materializeMaintenance?: boolean;
 }
 
 export interface StaffResult {
@@ -180,8 +199,6 @@ export interface StaffResult {
   maintenanceUpdated: number;
   skipped: string[];
 }
-
-const uniq = (ids: string[]) => Array.from(new Set(ids.filter(Boolean)));
 
 /**
  * Сотрудники подключения (042/043): участники (бонус за подключение делится поровну; смена состава
@@ -194,7 +211,7 @@ export const PARTICIPANT_CONFIRMED_LOCK =
   'Подключение подтверждено: состав участников и сопровождение меняет администратор';
 
 export async function assignConnectionStaff(params: StaffParams): Promise<ServiceResult<StaffResult>> {
-  const { connectionId, maintenance = [], actor, mode, allowConfirm = true, materializeMaintenance = true } = params;
+  const { connectionId, maintenance = [], actor, mode, allowConfirm = true } = params;
   const admin = createAdminClient();
 
   const { data: conn, error: connErr } = await admin
@@ -243,188 +260,50 @@ export async function assignConnectionStaff(params: StaffParams): Promise<Servic
     if (userIds.some((id) => !active.has(id))) return fail('Сотрудник не найден или отключен', 'USER_NOT_FOUND', 404);
   }
 
-  const nowIso = new Date().toISOString();
-  const skipped: string[] = [];
-  let participantsChanged = false;
-  let managerChanged = false;
-  let confirmed = false;
+  const { data: rows, error: rowsErr } = await admin
+    .from('connection_maintenance_assignments')
+    .select('month_index, user_id, status')
+    .eq('connection_id', connectionId);
+  if (rowsErr) return fail(rowsErr.message, 'DB_ERROR', 500);
+  const { writes, skipped } = planMaintenance({
+    monthsTotal: maintenanceMonths(conn),
+    rows: (rows || []) as MaintenanceRow[],
+    previousParticipants: currentParticipants,
+    // Состав прежний и месяцы заданы явно — остальные месяцы не трогаем
+    participants: compositionChanges || maintenance.length === 0 ? requested : undefined,
+    maintenance,
+    mode,
+  });
+  const confirmed = !!requested && mode === 'admin' && allowConfirm && conn.confirmation_status !== 'confirmed';
 
-  // 1. Состав участников: основной (manager_id) + остальные (connection_participants).
-  //    Подтверждение выполняется после записи состава (1c): триггеры начисления и Telegram
-  //    должны видеть всех участников, иначе основной получит сообщение с полной суммой бонуса.
-  if (requested) {
-    const nextManager = requested[0];
-    const needsManager = nextManager !== conn.manager_id;
-    const needsConfirm = mode === 'admin' && allowConfirm && conn.confirmation_status !== 'confirmed';
-    // 1a. Смена основного
-    if (needsManager) {
-      const { error } = await admin
-        .from('connections')
-        .update({ manager_id: nextManager, assigned_by: actor.user_id, assigned_at: nowIso })
-        .eq('connection_id', connectionId);
-      if (error) return fail(error.message, 'DB_ERROR', 500);
-      managerChanged = true;
-    }
-    if (needsManager || needsConfirm) {
-      // Консультант в карточке продавца — основной участник
-      await admin.from('sellers').update({ manager_id: nextManager }).eq('seller_phone', conn.seller_phone);
-    }
-
-    // 1b. Остальные участники
-    const extras = requested.slice(1);
-    const { data: existingRows } = await admin
-      .from('connection_participants')
-      .select('user_id')
-      .eq('connection_id', connectionId);
-    const existing = new Set((existingRows || []).map((r) => r.user_id));
-    const toRemove = Array.from(existing).filter((id) => !extras.includes(id));
-    const toAdd = extras.filter((id) => !existing.has(id));
-    if (toRemove.length > 0) {
-      const { error } = await admin
-        .from('connection_participants')
-        .delete()
-        .eq('connection_id', connectionId)
-        .in('user_id', toRemove);
-      if (error) return fail(error.message, 'DB_ERROR', 500);
-      participantsChanged = true;
-    }
-    if (toAdd.length > 0) {
-      const { error } = await admin.from('connection_participants').insert(
-        toAdd.map((user_id) => ({ connection_id: connectionId, user_id, added_by: actor.user_id, added_at: nowIso }))
-      );
-      if (error) return fail(error.message, 'DB_ERROR', 500);
-      participantsChanged = true;
-    }
-    if (needsManager) participantsChanged = true;
-
-    // 1c. Подтверждение — после состава участников
-    if (needsConfirm) {
-      // Месяц бонуса — месяц подтверждения, сопровождение — со следующего (по Бишкеку; то же ставит триггер 061)
-      const restart = conn.confirmation_status === 'rejected';
-      const { error } = await admin
-        .from('connections')
-        .update({
-          confirmation_status: 'confirmed',
-          confirmed_by: actor.user_id,
-          confirmed_at: nowIso,
-          rejection_reason: null,
-          ...(restart
-            ? { status: 'подключен', client_status: 'новый', accrual_month: currentMonthISO(), maintenance_month_start: nextMonthISO() }
-            : {}),
-        })
-        .eq('connection_id', connectionId);
-      if (error) return fail(error.message, 'DB_ERROR', 500);
-      confirmed = true;
-    }
-  }
-
-  // Назначения сопровождения читаются один раз: между блоками 2a и 2b они не меняются
-  type AssignmentRow = { month_index: number; user_id: string; status: string };
-  let assignmentRows: AssignmentRow[] | null = null;
-  const loadAssignmentsByMonth = async (): Promise<Map<number, AssignmentRow[]>> => {
-    if (!assignmentRows) {
-      const { data } = await admin
-        .from('connection_maintenance_assignments')
-        .select('month_index, user_id, status')
-        .eq('connection_id', connectionId);
-      assignmentRows = (data || []) as AssignmentRow[];
-    }
-    const byMonth = new Map<number, AssignmentRow[]>();
-    for (const r of assignmentRows) {
-      const arr = byMonth.get(r.month_index) || [];
-      arr.push(r);
-      byMonth.set(r.month_index, arr);
-    }
-    return byMonth;
-  };
-
-  // 2. Сопровождение по месяцам: planned-назначения заменяются набором; accrued месяцы не трогаем.
-  // 2a. При смене состава участников месяцы «по умолчанию» (без строк или со строками прежнего состава)
-  //     явно заполняются новым составом (044); состав, заданный администратором вручную, сохраняется.
-  let maintenanceUpdated = 0;
-  const maintenanceInput: MaintenanceAssignmentInput[] = [...maintenance];
-  if (requested && materializeMaintenance && (participantsChanged || maintenanceInput.length === 0)) {
-    const monthsTotal = Math.max(1, Number(conn.maintenance_months_total || conn.maintenance_months_limit || 2));
-    const explicit = new Set(maintenanceInput.map((m) => Number(m.month_index)));
-    const byMonth = await loadAssignmentsByMonth();
-    for (let i = 1; i <= monthsTotal; i++) {
-      if (explicit.has(i)) continue;
-      const current = byMonth.get(i) || [];
-      if (current.some((r) => r.status === 'accrued')) continue;
-      const ids = current.map((r) => r.user_id);
-      const wasDefault =
-        ids.length === 0 || (ids.length === currentParticipants.length && ids.every((id) => currentParticipants.includes(id)));
-      if (!wasDefault) continue;
-      const same = ids.length === requested.length && requested.every((id) => ids.includes(id));
-      if (same) continue;
-      maintenanceInput.push({ month_index: i, user_ids: requested });
-    }
-  }
-  // 2b. Применение наборов по месяцам
-  if (maintenanceInput.length > 0) {
-    const effectiveParticipants = requested || currentParticipants;
-    const byMonth = await loadAssignmentsByMonth();
-
-    for (const item of maintenanceInput) {
-      const idx = Number(item.month_index);
-      if (!Number.isInteger(idx) || idx < 1 || idx > 24) {
-        skipped.push(`месяц ${item.month_index}: неверный номер месяца`);
-        continue;
-      }
-      const current = byMonth.get(idx) || [];
-      if (current.some((r) => r.status === 'accrued')) {
-        skipped.push(`месяц ${idx}: уже начислено, состав не меняется`);
-        continue;
-      }
-      const next = uniq(item.user_ids || []);
-      if (next.length > 3) {
-        skipped.push(`месяц ${idx}: не более трех сопровождающих`);
-        continue;
-      }
-      const currentIds = current.map((r) => r.user_id);
-      const currentEffective = currentIds.length > 0 ? currentIds : effectiveParticipants;
-      if (mode === 'participant') {
-        if (next.length === 0) {
-          skipped.push(`месяц ${idx}: участник может только исключать сопровождающих`);
-          continue;
-        }
-        if (next.some((id) => !currentEffective.includes(id))) {
-          skipped.push(`месяц ${idx}: участник может только исключать сопровождающих`);
-          continue;
-        }
-      }
-      const same = next.length === currentIds.length && next.every((id) => currentIds.includes(id));
-      if (same) continue;
-
-      if (currentIds.length > 0) {
-        const { error } = await admin
-          .from('connection_maintenance_assignments')
-          .delete()
-          .eq('connection_id', connectionId)
-          .eq('month_index', idx)
-          .eq('status', 'planned');
-        if (error) return fail(error.message, 'DB_ERROR', 500);
-      }
-      if (next.length > 0) {
-        const { error } = await admin.from('connection_maintenance_assignments').insert(
-          next.map((user_id) => ({
-            connection_id: connectionId,
-            month_index: idx,
-            user_id,
-            assigned_by: actor.user_id,
-            assigned_at: nowIso,
-            status: 'planned' as const,
-          }))
-        );
-        if (error) return fail(error.message, 'DB_ERROR', 500);
-      }
-      maintenanceUpdated++;
-    }
+  if (compositionChanges || confirmed || writes.length > 0) {
+    const { error } = await admin.rpc('crm_save_connection_staff', {
+      p_connection_id: connectionId,
+      p_actor: actor.user_id,
+      p_participants: compositionChanges || confirmed ? requested : null,
+      p_confirm: confirmed,
+      p_maintenance: writes as unknown as Json,
+      p_expected_participants: currentParticipants,
+      p_expected_status: conn.confirmation_status,
+    });
+    if (error) return connectionRpcError(error);
   }
 
   scheduleTelegramDispatch();
-  return { success: true, connectionId, participantsChanged, managerChanged, confirmed, maintenanceUpdated, skipped };
+  return {
+    success: true,
+    connectionId,
+    participantsChanged: compositionChanges,
+    managerChanged: !!requested && requested[0] !== conn.manager_id,
+    confirmed,
+    maintenanceUpdated: writes.length,
+    skipped,
+  };
 }
+
+/** Срок сопровождения подключения в месяцах */
+const maintenanceMonths = (c: { maintenance_months_total: number | null; maintenance_months_limit: number | null }) =>
+  Math.max(1, Number(c.maintenance_months_total || c.maintenance_months_limit || 2));
 
 /**
  * Удаление подключения (одиночное и массовое): консультант у продавца снимается, назначения
@@ -445,31 +324,14 @@ export async function deleteConnection(connectionId: string): Promise<ServiceRes
   const blocked = await paidPayoutsBlock([connectionId]);
   if (blocked) return blocked;
 
-  // Шаги по порядку, на первой ошибке — остановка: подключение не удаляется, если не удалились его начисления
-  const steps: Array<[string, () => PromiseLike<{ error: { message: string } | null }>]> = [
-    ['назначения сопровождения', () => admin.from('connection_maintenance_assignments').delete().eq('connection_id', connectionId)],
-    ['участники', () => admin.from('connection_participants').delete().eq('connection_id', connectionId)],
-    ['начисления', () => admin.from('connection_accruals').delete().eq('connection_id', connectionId)],
-    ['журнал ЗП', () => admin.from('employee_payouts').delete().eq('connection_id', connectionId).eq('operation_sign', '+')],
-    // Устаревшая таблица сопровождения (каскад по connection_id)
-    ['сопровождение', () => admin.from('client_maintenance').delete().eq('connection_id', connectionId)],
-    ['подключение', () => admin.from('connections').delete().eq('connection_id', connectionId)],
-  ];
-  for (const [label, run] of steps) {
-    const { error } = await run();
-    if (error) return fail(`Не удалось удалить подключение (${label}): ${error.message}`, 'DB_ERROR', 500);
-  }
-
-  if (conn.seller_phone) {
-    const { error: sellerErr } = await admin.from('sellers').update({ manager_id: null }).eq('seller_phone', conn.seller_phone);
-    if (sellerErr) console.error('[deleteConnection] Ошибка сброса консультанта продавца:', sellerErr);
-  }
-
-  // Привязанный лид возвращается в «Назначен» (046): подключения больше нет
-  if (conn.seller_phone) await unlinkLeadsOfSeller(conn.seller_phone);
+  const { error } = await admin.rpc('crm_delete_seller_connection', {
+    p_seller_phone: conn.seller_phone,
+    p_connection_id: connectionId,
+  });
+  if (error) return connectionRpcError(error);
 
   scheduleTelegramDispatch();
-  return { success: true, deletedId: connectionId, sellerPhone: conn.seller_phone ?? null };
+  return { success: true, deletedId: connectionId, sellerPhone: conn.seller_phone };
 }
 
 /**
@@ -490,44 +352,41 @@ async function paidPayoutsBlock(connectionIds: string[], action = 'удалит�
   if (!paid.success) return paid;
   if (paid.ids.size === 0) return null;
   return fail(
-    connectionIds.length === 1
-      ? `По подключению уже есть выплаты сотрудникам — ${action} нельзя. Сначала отмените выплату в «Операциях по ЗП».`
-      : `По подключениям продавца уже есть выплаты сотрудникам — ${action} нельзя. Сначала отмените выплату в «Операциях по ЗП».`,
+    `По подключению уже есть выплаты сотрудникам — ${action} нельзя. Сначала отмените выплату в «Операциях по ЗП».`,
     'HAS_PAYOUTS',
     409
   );
 }
 
 /**
- * Удаление всех подключений продавца перед удалением самого продавца: та же очистка, что у deleteConnection
- * (участники, сопровождение, начисления в обоих регистрах, привязанный лид). Если хоть по одному подключению
- * есть выплаты — не удаляется ничего.
+ * Снятие консультанта: подключение продавца удаляется вместе с начислениями в обоих регистрах, привязанный
+ * лид — в «Назначен». По подключению есть выплаты — отказ, ничего не меняется.
  */
-export async function deleteSellerConnections(
-  sellerPhone: string,
-  action = 'удалить'
-): Promise<ServiceResult<{ deleted: number }>> {
+async function releaseSeller(sellerPhone: string): Promise<ServiceResult<object>> {
   const admin = createAdminClient();
   const { data: conns, error } = await admin.from('connections').select('connection_id').eq('seller_phone', sellerPhone);
   if (error) return fail(error.message, 'DB_ERROR', 500);
-  const ids = (conns || []).map((c) => c.connection_id);
-  const blocked = await paidPayoutsBlock(ids, action);
+  const blocked = await paidPayoutsBlock((conns || []).map((c) => c.connection_id), 'снять консультанта');
   if (blocked) return blocked;
-  for (const id of ids) {
-    const res = await deleteConnection(id);
-    if (!res.success) return res;
-  }
-  return { success: true, deleted: ids.length };
+  const { error: rpcErr } = await admin.rpc('crm_delete_seller_connection', { p_seller_phone: sellerPhone });
+  if (rpcErr) return connectionRpcError(rpcErr);
+  return { success: true };
 }
 
-/** Лиды, привязанные к продавцу, возвращаются в «Назначен» (SQL-функция ведет только лид, 046) */
-async function unlinkLeadsOfSeller(sellerPhone: string): Promise<void> {
+/**
+ * Окончательное удаление продавца: подключение, начисления и привязку лида снимают триггеры той же командой
+ * (trg_seller_cascade_cleanup). По подключению есть выплаты — отказ, ничего не меняется.
+ */
+export async function deleteSeller(sellerPhone: string): Promise<ServiceResult<object>> {
   const admin = createAdminClient();
-  const { data: leads } = await admin.from('leads').select('lead_id').eq('seller_phone', sellerPhone);
-  for (const lead of leads || []) {
-    const { error } = await (admin.rpc as any)('unlink_lead_and_seller', { p_lead_id: lead.lead_id });
-    if (error) console.error('[unlinkLeadsOfSeller] unlink_lead_and_seller:', error);
-  }
+  const { data: conns, error } = await admin.from('connections').select('connection_id').eq('seller_phone', sellerPhone);
+  if (error) return fail(error.message, 'DB_ERROR', 500);
+  const blocked = await paidPayoutsBlock((conns || []).map((c) => c.connection_id));
+  if (blocked) return blocked;
+  const { error: delErr } = await admin.from('sellers').delete().eq('seller_phone', sellerPhone);
+  if (delErr) return connectionRpcError(delErr);
+  scheduleTelegramDispatch();
+  return { success: true };
 }
 
 interface CreateSellerConnectionParams {
@@ -544,6 +403,8 @@ interface CreateSellerConnectionParams {
   primaryUserId?: string;
   /** Создающий сотрудник обязан быть участником (быстрое действие «Подключить…»); привязка лида — нет */
   requireActorParticipant?: boolean;
+  /** Лид, который привязывается к продавцу вместе с созданием подключения (одной транзакцией) */
+  leadId?: string;
 }
 
 /**
@@ -565,45 +426,30 @@ export async function createSellerConnection(
   // Основной — консультант продавца (по умолчанию создающий сотрудник)
   const ordered = [primary, ...participants.filter((id) => id !== primary)];
 
-  // Подключение создается ожидающим и подтверждается (при праве) уже после записи участников:
-  // начисление и уведомления участникам должны видеть полный состав, а не только основного
   const created = await assignSellerToManager({
     sellerPhone,
     managerId: primary,
-    actor,
-    confirmation: 'pending',
-    expectUnassigned: true,
-    requireApproved: true,
-    materializeMaintenance: false,
-  });
-  if (!created.success) return created;
-  const connectionId = created.connectionId;
-  if (!connectionId) return fail('Подключение не создано', 'DB_ERROR', 500);
-
-  const staff = await assignConnectionStaff({
-    connectionId,
     participants: ordered,
     maintenance,
     actor,
-    mode: 'admin',
-    allowConfirm: canConfirm,
+    confirmation: canConfirm ? 'confirmed' : 'pending',
+    expectUnassigned: true,
+    requireApproved: true,
+    leadId: params.leadId,
   });
-  if (!staff.success) return staff;
+  if (!created.success) return created;
+  const { connectionId, confirmationStatus, skipped = [] } = created;
+  if (!connectionId || !confirmationStatus) return fail('Подключение не создано', 'DB_ERROR', 500);
 
   // Ожидает подтверждения: запрос администраторам с составом участников и одноразовой ссылкой (044)
-  if (!canConfirm) {
+  if (confirmationStatus === 'pending') {
     const { notifyConnectionPendingToAdmins } = await import('@/lib/services/connection-notifications');
     await notifyConnectionPendingToAdmins({ connectionId, appOrigin }).catch((err) =>
       console.warn('[createSellerConnection] Уведомление администраторам не отправлено:', err)
     );
   }
 
-  return {
-    success: true,
-    connectionId,
-    confirmationStatus: staff.confirmed ? 'confirmed' : 'pending',
-    skipped: staff.skipped,
-  };
+  return { success: true, connectionId, confirmationStatus, skipped };
 }
 
 interface AssignParams {
@@ -612,8 +458,12 @@ interface AssignParams {
   actor: Actor;
   /** confirmed — назначение администратором; pending — консультант взял продавца сам */
   confirmation: Extract<ConnectionConfirmationStatus, 'confirmed' | 'pending'>;
-  /** Заполнить сопровождение по месяцам консультантом (044); false — состав задаст вызывающий */
-  materializeMaintenance?: boolean;
+  /** Состав нового подключения, первый — консультант; по умолчанию — только консультант */
+  participants?: string[];
+  /** Сопровождение по месяцам нового подключения (по умолчанию — все участники) */
+  maintenance?: MaintenanceAssignmentInput[];
+  /** Лид, который привязывается вместе с созданием подключения */
+  leadId?: string;
   /** Продавец должен быть без консультанта (защита от гонки двух консультантов) */
   expectUnassigned?: boolean;
   /** Только одобренный модерацией продавец (самоназначение консультанта) */
@@ -671,39 +521,29 @@ async function transferConfirmedConnection(
     maintenance_months_total: number | null;
     maintenance_months_limit: number | null;
   },
-  sellerPhone: string,
+  /** Консультант продавца, которого видел сервер: успели сменить — отказ */
+  previousManagerId: string | null,
   managerId: string,
-  actor: Actor,
-  expectUnassigned: boolean
+  actor: Actor
 ): Promise<ServiceResult<object>> {
-  const { data: user } = await admin.from('users').select('user_id, is_active').eq('user_id', managerId).maybeSingle();
-  if (!user || !user.is_active) return fail('Сотрудник не найден или отключен', 'USER_NOT_FOUND', 404);
-
-  let updateSeller = admin.from('sellers').update({ manager_id: managerId }).eq('seller_phone', sellerPhone);
-  if (expectUnassigned) updateSeller = updateSeller.is('manager_id', null);
-  const { data: updatedRows, error: updateErr } = await updateSeller.select('seller_phone');
-  if (updateErr) return fail(updateErr.message, 'DB_ERROR', 500);
-  if (!updatedRows || updatedRows.length === 0) return fail('У продавца уже есть консультант', 'SELLER_ALREADY_TAKEN', 409);
-
   // Месяцы сопровождения с текущего (по Бишкеку) — новому консультанту
   const start = connection.maintenance_month_start || addMonthsISO(connection.accrual_month, 1);
-  const total = Math.max(1, Number(connection.maintenance_months_total || connection.maintenance_months_limit || 2));
+  const total = maintenanceMonths(connection);
   const current = currentMonthISO();
   const maintenance: MaintenanceAssignmentInput[] = [];
   for (let i = 1; i <= total; i++) {
     const month = addMonthsISO(start, i - 1);
     if (!month || month >= current) maintenance.push({ month_index: i, user_ids: [managerId] });
   }
-  if (maintenance.length > 0) {
-    const staff = await assignConnectionStaff({
-      connectionId: connection.connection_id,
-      maintenance,
-      actor,
-      mode: 'admin',
-      allowConfirm: false,
-    });
-    if (!staff.success) return staff;
-  }
+  // Начисленные месяцы функция пропускает
+  const { error } = await admin.rpc('crm_transfer_seller', {
+    p_connection_id: connection.connection_id,
+    p_manager_id: managerId,
+    p_actor: actor.user_id,
+    p_maintenance: maintenance as unknown as Json,
+    p_expected_manager: previousManagerId,
+  });
+  if (error) return connectionRpcError(error);
 
   scheduleTelegramDispatch();
   return { success: true };
@@ -711,14 +551,14 @@ async function transferConfirmedConnection(
 
 /**
  * Назначение / снятие консультанта продавца с синхронизацией подключения.
- * При managerId = null подключения продавца удаляются (deleteSellerConnections); если по ним уже есть
+ * При managerId = null подключение продавца удаляется (releaseSeller); если по нему уже есть
  * выплаты, снятие отклоняется до первой записи (061). Подтвержденное подключение при смене консультанта
  * не пересоздается — меняется только сопровождение (transferConfirmedConnection, 1-а).
  */
 export async function assignSellerToManager(
   params: AssignParams
-): Promise<ServiceResult<{ connectionId?: string; confirmationStatus?: ConnectionConfirmationStatus }>> {
-  const { sellerPhone, managerId, actor, confirmation, expectUnassigned = false, requireApproved = false, materializeMaintenance = true } = params;
+): Promise<ServiceResult<{ connectionId?: string; confirmationStatus?: ConnectionConfirmationStatus; skipped?: string[] }>> {
+  const { sellerPhone, managerId, actor, confirmation, expectUnassigned = false, requireApproved = false, maintenance = [], leadId } = params;
   if (!sellerPhone) return fail('Не указан номер телефона продавца', 'MISSING_PHONE');
 
   const admin = createAdminClient();
@@ -735,13 +575,10 @@ export async function assignSellerToManager(
     return fail('Взять можно только продавца, одобренного модерацией Sotka', 'SELLER_NOT_APPROVED', 409);
   }
 
-  // Снятие консультанта: подключения удаляются тем же путем, что и вручную (участники, сопровождение,
-  // начисления в обоих регистрах, привязанный лид — в «Назначен»); с выплатами — отказ, ничего не меняется
+  // Снятие консультанта; с выплатами — отказ, ничего не меняется
   if (!managerId) {
-    const removed = await deleteSellerConnections(sellerPhone, 'снять консультанта');
-    if (!removed.success) return removed;
-    const { error: clearErr } = await admin.from('sellers').update({ manager_id: null }).eq('seller_phone', sellerPhone);
-    if (clearErr) return fail(clearErr.message, 'DB_ERROR', 500);
+    const released = await releaseSeller(sellerPhone);
+    if (!released.success) return released;
     scheduleTelegramDispatch();
     return { success: true };
   }
@@ -758,17 +595,23 @@ export async function assignSellerToManager(
       'connection_id, manager_id, confirmation_status, accrual_month, maintenance_month_start, maintenance_months_total, maintenance_months_limit'
     )
     .eq('seller_phone', sellerPhone)
-    .order('assigned_at', { ascending: false })
-    .limit(1)
     .maybeSingle();
   if (existingErr) return fail(existingErr.message, 'DB_ERROR', 500);
+
+  const team = uniq([managerId, ...(params.participants || [])]);
+  const staffIds = uniq([...team, ...maintenance.flatMap((m) => m.user_ids || [])]);
+  const { data: users, error: usersErr } = await admin.from('users').select('user_id, is_active').in('user_id', staffIds);
+  if (usersErr) return fail(usersErr.message, 'DB_ERROR', 500);
+  if ((users || []).filter((u) => u.is_active).length !== staffIds.length) {
+    return fail('Сотрудник не найден или отключен', 'USER_NOT_FOUND', 404);
+  }
 
   // Подтвержденное подключение при смене консультанта не пересоздается (1-а)
   if (existing && existing.confirmation_status === 'confirmed') {
     if (seller.manager_id === managerId) {
       return { success: true, connectionId: existing.connection_id, confirmationStatus: 'confirmed' };
     }
-    const transferred = await transferConfirmedConnection(admin, existing, sellerPhone, managerId, actor, expectUnassigned);
+    const transferred = await transferConfirmedConnection(admin, existing, seller.manager_id, managerId, actor);
     if (!transferred.success) return transferred;
     return { success: true, connectionId: existing.connection_id, confirmationStatus: 'confirmed' };
   }
@@ -780,133 +623,60 @@ export async function assignSellerToManager(
     if (blocked) return blocked;
   }
 
-  // 1. Тариф и ставка на дату назначения — до первой записи: сбой не оставит продавца без подключения
+  // Тариф и ставка на дату назначения; месяцы бонуса и сопровождения ставит база (по Бишкеку, 061)
   const rate = await resolvePlanPriceAndRate(admin, seller.plan_id, managerId);
   if (!rate) return fail('Не удалось получить ставку сотрудника. Повторите попытку.', 'DB_ERROR', 500);
   const { planPrice, connectionPercent, maintenancePercent } = rate;
 
-  // 2. Консультант в карточке продавца (при expectUnassigned — только если он еще свободен)
-  let updateSeller = admin.from('sellers').update({ manager_id: managerId }).eq('seller_phone', sellerPhone);
-  if (expectUnassigned) updateSeller = updateSeller.is('manager_id', null);
-  const { data: updatedRows, error: updateErr } = await updateSeller.select('seller_phone');
-  if (updateErr) return fail(updateErr.message, 'DB_ERROR', 500);
-  if (!updatedRows || updatedRows.length === 0) {
-    return fail('У продавца уже есть консультант', 'SELLER_ALREADY_TAKEN', 409);
-  }
-
-  const connectionFeeAmount = Math.round(((planPrice * connectionPercent) / 100) * 100) / 100;
-  const maintenanceFeeMonthly = Math.round(((planPrice * maintenancePercent) / 100) * 100) / 100;
-  const nowIso = new Date().toISOString();
-  // Месяц бонуса и начало сопровождения — по Бишкеку; при подтверждении их ставит триггер 061
-  const currentMonth = currentMonthISO();
-  const maintenanceMonthStart = nextMonthISO();
-
-  const confirmationFields = {
-    confirmation_status: confirmation,
-    confirmed_by: confirmation === 'confirmed' ? actor.user_id : null,
-    confirmed_at: confirmation === 'confirmed' ? nowIso : null,
-    rejection_reason: null,
-  };
-
-  // 3. Подключение продавца: существующее обновляется, иначе создается
-  if (existing) {
-    const managerChanged = existing.manager_id !== managerId;
-    const restart = existing.confirmation_status === 'rejected' || managerChanged;
-    // Новый консультант: прежние участники и запланированное сопровождение прежнего состава снимаются,
-    // иначе явные строки сопровождения (044) остались бы за прежним консультантом
-    if (managerChanged) {
-      const { error: partErr } = await admin.from('connection_participants').delete().eq('connection_id', existing.connection_id);
-      if (partErr) return fail(partErr.message, 'DB_ERROR', 500);
-      const { error: maintErr } = await admin
+  // Состав пишется у нового подключения, при новом консультанте и когда его задал сотрудник;
+  // повторное назначение того же консультанта участников и сопровождение не трогает
+  const managerChanged = !existing || existing.manager_id !== managerId;
+  const participants = params.participants || managerChanged ? team : null;
+  let writes: MaintenanceAssignmentInput[] = [];
+  let skipped: string[] = [];
+  if (participants) {
+    let rows: MaintenanceRow[] = [];
+    if (existing) {
+      const { data, error: rowsErr } = await admin
         .from('connection_maintenance_assignments')
-        .delete()
-        .eq('connection_id', existing.connection_id)
-        .eq('status', 'planned');
-      if (maintErr) return fail(maintErr.message, 'DB_ERROR', 500);
+        .select('month_index, user_id, status')
+        .eq('connection_id', existing.connection_id);
+      if (rowsErr) return fail(rowsErr.message, 'DB_ERROR', 500);
+      // Запланированное прежним консультантом снимается вместе с составом
+      rows = (data || []).filter((r) => !managerChanged || r.status === 'accrued');
     }
-    const { error: connErr } = await admin
-      .from('connections')
-      .update({
-        manager_id: managerId,
-        assigned_by: actor.user_id,
-        assigned_at: nowIso,
-        plan_id: seller.plan_id,
-        plan_price: planPrice,
-        connection_fee_percent: connectionPercent,
-        connection_fee_amount: connectionFeeAmount,
-        connection_fee: connectionFeeAmount,
-        maintenance_fee_monthly: maintenanceFeeMonthly,
-        ...(restart
-          ? {
-              status: 'подключен',
-              client_status: 'новый',
-              accrual_month: currentMonth,
-              maintenance_month_start: maintenanceMonthStart,
-            }
-          : {}),
-        ...confirmationFields,
-      })
-      .eq('connection_id', existing.connection_id);
-    if (connErr) return fail(connErr.message, 'DB_ERROR', 500);
-
-    // Сопровождение по месяцам заполняется новым консультантом (044)
-    if (managerChanged && materializeMaintenance) {
-      const staff = await assignConnectionStaff({
-        connectionId: existing.connection_id,
-        participants: [managerId],
-        actor,
-        mode: 'admin',
-        allowConfirm: false,
-      });
-      if (!staff.success) return staff;
-    }
-
-    scheduleTelegramDispatch();
-    return { success: true, connectionId: existing.connection_id, confirmationStatus: confirmation };
+    ({ writes, skipped } = planMaintenance({
+      monthsTotal: existing ? maintenanceMonths(existing) : 2,
+      rows,
+      previousParticipants: existing && !managerChanged ? await participantIdsOf(existing.connection_id) : [managerId],
+      participants,
+      maintenance,
+      mode: 'admin',
+    }));
   }
 
-  const { data: created, error: insertErr } = await admin
-    .from('connections')
-    .insert({
-      seller_phone: sellerPhone,
-      seller_name: seller.seller_name,
-      store: seller.store || 'Без названия',
-      manager_id: managerId,
-      assigned_by: actor.user_id,
-      assigned_at: nowIso,
-      status: 'подключен',
+  const { data: connectionId, error: connectErr } = await admin.rpc('crm_connect_seller', {
+    p_seller_phone: sellerPhone,
+    p_manager_id: managerId,
+    p_actor: actor.user_id,
+    p_terms: {
       plan_id: seller.plan_id,
       plan_price: planPrice,
-      connection_fee_percent: connectionPercent,
-      connection_fee_amount: connectionFeeAmount,
-      connection_fee: connectionFeeAmount,
-      maintenance_fee_monthly: maintenanceFeeMonthly,
-      accrual_month: currentMonth,
-      maintenance_month_start: maintenanceMonthStart,
-      client_status: 'новый',
-      maintenance_months_limit: 3,
-      maintenance_months_total: 2,
-      maintenance_months_accrued: 0,
-      ...confirmationFields,
-    })
-    .select('connection_id')
-    .single();
-  if (insertErr) return fail(insertErr.message, 'DB_ERROR', 500);
-
-  // Сопровождение по месяцам заполняется консультантом сразу (044)
-  if (materializeMaintenance) {
-    const staff = await assignConnectionStaff({
-      connectionId: created.connection_id,
-      participants: [managerId],
-      actor,
-      mode: 'admin',
-      allowConfirm: false,
-    });
-    if (!staff.success) return staff;
-  }
+      connection_percent: connectionPercent,
+      connection_fee: Math.round(planPrice * connectionPercent) / 100,
+      maintenance_fee: Math.round(planPrice * maintenancePercent) / 100,
+    },
+    p_participants: participants,
+    p_maintenance: writes as unknown as Json,
+    p_confirm: confirmation === 'confirmed',
+    p_expect_unassigned: expectUnassigned,
+    p_expected_connection_id: existing?.connection_id ?? null,
+    p_lead_id: leadId ?? null,
+  });
+  if (connectErr) return connectionRpcError(connectErr);
 
   scheduleTelegramDispatch();
-  return { success: true, connectionId: created.connection_id, confirmationStatus: confirmation };
+  return { success: true, connectionId: connectionId as string, confirmationStatus: confirmation, skipped };
 }
 
 interface ConfirmationParams {
@@ -920,7 +690,7 @@ interface ConfirmationParams {
  * Подтверждение или отклонение подключения администратором.
  * confirm: только из pending → confirmed (начисление и уведомление — триггеры 035/036).
  * reject: pending → rejected с причиной; консультант у продавца снимается, привязанный лид
- * возвращается в «Назначен» (RPC unlink_lead_and_seller).
+ * возвращается в «Назначен» (одной транзакцией — crm_reject_connection, 074).
  */
 export async function setConnectionConfirmation(
   params: ConfirmationParams
@@ -947,23 +717,20 @@ export async function setConnectionConfirmation(
     );
   }
 
-  const nowIso = new Date().toISOString();
-
   if (action === 'confirm') {
-    const { data: confirmedRows, error } = await admin
-      .from('connections')
-      .update({
-        confirmation_status: 'confirmed',
-        confirmed_by: actor.user_id,
-        confirmed_at: nowIso,
-        rejection_reason: null,
-      })
-      .eq('connection_id', connectionId)
-      .eq('confirmation_status', 'pending')
-      .select('connection_id');
-    if (error) return fail(error.message, 'DB_ERROR', 500);
-    // Параллельно подключение уже подтвердили или отклонили — эта операция не выполнена
-    if (!confirmedRows?.length) return fail('Подключение уже обработано другим сотрудником', 'NOT_PENDING', 409);
+    const { error } = await admin.rpc('crm_save_connection_staff', {
+      p_connection_id: connectionId,
+      p_actor: actor.user_id,
+      p_confirm: true,
+      p_expected_status: 'pending',
+    });
+    if (error) {
+      const failure = connectionRpcError(error);
+      // Параллельно подключение уже подтвердили или отклонили — эта операция не выполнена
+      return failure.code === 'CONNECTION_CHANGED'
+        ? fail('Подключение уже обработано другим сотрудником', 'NOT_PENDING', 409)
+        : failure;
+    }
 
     scheduleTelegramDispatch();
     return { success: true, connectionId, confirmationStatus: 'confirmed', sellerPhone: conn.seller_phone };
@@ -973,36 +740,12 @@ export async function setConnectionConfirmation(
     return fail('Укажите причину отклонения (не менее 3 символов)', 'REJECTION_REASON_REQUIRED', 422);
   }
 
-  const { data: rejectedRows, error: rejectErr } = await admin
-    .from('connections')
-    .update({
-      confirmation_status: 'rejected',
-      rejection_reason: reason.slice(0, 500),
-      confirmed_by: actor.user_id,
-      confirmed_at: nowIso,
-    })
-    .eq('connection_id', connectionId)
-    .eq('confirmation_status', 'pending')
-    .select('connection_id');
-  if (rejectErr) return fail(rejectErr.message, 'DB_ERROR', 500);
-  // Отклонение не состоялось (подключение успели подтвердить) — лид и консультанта не трогаем
-  if (!rejectedRows?.length) return fail('Подключение уже обработано другим сотрудником', 'NOT_PENDING', 409);
-
-  // Привязанный лид возвращается в «Назначен», консультант у продавца снимается
-  const { data: linkedLead } = await admin
-    .from('leads')
-    .select('lead_id')
-    .eq('seller_phone', conn.seller_phone)
-    .maybeSingle();
-  if (linkedLead) {
-    const { error: unlinkErr } = await (admin.rpc as any)('unlink_lead_and_seller', { p_lead_id: linkedLead.lead_id });
-    if (unlinkErr) console.error('[setConnectionConfirmation] unlink_lead_and_seller:', unlinkErr);
-  }
-  await admin
-    .from('sellers')
-    .update({ manager_id: null })
-    .eq('seller_phone', conn.seller_phone)
-    .eq('manager_id', conn.manager_id);
+  const { error: rejectErr } = await admin.rpc('crm_reject_connection', {
+    p_connection_id: connectionId,
+    p_reason: reason,
+    p_actor: actor.user_id,
+  });
+  if (rejectErr) return connectionRpcError(rejectErr);
 
   scheduleTelegramDispatch();
   return { success: true, connectionId, confirmationStatus: 'rejected', sellerPhone: conn.seller_phone };
